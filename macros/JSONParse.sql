@@ -232,7 +232,8 @@
       {%- elif JSONParse_method == 'output_flatten_array' -%}
         select {{ remaining_cols_final_cols }} value::string as {{ json_column }}_flatten, try_cast(substring(path, 2, length(path)-2) as int) + 1 as {{ json_column }}_idx from all_levels_cte
           UNION ALL
-        select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_column }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null
+        {# rows that are not arrays, NULL, or empty arrays ([]) produce no elements above: keep each as one row with NULLs #}
+        select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_column }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null or size(try_cast(tmp.parsed_variant_js as array<variant>)) = 0
       {%- endif %}
       )
 

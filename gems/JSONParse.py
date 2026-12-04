@@ -34,6 +34,7 @@ class JSONParse(MacroSpec):
         schema: str = ""
         flatten_method: str = "horizontal_flatten"
         verticalColumnName: str = ""
+        includeJsonColumn: bool = False
         verticalparsingMethod: str = "output_single_string_field"
         max_recurse_limit: str = ""
 
@@ -146,6 +147,9 @@ class JSONParse(MacroSpec):
                                     .bindSchema("component.ports.inputs[0].schema")
                                     .bindProperty("verticalColumnName")
                                     .showErrorsFor("verticalColumnName")
+                                )
+                                .addElement(
+                                    Checkbox("Include JSON column in output").bindProperty("includeJsonColumn")
                                 )
                                 .addElement(
                                     AlertBox(
@@ -444,7 +448,8 @@ class JSONParse(MacroSpec):
     def _apply_vertical(self, props: JSONParseProperties, resolved_macro_name: str) -> str:
         js_col_name = props.verticalColumnName
         schema_columns = [js["name"] for js in json.loads(props.schema)] if props.schema else []
-        remaining_cols = ", ".join(col for col in schema_columns if col != js_col_name)
+        # Input columns carried through to the output; the JSON column only when "Include JSON column in output" is checked
+        remaining_cols = ", ".join(col for col in schema_columns if props.includeJsonColumn or col != js_col_name)
 
         arguments = [
             str(props.relation_name),
@@ -480,6 +485,15 @@ class JSONParse(MacroSpec):
         )
         is_vertical_call = parsingMethod in self.VERTICAL_PARSING_METHODS
 
+        # Stored value when the gem was saved; reopened from code, the JSON column is included
+        # exactly when it is one of the carried-through remaining_cols
+        include_json = get('includeJsonColumn')
+        if include_json:
+            includeJsonColumn = include_json.lower() == "true"
+        else:
+            carried = [c.strip() for c in get('remaining_cols').split(",") if c.strip()]
+            includeJsonColumn = is_vertical_call and columnName in carried
+
         return JSONParse.JSONParseProperties(
             relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
             columnName="" if is_vertical_call else columnName,
@@ -489,6 +503,7 @@ class JSONParse(MacroSpec):
             schema=get('schema'),
             flatten_method=flatten_method,
             verticalColumnName=get('verticalColumnName') or (columnName if is_vertical_call else ""),
+            includeJsonColumn=includeJsonColumn,
             verticalparsingMethod=get('verticalparsingMethod') or (parsingMethod if is_vertical_call else "output_single_string_field"),
             max_recurse_limit=get('max_recurse_limit'),
         )
@@ -506,6 +521,7 @@ class JSONParse(MacroSpec):
                 MacroParameter("schema", properties.schema),
                 MacroParameter("flatten_method", properties.flatten_method),
                 MacroParameter("verticalColumnName", properties.verticalColumnName),
+                MacroParameter("includeJsonColumn", str(properties.includeJsonColumn).lower()),
                 MacroParameter("verticalparsingMethod", properties.verticalparsingMethod),
                 MacroParameter("max_recurse_limit", properties.max_recurse_limit),
             ],
