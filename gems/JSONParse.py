@@ -34,7 +34,6 @@ class JSONParse(MacroSpec):
         schema: str = ""
         flatten_method: str = "horizontal_flatten"
         verticalColumnName: str = ""
-        uniqueColumnName: str = ""
         verticalparsingMethod: str = "output_single_string_field"
         max_recurse_limit: str = ""
 
@@ -141,21 +140,21 @@ class JSONParse(MacroSpec):
                         .addElement(
                             Step()
                             .addElement(
-                                ColumnsLayout(gap="1rem", height="100%").addColumn(
-                                    StackLayout(height="100%")
-                                    .addElement(
-                                        SchemaColumnsDropdown("Select JSON column", appearance = "default")
-                                        .bindSchema("component.ports.inputs[0].schema")
-                                        .bindProperty("verticalColumnName")
-                                        .showErrorsFor("verticalColumnName")
-                                    )
-                                ).addColumn(
-                                    StackLayout(height="100%")
-                                    .addElement(
-                                        SchemaColumnsDropdown("Select primary key column", appearance = "default")
-                                        .bindSchema("component.ports.inputs[0].schema")
-                                        .bindProperty("uniqueColumnName")
-                                        .showErrorsFor("uniqueColumnName")
+                                StackLayout(height="100%")
+                                .addElement(
+                                    SchemaColumnsDropdown("Select JSON column", appearance = "default")
+                                    .bindSchema("component.ports.inputs[0].schema")
+                                    .bindProperty("verticalColumnName")
+                                    .showErrorsFor("verticalColumnName")
+                                )
+                                .addElement(
+                                    AlertBox(
+                                        variant="success",
+                                        _children=[
+                                            Markdown(
+                                                "A **`Record`** column numbers every output row (1, 2, 3, ...) and an **`index`** column holds the number of the input row it came from\n"
+                                            )
+                                        ]
                                     )
                                 )
                             )
@@ -370,11 +369,6 @@ class JSONParse(MacroSpec):
                 Diagnostic("component.properties.verticalColumnName", f"Selected column {props.verticalColumnName} is not present in input schema.", SeverityLevelEnum.Error)
             )
 
-        if props.uniqueColumnName and props.uniqueColumnName not in field_names:
-            diagnostics.append(
-                Diagnostic("component.properties.uniqueColumnName", f"Selected column {props.uniqueColumnName} is not present in input schema.", SeverityLevelEnum.Error)
-            )
-
         if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field"):
             limit = props.max_recurse_limit or ""
             if limit != "" and not (limit.isdigit() and int(limit) >= 101):
@@ -458,7 +452,6 @@ class JSONParse(MacroSpec):
             "'" + props.verticalparsingMethod + "'",
             "''",
             "''",
-            "'" + props.uniqueColumnName + "'",
             "'" + (props.max_recurse_limit or "") + "'",
             "'" + remaining_cols + "'",
         ]
@@ -493,7 +486,6 @@ class JSONParse(MacroSpec):
             schema=get('schema'),
             flatten_method=flatten_method,
             verticalColumnName=get('verticalColumnName') or (columnName if is_vertical_call else ""),
-            uniqueColumnName=get('uniqueColumnName'),
             verticalparsingMethod=get('verticalparsingMethod') or (parsingMethod if is_vertical_call else "output_single_string_field"),
             max_recurse_limit=get('max_recurse_limit'),
         )
@@ -511,7 +503,6 @@ class JSONParse(MacroSpec):
                 MacroParameter("schema", properties.schema),
                 MacroParameter("flatten_method", properties.flatten_method),
                 MacroParameter("verticalColumnName", properties.verticalColumnName),
-                MacroParameter("uniqueColumnName", properties.uniqueColumnName),
                 MacroParameter("verticalparsingMethod", properties.verticalparsingMethod),
                 MacroParameter("max_recurse_limit", properties.max_recurse_limit),
             ],

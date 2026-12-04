@@ -18,7 +18,8 @@
           'output_unnest_json_field', 'output_flatten_array'.
         Other values → compiler error.
     - sampleRecord, sampleSchema: DDL/sample JSON string for Spark from_json.
-    - uniqueColumnName (vertical only): Record id column; empty → a row_number() id is generated.
+    Vertical flattening always adds a `Record` column numbering the output rows 1, 2, 3, ... and an
+    `index` column numbering the input records 1, 2, 3, ... (every row from the same input record shares it).
     - max_recurse_limit (vertical only): MAX RECURSION LEVEL for the recursive CTE; empty → engine default.
     - remaining_cols (vertical only): Comma separated input columns, other than columnName, to carry through.
     - max_depth (vertical only): Depth limit for 'output_unnest_json_field' and 'output_flatten_array'.
@@ -34,7 +35,7 @@
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', '{"type":"struct","fields":[...]}') }}
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSampleRecord', '{"a":1}', '') }}
     {{ prophecy_basics.JSONParse(['t'], '', 'none', '', '') }}
-    {{ prophecy_basics.JSONParse(['t'], 'payload', 'output_single_string_field', '', '', 'id', '', 'id, name') }}
+    {{ prophecy_basics.JSONParse(['t'], 'payload', 'output_single_string_field', '', '', '', 'id, name') }}
 
   CTE Usage Example:
     Macro call (first example above):
@@ -51,7 +52,6 @@
     parsingMethod,
     sampleRecord,
     sampleSchema,
-    uniqueColumnName='',
     max_recurse_limit='',
     remaining_cols='',
     max_depth=1) -%}
@@ -60,7 +60,6 @@
     parsingMethod,
     sampleRecord,
     sampleSchema,
-    uniqueColumnName,
     max_recurse_limit,
     remaining_cols,
     max_depth)) }}
@@ -78,7 +77,6 @@
     parsingMethod,
     sampleRecord,
     sampleSchema,
-    uniqueColumnName='',
     max_recurse_limit='',
     remaining_cols='',
     max_depth=1
@@ -88,7 +86,7 @@
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
     {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
-        {{ prophecy_basics._JSONParse_vertical(relation_list | join(', '), columnName, uniqueColumnName, parsingMethod, max_recurse_limit, remaining_cols, max_depth) }}
+        {{ prophecy_basics._JSONParse_vertical(relation_list | join(', '), columnName, parsingMethod, max_recurse_limit, remaining_cols, max_depth) }}
 
     {%- elif not columnName or columnName | trim == '' -%}
         select * from {{ relation_list | join(', ') }}
@@ -129,7 +127,7 @@
 
 
 {#- Vertical flattening: explodes the JSON column into one row per path using a recursive CTE (Databricks variant functions). -#}
-{% macro _JSONParse_vertical(model, json_column, record_id_col, JSONParse_method, max_recurse_limit, remaining_cols, max_depth=1) %}
+{% macro _JSONParse_vertical(model, json_column, JSONParse_method, max_recurse_limit, remaining_cols, max_depth=1) %}
 
       {%- set level_condition = '' -%}
       {%- if JSONParse_method == 'output_unnest_json_field' or JSONParse_method == 'output_flatten_array' -%}
@@ -146,12 +144,10 @@
           {%- set remaining_cols_param = remaining_cols ~ ", " -%}
       {%- endif -%}
 
-      {%- set remaining_cols_final_cols = remaining_cols_param -%}
-      {%- if record_id_col == '' -%}
-          {%- set record_id_col = 'col_' ~ invocation_id | replace("-", "_") -%}
-          {%- set remaining_cols_final_cols = remaining_cols_param ~ ' `' ~ record_id_col ~ '`, ' -%}
-          {%- set remaining_cols_param = remaining_cols_param ~ 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ '`' ~ record_id_col ~ '`, ' -%}
-      {%- endif -%}
+      {#- Record column: numbers the input records 1, 2, 3, ... so the flattened rows can be traced back to their record -#}
+      {%- set record_id_col = '`index`' -%}
+      {%- set remaining_cols_final_cols = remaining_cols_param ~ record_id_col ~ ', ' -%}
+      {%- set remaining_cols_param = remaining_cols_param ~ 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ record_id_col ~ ', ' -%}
 
       {%- set recurse_max_level_cond = '' -%}
       {%- if max_recurse_limit != '' -%}
@@ -204,6 +200,14 @@
         ORDER BY {{ record_id_col }}
       )
 
+      {#- Record column: numbers every output row 1, 2, 3, ... (ordered by input record, then position in it) -#}
+      {%- if JSONParse_method == 'output_flatten_array' -%}
+        {%- set record_order = record_id_col ~ ', ' ~ json_column ~ '_idx' -%}
+      {%- else -%}
+        {%- set record_order = record_id_col ~ ', JSON_Name' -%}
+      {%- endif -%}
+
+      , json_flatten_output AS (
       {%- if JSONParse_method == 'output_datatype_specific_field' -%}
         select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name,
           case when inferred_datatype = 'STRING' then value::string else null end as JSON_ValueString,
@@ -224,7 +228,10 @@
         select {{ remaining_cols_final_cols }} value::string as {{ json_column }}_flatten, try_cast(substring(path, 2, length(path)-2) as int) + 1 as {{ json_column }}_idx from all_levels_cte
           UNION ALL
         select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_column }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null
-      {%- endif -%}
+      {%- endif %}
+      )
+
+      select row_number() over(order by {{ record_order }}) as `Record`, * from json_flatten_output
 
 {% endmacro %}
 
@@ -234,7 +241,6 @@
     parsingMethod,
     sampleRecord,
     sampleSchema,
-    uniqueColumnName='',
     max_recurse_limit='',
     remaining_cols='',
     max_depth=1
@@ -260,7 +266,6 @@
     parsingMethod,
     sampleRecord,
     sampleSchema,
-    uniqueColumnName='',
     max_recurse_limit='',
     remaining_cols='',
     max_depth=1) -%}
