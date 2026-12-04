@@ -452,11 +452,14 @@ class JSONParse(MacroSpec):
             "'" + props.verticalparsingMethod + "'",
             "''",
             "''",
-            "'" + (props.max_recurse_limit or "") + "'",
-            "'" + remaining_cols + "'",
+            # Vertical-only arguments are passed by name so they reach the right parameter
+            # even if the macro's optional arguments are added, removed or reordered.
+            # The limit box is only shown (and validated) for these two methods, so a stale value isn't sent for the others.
+            "max_recurse_limit='" + ((props.max_recurse_limit or "").strip() if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field") else "") + "'",
+            "remaining_cols='" + remaining_cols + "'",
         ]
         if props.verticalparsingMethod in ("output_unnest_json_field", "output_flatten_array"):
-            arguments.append("1")
+            arguments.append("max_depth=1")
         params = ",".join(arguments)
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 

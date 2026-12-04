@@ -151,8 +151,12 @@
       {%- set remaining_cols_param = 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ record_id_col ~ ', ' ~ remaining_cols_param -%}
 
       {%- set recurse_max_level_cond = '' -%}
-      {%- if max_recurse_limit != '' -%}
-          {%- set recurse_max_level_cond = ' MAX RECURSION LEVEL ' ~ max_recurse_limit -%}
+      {%- set recurse_limit = (max_recurse_limit or '') | string | trim -%}
+      {%- if recurse_limit != '' -%}
+          {%- if not recurse_limit.isdigit() or recurse_limit | int < 1 -%}
+              {{ exceptions.raise_compiler_error("JSONParse: max recurse limit must be a positive whole number, got '" ~ recurse_limit ~ "'.") }}
+          {%- endif -%}
+          {%- set recurse_max_level_cond = ' MAX RECURSION LEVEL ' ~ recurse_limit -%}
       {%- endif -%}
 
 
