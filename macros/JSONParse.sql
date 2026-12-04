@@ -214,7 +214,7 @@
 
       , json_flatten_output AS (
       {%- if JSONParse_method == 'output_datatype_specific_field' -%}
-        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name,
+        select {{ remaining_cols_final_cols }} cast(op_path as string) as JSON_Name,
           case when inferred_datatype = 'STRING' then value::string else null end as JSON_ValueString,
           case when inferred_datatype = 'BIGINT' then value::int else null end as JSON_ValueInt,
           case when inferred_datatype RLIKE '^DECIMAL' then value::float else null end as JSON_ValueFloat,
@@ -222,11 +222,11 @@
         from all_levels_cte where inferred_datatype in ('STRING', 'BIGINT', 'BOOLEAN') or inferred_datatype RLIKE '^DECIMAL'
 
       {%- elif JSONParse_method == 'output_single_string_field' -%}
-        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name, value::string as JSON_ValueString
+        select {{ remaining_cols_final_cols }} cast(op_path as string) as JSON_Name, value::string as JSON_ValueString
         from all_levels_cte where inferred_datatype in ('STRING', 'BIGINT', 'BOOLEAN') or inferred_datatype RLIKE '^DECIMAL'
 
       {%- elif JSONParse_method == 'output_unnest_json_field' -%}
-        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name, value::string as JSON_ValueString
+        select {{ remaining_cols_final_cols }} cast(op_path as string) as JSON_Name, value::string as JSON_ValueString
         from all_levels_cte
 
       {%- elif JSONParse_method == 'output_flatten_array' -%}
