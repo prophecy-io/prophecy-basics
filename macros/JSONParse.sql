@@ -146,8 +146,9 @@
 
       {#- Record column: numbers the input records 1, 2, 3, ... so the flattened rows can be traced back to their record -#}
       {%- set record_id_col = '`index`' -%}
-      {%- set remaining_cols_final_cols = remaining_cols_param ~ record_id_col ~ ', ' -%}
-      {%- set remaining_cols_param = remaining_cols_param ~ 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ record_id_col ~ ', ' -%}
+      {#- index goes first so the output starts with Record, index -#}
+      {%- set remaining_cols_final_cols = record_id_col ~ ', ' ~ remaining_cols_param -%}
+      {%- set remaining_cols_param = 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ record_id_col ~ ', ' ~ remaining_cols_param -%}
 
       {%- set recurse_max_level_cond = '' -%}
       {%- if max_recurse_limit != '' -%}
