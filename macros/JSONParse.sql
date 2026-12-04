@@ -3,18 +3,29 @@
   ===================
 
   Turns a JSON text column into structured columns (nested struct) using a schema
-  you provide or infer from a sample record—or returns the table unchanged when
-  parsing is turned off.
+  you provide or infer from a sample record, flattens it vertically into
+  key/value rows, or returns the table unchanged when parsing is turned off.
 
   Parameters:
     - relation_name (list): Source relation(s).
     - columnName: Column to parse; empty → SELECT *.
-    - parsingMethod: 'parseFromSchema' (needs sampleSchema), 'parseFromSampleRecord' (needs sampleRecord),
-        'none' or empty → pass-through; other values → compiler error.
+    - parsingMethod:
+        Horizontal (struct) parsing:
+          'parseFromSchema' (needs sampleSchema), 'parseFromSampleRecord' (needs sampleRecord),
+          'none' or empty → pass-through.
+        Vertical flattening (Databricks only):
+          'output_single_string_field', 'output_datatype_specific_field',
+          'output_unnest_json_field', 'output_flatten_array'.
+        Other values → compiler error.
     - sampleRecord, sampleSchema: DDL/sample JSON string for Spark from_json.
+    - uniqueColumnName (vertical only): Record id column; empty → a row_number() id is generated.
+    - max_recurse_limit (vertical only): MAX RECURSION LEVEL for the recursive CTE; empty → engine default.
+    - remaining_cols (vertical only): Comma separated input columns, other than columnName, to carry through.
+    - max_depth (vertical only): Depth limit for 'output_unnest_json_field' and 'output_flatten_array'.
 
   Adapter Support:
-    - default__ (from_json, backticks), snowflake__ (PARSE_JSON), duckdb__ (json_extract)
+    - default__ (from_json, backticks; vertical flattening via variant_explode)
+    - snowflake__ (PARSE_JSON), duckdb__ (json_extract): horizontal parsing only
 
   Depends on schema parameter:
     No
@@ -23,6 +34,7 @@
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', '{"type":"struct","fields":[...]}') }}
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSampleRecord', '{"a":1}', '') }}
     {{ prophecy_basics.JSONParse(['t'], '', 'none', '', '') }}
+    {{ prophecy_basics.JSONParse(['t'], 'payload', 'output_single_string_field', '', '', 'id', '', 'id, name') }}
 
   CTE Usage Example:
     Macro call (first example above):
@@ -38,13 +50,26 @@
     columnName,
     parsingMethod,
     sampleRecord,
-    sampleSchema) -%}
+    sampleSchema,
+    uniqueColumnName='',
+    max_recurse_limit='',
+    remaining_cols='',
+    max_depth=1) -%}
     {{ return(adapter.dispatch('JSONParse', 'prophecy_basics')(relation_name,
     columnName,
     parsingMethod,
     sampleRecord,
-    sampleSchema)) }}
+    sampleSchema,
+    uniqueColumnName,
+    max_recurse_limit,
+    remaining_cols,
+    max_depth)) }}
 {% endmacro %}
+
+
+{%- macro _JSONParse_vertical_methods() -%}
+    {{ return(['output_single_string_field', 'output_datatype_specific_field', 'output_unnest_json_field', 'output_flatten_array']) }}
+{%- endmacro -%}
 
 
 {% macro default__JSONParse(
@@ -52,13 +77,20 @@
     columnName,
     parsingMethod,
     sampleRecord,
-    sampleSchema
+    sampleSchema,
+    uniqueColumnName='',
+    max_recurse_limit='',
+    remaining_cols='',
+    max_depth=1
 ) %}
 
     {{ log("Parsing JSON using method: " ~ parsingMethod, info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
-    {%- if not columnName or columnName | trim == '' -%}
+    {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
+        {{ prophecy_basics._JSONParse_vertical(relation_list | join(', '), columnName, uniqueColumnName, parsingMethod, max_recurse_limit, remaining_cols, max_depth) }}
+
+    {%- elif not columnName or columnName | trim == '' -%}
         select * from {{ relation_list | join(', ') }}
 
     {%- elif parsingMethod == 'parseFromSchema' and (not sampleSchema or sampleSchema | trim == '') -%}
@@ -88,10 +120,111 @@
 
         {%- else -%}
             {{ exceptions.raise_compiler_error(
-                "Invalid parsingMethod: '" ~ parsingMethod ~ "'. Expected 'parseFromSchema', 'parseFromSampleRecord', or 'none'."
+                "Invalid parsingMethod: '" ~ parsingMethod ~ "'. Expected 'parseFromSchema', 'parseFromSampleRecord', 'none', or one of " ~ prophecy_basics._JSONParse_vertical_methods() | join(', ') ~ "."
             ) }}
         {%- endif -%}
     {%- endif -%}
+
+{% endmacro %}
+
+
+{#- Vertical flattening: explodes the JSON column into one row per path using a recursive CTE (Databricks variant functions). -#}
+{% macro _JSONParse_vertical(model, json_column, record_id_col, JSONParse_method, max_recurse_limit, remaining_cols, max_depth=1) %}
+
+      {%- set level_condition = '' -%}
+      {%- if JSONParse_method == 'output_unnest_json_field' or JSONParse_method == 'output_flatten_array' -%}
+        {% set level_condition = 'AND depth < ' ~ max_depth %}
+      {%- endif -%}
+
+      {%- set array_condition = '' -%}
+      {%- if JSONParse_method == 'output_flatten_array' -%}
+        {% set array_condition = 'AND try_cast(value as array<variant>) is not null ' %}
+      {%- endif -%}
+
+      {%- set remaining_cols_param = "" -%}
+      {%- if remaining_cols != "" -%}
+          {%- set remaining_cols_param = remaining_cols ~ ", " -%}
+      {%- endif -%}
+
+      {%- set remaining_cols_final_cols = remaining_cols_param -%}
+      {%- if record_id_col == '' -%}
+          {%- set record_id_col = 'col_' ~ invocation_id | replace("-", "_") -%}
+          {%- set remaining_cols_final_cols = remaining_cols_param ~ ' `' ~ record_id_col ~ '`, ' -%}
+          {%- set remaining_cols_param = remaining_cols_param ~ 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ '`' ~ record_id_col ~ '`, ' -%}
+      {%- endif -%}
+
+      {%- set recurse_max_level_cond = '' -%}
+      {%- if max_recurse_limit != '' -%}
+          {%- set recurse_max_level_cond = ' MAX RECURSION LEVEL ' ~ max_recurse_limit -%}
+      {%- endif -%}
+
+
+      WITH RECURSIVE json_flatten_levels{{ recurse_max_level_cond }} AS (
+      -- Base case: start from the root struct/array, at depth 0
+      SELECT {{ remaining_cols_param }} '' as path, '' as op_path,
+      try_parse_json({{ json_column }}) AS value, try_parse_json({{ json_column }}) as parsed_variant_js,
+      0 AS depth
+      FROM {{ model }}
+      UNION ALL
+      -- Recursive step:
+      -- For each struct/array, variant_explode
+      -- and recurse into them, increasing the depth by 1
+      SELECT {{ remaining_cols_final_cols }}
+      case when path = '' and k is NULL then concat('[', pos, ']')
+          when path = '' and k is not NULL then k
+          when path <> '' and k is NULL then concat(path, '[', pos, ']')
+          when path <> '' and k is not NULL then concat(path, '.', k)
+          end as path,
+      case when op_path = '' and k is NULL then pos
+          when op_path = '' and k is not NULL then k
+          when op_path <> '' and k is NULL then concat(op_path, '.', pos)
+          when op_path <> '' and k is not NULL then concat(op_path, '.', k)
+          end as op_path,
+      report, parsed_variant_js,
+      depth + 1
+        FROM json_flatten_levels
+        JOIN LATERAL variant_explode(value) AS t (pos, k, report)
+      WHERE value IS NOT NULL {{ level_condition }} {{ array_condition }}
+      )
+
+      , all_levels_cte AS (
+        SELECT
+          {{ remaining_cols_final_cols }}
+          path,
+          op_path,
+          value,
+          parsed_variant_js,
+          depth as level_num,
+          schema_of_variant(try_variant_get(parsed_variant_js,
+    CASE WHEN path IS NULL OR path = '' THEN '$'
+         WHEN path RLIKE '^\\[\\d+\\]' THEN concat('$', path)
+         ELSE concat('$.', path) END)) as inferred_datatype
+        FROM json_flatten_levels
+        WHERE path IS NOT NULL AND path <> ''
+        ORDER BY {{ record_id_col }}
+      )
+
+      {%- if JSONParse_method == 'output_datatype_specific_field' -%}
+        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name,
+          case when inferred_datatype = 'STRING' then value::string else null end as JSON_ValueString,
+          case when inferred_datatype = 'BIGINT' then value::int else null end as JSON_ValueInt,
+          case when inferred_datatype RLIKE '^DECIMAL' then value::float else null end as JSON_ValueFloat,
+          case when inferred_datatype = 'BOOLEAN' then value::boolean else null end as JSON_ValueBool
+        from all_levels_cte where inferred_datatype in ('STRING', 'BIGINT', 'BOOLEAN') or inferred_datatype RLIKE '^DECIMAL'
+
+      {%- elif JSONParse_method == 'output_single_string_field' -%}
+        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name, value::string as JSON_ValueString
+        from all_levels_cte where inferred_datatype in ('STRING', 'BIGINT', 'BOOLEAN') or inferred_datatype RLIKE '^DECIMAL'
+
+      {%- elif JSONParse_method == 'output_unnest_json_field' -%}
+        select {{ remaining_cols_final_cols }} concat('{{ json_column }}', '.', op_path) as JSON_Name, value::string as JSON_ValueString
+        from all_levels_cte
+
+      {%- elif JSONParse_method == 'output_flatten_array' -%}
+        select {{ remaining_cols_final_cols }} value::string as {{ json_column }}_flatten, try_cast(substring(path, 2, length(path)-2) as int) + 1 as {{ json_column }}_idx from all_levels_cte
+          UNION ALL
+        select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_column }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null
+      {%- endif -%}
 
 {% endmacro %}
 
@@ -100,12 +233,18 @@
     columnName,
     parsingMethod,
     sampleRecord,
-    sampleSchema
+    sampleSchema,
+    uniqueColumnName='',
+    max_recurse_limit='',
+    remaining_cols='',
+    max_depth=1
     ) %}
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
-    {%- if columnName -%}
+    {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
+        {{ exceptions.raise_compiler_error("JSONParse: vertical flattening ('" ~ parsingMethod ~ "') is only supported on Databricks.") }}
+    {%- elif columnName -%}
         select
             *,
             PARSE_JSON({{ '"' ~ columnName ~ '"' }}) as {{ '"' ~ columnName ~ '_parsed"' }}
@@ -113,19 +252,26 @@
     {%- else -%}
         select * from {{ relation_list | join(', ') }}
     {%- endif -%}
-    
+
 {% endmacro %}
 
 {%- macro duckdb__JSONParse(relation_name,
     columnName,
     parsingMethod,
     sampleRecord,
-    sampleSchema) -%}
+    sampleSchema,
+    uniqueColumnName='',
+    max_recurse_limit='',
+    remaining_cols='',
+    max_depth=1) -%}
 
     {{ log("Parsing JSON using method: " ~ parsingMethod, info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
-    {%- if not columnName or columnName | trim == '' -%}
+    {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
+        {{ exceptions.raise_compiler_error("JSONParse: vertical flattening ('" ~ parsingMethod ~ "') is only supported on Databricks.") }}
+
+    {%- elif not columnName or columnName | trim == '' -%}
         select * from {{ relation_list | join(', ') }}
 
     {%- elif parsingMethod == 'parseFromSchema' and (not sampleSchema or sampleSchema | trim == '') -%}
