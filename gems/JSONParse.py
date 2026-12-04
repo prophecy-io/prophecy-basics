@@ -30,6 +30,20 @@ class JSONParse(MacroSpec):
         parsingMethod: str = "parseFromSampleRecord"
         sampleRecord: Optional[str] = None
         sampleSchema: Optional[str] = None
+        # vertical flattening (Databricks only)
+        schema: str = ""
+        flatten_method: str = "horizontal_flatten"
+        verticalColumnName: str = ""
+        includeJsonColumn: bool = False
+        verticalparsingMethod: str = "output_single_string_field"
+        max_recurse_limit: str = ""
+
+    VERTICAL_PARSING_METHODS = (
+        "output_single_string_field",
+        "output_datatype_specific_field",
+        "output_unnest_json_field",
+        "output_flatten_array",
+    )
 
     def get_relation_names(self, component: Component, context: SqlContext):
         relation_name = []
@@ -87,49 +101,86 @@ class JSONParse(MacroSpec):
 }"""
             )
         )
-        return Dialog("ColumnParser").addElement(
-            Condition()
-            .ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("snowflake"))
-            .then(
-                ColumnsLayout(gap="1rem", height="100%")
-                .addColumn(
-                    Ports(),
-                    "content"
-                )
-                .addColumn(
+        json_flatten_box = (
+            SelectBox("Choose your flatten method")
+            .bindProperty("flatten_method")
+            .withStyle({"width": "100%"})
+            .withDefault("")
+            .addOption("Convert to struct JSON", "horizontal_flatten")
+            .addOption("Flatten nested fields vertically ", "vertical_flatten")
+        )
+
+        recurse_limit_box = (
+            TextBox("Enter the max recurse limit for vertical json flattening").bindPlaceholder("Default value is 100").bindProperty("max_recurse_limit")
+        )
+
+        verticalJsonParsingRadioGroup = (
+            RadioGroup("")
+            .addOption("Output Values into Single String Field", "output_single_string_field", description=
+            "This option outputs 2 fields: JSON_Name(json key) and JSON_ValueString(json value)")
+            .addOption("Output Values into Data Type Specific Fields", "output_datatype_specific_field",
+                       description="This option outputs corresponding datatype 'value' of the JSON Object (key:value pair)")
+            .addOption("Unnest JSON Field", "output_unnest_json_field",
+                       description="This option allows to un-nest JSON objects. It goes only one level deeper into the JSON object")
+            .addOption("Flatten Array", "output_flatten_array",
+                       description="This option is applicable for columns that have array values only. It allows you to expand a JSON array column by removing the square brackets. It creates a separate row for each element separated by a comma and assigns an ID for each row")
+            .setOptionType("button")
+            .setVariant("medium")
+            .setButtonStyle("solid")
+            .bindProperty("verticalparsingMethod")
+        )
+
+        verticalFlattenLayout = (
+            StepContainer()
+            .addElement(
+                Step()
+                .addElement(
                     StackLayout(height="100%")
+                    .addElement(
+                        StepContainer()
                         .addElement(
-                            StepContainer()
+                            Step()
                             .addElement(
-                                Step()
+                                StackLayout(height="100%")
                                 .addElement(
-                                    StackLayout(height="100%")
-                                    .addElement(
-                                        SchemaColumnsDropdown("Select columns to parse",
-                                                                appearance="minimal")
-                                        .bindSchema("component.ports.inputs[0].schema")
-                                        .bindProperty("columnName")
-                                        .showErrorsFor("columnName")
+                                    SchemaColumnsDropdown("Select JSON column", appearance = "default")
+                                    .bindSchema("component.ports.inputs[0].schema")
+                                    .bindProperty("verticalColumnName")
+                                    .showErrorsFor("verticalColumnName")
+                                )
+                                .addElement(
+                                    Checkbox("Include JSON column in output").bindProperty("includeJsonColumn")
+                                )
+                                .addElement(
+                                    AlertBox(
+                                        variant="success",
+                                        _children=[
+                                            Markdown(
+                                                "A **`Record`** column numbers every output row (1, 2, 3, ...) and an **`index`** column holds the number of the input row it came from\n"
+                                            )
+                                        ]
                                     )
                                 )
                             )
                         )
+                    )
+                    .addElement(StepContainer()
+                    .addElement(
+                        Step()
                         .addElement(
-                            AlertBox(
-                                variant="success",
-                                _children=[
-                                    Markdown(
-                                        "For the column processed using **`JSONParse`**, a new column is created with the suffix **`_parsed`**\n"
-                                    )
-                                ]
-                            )
+                            StackLayout(height="100%")
+                            .addElement(TitleElement("Select JSON parsing method"))
+                            .addElement(verticalJsonParsingRadioGroup)
                         )
-                )                
+                    )
+                    )
+                    .addElement(Condition().ifEqual(PropExpr("component.properties.verticalparsingMethod"), StringExpr("output_single_string_field")).then(recurse_limit_box))
+                    .addElement(Condition().ifEqual(PropExpr("component.properties.verticalparsingMethod"), StringExpr("output_datatype_specific_field")).then(recurse_limit_box))
+                )
             )
-            .otherwise(
-                ColumnsLayout(gap="1rem", height="100%")
-                .addColumn(Ports(), "content")
-                .addColumn(
+        )
+
+        horizontalParseLayout = (
                     StackLayout(height="100%")
                     .addElement(TitleElement("Select Column to Parse"))
                     .addElement(
@@ -181,14 +232,76 @@ class JSONParse(MacroSpec):
     >"""
                             )
                         )
+                    )
+        )
+
+        return Dialog("ColumnParser").addElement(
+            Condition()
+            .ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("snowflake"))
+            .then(
+                ColumnsLayout(gap="1rem", height="100%")
+                .addColumn(
+                    Ports(),
+                    "content"
+                )
+                .addColumn(
+                    StackLayout(height="100%")
+                        .addElement(
+                            StepContainer()
+                            .addElement(
+                                Step()
+                                .addElement(
+                                    StackLayout(height="100%")
+                                    .addElement(
+                                        SchemaColumnsDropdown("Select columns to parse",
+                                                                appearance="minimal")
+                                        .bindSchema("component.ports.inputs[0].schema")
+                                        .bindProperty("columnName")
+                                        .showErrorsFor("columnName")
+                                    )
+                                )
+                            )
+                        )
+                        .addElement(
+                            AlertBox(
+                                variant="success",
+                                _children=[
+                                    Markdown(
+                                        "For the column processed using **`JSONParse`**, a new column is created with the suffix **`_parsed`**\n"
+                                    )
+                                ]
+                            )
+                        )
+                )                
+            )
+            .otherwise(
+                ColumnsLayout(gap="1rem", height="100%")
+                .addColumn(Ports(), "content")
+                .addColumn(
+                    StackLayout(height="100%")
+                    # Vertical flattening is Databricks-only: other adapters see only struct parsing
+                    .addElement(Condition().ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("databricks")).then(json_flatten_box))
+                    .addElement(
+                        Condition()
+                        .ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("databricks"))
+                        .then(
+                            Condition()
+                            .ifEqual(PropExpr("component.properties.flatten_method"), StringExpr("vertical_flatten"))
+                            .then(verticalFlattenLayout)
+                            .otherwise(horizontalParseLayout)
+                        )
+                        .otherwise(horizontalParseLayout)
                     ),
                     "1fr",
-                )                
+                )
         )
     )
 
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(JSONParse, self).validate(context, component)
+
+        if component.properties.flatten_method == "vertical_flatten":
+            return diagnostics + self._validate_vertical(component)
 
         if (
             component.properties.columnName is None
@@ -246,6 +359,37 @@ class JSONParse(MacroSpec):
 
         return diagnostics
 
+    def _validate_vertical(self, component: Component) -> List[Diagnostic]:
+        diagnostics = []
+        props = component.properties
+        field_names = [field["name"] for field in component.ports.inputs[0].schema["fields"]]
+
+        if props.verticalColumnName is None or props.verticalColumnName == "":
+            diagnostics.append(
+                Diagnostic("component.properties.verticalColumnName", "Select a json column for the operation",
+                           SeverityLevelEnum.Error))
+        elif props.verticalColumnName not in field_names:
+            diagnostics.append(
+                Diagnostic("component.properties.verticalColumnName", f"Selected column {props.verticalColumnName} is not present in input schema.", SeverityLevelEnum.Error)
+            )
+
+        if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field"):
+            limit = props.max_recurse_limit or ""
+            if limit != "" and not (limit.isdigit() and int(limit) >= 101):
+                diagnostics.append(
+                    Diagnostic("component.properties.max_recurse_limit", "Max recurse limit should be an integer greater than 100", SeverityLevelEnum.Error)
+                )
+
+        return diagnostics
+
+    def _input_schema_json(self, component: Component) -> str:
+        # Input column names/types, used to carry the non-JSON columns through vertical flattening
+        try:
+            schema = json.loads(str(component.ports.inputs[0].schema).replace("'", '"'))
+            return json.dumps([{"name": f["name"], "dataType": f["dataType"]["type"]} for f in schema["fields"]])
+        except Exception:
+            return component.properties.schema
+
     def onChange(
         self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
@@ -253,7 +397,8 @@ class JSONParse(MacroSpec):
         relation_name = self.get_relation_names(newState, context)
         newProperties = dataclasses.replace(
             newState.properties,
-            relation_name=relation_name
+            relation_name=relation_name,
+            schema=self._input_schema_json(newState),
         )
         return self._with_port_hints(newState.bindProperties(newProperties))
 
@@ -262,7 +407,10 @@ class JSONParse(MacroSpec):
         # Hints are display only: on a CBP without these fields or icons, keep the component as it is
         try:
             props = component.properties
-            description = f"JSON in {props.columnName} parsed into columns" if props.columnName else "Parsed JSON columns"
+            if props.flatten_method == "vertical_flatten":
+                description = f"JSON in {props.verticalColumnName} flattened into rows" if props.verticalColumnName else "Flattened JSON rows"
+            else:
+                description = f"JSON in {props.columnName} parsed into columns" if props.columnName else "Parsed JSON columns"
             outputs = [
                 dataclasses.replace(
                     port,
@@ -280,6 +428,9 @@ class JSONParse(MacroSpec):
         # You can now access self.relation_name here
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
+        if props.flatten_method == "vertical_flatten":
+            return self._apply_vertical(props, resolved_macro_name)
+
         # Get the Single Table Name
         sampleRecord: str = props.sampleRecord if props.sampleRecord is not None else ""
         sampleSchema: str = props.sampleSchema if props.sampleSchema is not None else ""
@@ -294,15 +445,67 @@ class JSONParse(MacroSpec):
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
+    def _apply_vertical(self, props: JSONParseProperties, resolved_macro_name: str) -> str:
+        js_col_name = props.verticalColumnName
+        schema_columns = [js["name"] for js in json.loads(props.schema)] if props.schema else []
+        # Input columns carried through to the output; the JSON column only when "Include JSON column in output" is checked
+        remaining_cols = ", ".join(col for col in schema_columns if props.includeJsonColumn or col != js_col_name)
+
+        arguments = [
+            str(props.relation_name),
+            "'" + js_col_name + "'",
+            "'" + props.verticalparsingMethod + "'",
+            "''",
+            "''",
+            # Vertical-only arguments are passed by name so they reach the right parameter
+            # even if the macro's optional arguments are added, removed or reordered.
+            # The limit box is only shown (and validated) for these two methods, so a stale value isn't sent for the others.
+            "max_recurse_limit='" + ((props.max_recurse_limit or "").strip() if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field") else "") + "'",
+            "remaining_cols='" + remaining_cols + "'",
+        ]
+        if props.verticalparsingMethod in ("output_unnest_json_field", "output_flatten_array"):
+            arguments.append("max_depth=1")
+        params = ",".join(arguments)
+        return f"{{{{ {resolved_macro_name}({params}) }}}}"
+
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
         print(f"The name of the parametersMap is {parametersMap}")
+
+        def get(name, default=""):
+            value = parametersMap.get(name)
+            return default if value is None else value.lstrip("'").rstrip("'")
+
+        columnName = get('columnName')
+        parsingMethod = get('parsingMethod')
+        # Vertical flattening reuses the columnName/parsingMethod macro arguments; when the
+        # stored flatten_method is missing (e.g. reopened from code), infer it from the method.
+        flatten_method = get('flatten_method') or (
+            "vertical_flatten" if parsingMethod in self.VERTICAL_PARSING_METHODS else "horizontal_flatten"
+        )
+        is_vertical_call = parsingMethod in self.VERTICAL_PARSING_METHODS
+
+        # Stored value when the gem was saved; reopened from code, the JSON column is included
+        # exactly when it is one of the carried-through remaining_cols
+        include_json = get('includeJsonColumn')
+        if include_json:
+            includeJsonColumn = include_json.lower() == "true"
+        else:
+            carried = [c.strip() for c in get('remaining_cols').split(",") if c.strip()]
+            includeJsonColumn = is_vertical_call and columnName in carried
+
         return JSONParse.JSONParseProperties(
             relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
-            columnName=parametersMap.get('columnName').lstrip("'").rstrip("'"),
-            parsingMethod=parametersMap.get('parsingMethod').lstrip("'").rstrip("'"),
-            sampleRecord=parametersMap.get('sampleRecord').lstrip("'").rstrip("'"),
-            sampleSchema=parametersMap.get('sampleSchema').lstrip("'").rstrip("'"),
+            columnName="" if is_vertical_call else columnName,
+            parsingMethod="parseFromSampleRecord" if is_vertical_call else parsingMethod,
+            sampleRecord=get('sampleRecord'),
+            sampleSchema=get('sampleSchema'),
+            schema=get('schema'),
+            flatten_method=flatten_method,
+            verticalColumnName=get('verticalColumnName') or (columnName if is_vertical_call else ""),
+            includeJsonColumn=includeJsonColumn,
+            verticalparsingMethod=get('verticalparsingMethod') or (parsingMethod if is_vertical_call else "output_single_string_field"),
+            max_recurse_limit=get('max_recurse_limit'),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
@@ -315,6 +518,12 @@ class JSONParse(MacroSpec):
                 MacroParameter("parsingMethod", properties.parsingMethod),
                 MacroParameter("sampleRecord", properties.sampleRecord),
                 MacroParameter("sampleSchema", properties.sampleSchema),
+                MacroParameter("schema", properties.schema),
+                MacroParameter("flatten_method", properties.flatten_method),
+                MacroParameter("verticalColumnName", properties.verticalColumnName),
+                MacroParameter("includeJsonColumn", str(properties.includeJsonColumn).lower()),
+                MacroParameter("verticalparsingMethod", properties.verticalparsingMethod),
+                MacroParameter("max_recurse_limit", properties.max_recurse_limit),
             ],
         )
 
@@ -322,7 +531,8 @@ class JSONParse(MacroSpec):
         relation_name = self.get_relation_names(component, context)
         newProperties = dataclasses.replace(
             component.properties,
-            relation_name=relation_name
+            relation_name=relation_name,
+            schema=self._input_schema_json(component),
         )
         return self._with_port_hints(component.bindProperties(newProperties))
 
