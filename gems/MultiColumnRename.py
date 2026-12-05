@@ -72,15 +72,6 @@ class MultiColumnRename(MacroSpec):
         renameMethod = SelectBox("").bindProperty("renameMethod")
         for value, label in self.RENAME_METHODS.items():
             renameMethod = renameMethod.addOption(label, value)
-        columnNames = (
-            SchemaColumnsDropdown("", appearance="minimal")
-            .withMultipleSelection()
-            .bindSchema("component.ports.inputs[0].schema")
-            .bindProperty("columnNames")
-        )
-        # Older CBPs have no config option on this dropdown
-        if hasattr(columnNames, "withAllowConfig"):
-            columnNames = columnNames.withAllowConfig()
 
         dialog = Dialog("MultiColumnRename").addElement(
             ColumnsLayout(gap="1rem", height="100%")
@@ -92,7 +83,13 @@ class MultiColumnRename(MacroSpec):
                         Step().addElement(
                             StackLayout(height="100%")
                             .addElement(TitleElement("Select columns to rename"))
-                            .addElement(columnNames)
+                            .addElement(
+                                SchemaColumnsDropdown("", appearance="minimal")
+                                .withMultipleSelection()
+                                .withAllowConfig()
+                                .bindSchema("component.ports.inputs[0].schema")
+                                .bindProperty("columnNames")
+                            )
                         )
                     )
                 )

@@ -170,7 +170,4 @@ def test_config_columns_are_not_checked_against_the_schema():
     assert gem._names("{{ var('rename_columns') }}") == "{{ var('rename_columns') }}"
 
 def test_dialog_offers_config_for_the_columns_and_edit_type():
-    from prophecy.cb.ui.uispec import SchemaColumnsDropdown
-    # Older CBPs have no config option on the column dropdown
-    expected = 2 if hasattr(SchemaColumnsDropdown, "withAllowConfig") else 1
-    assert json.dumps(MultiColumnRename().dialog().json()).count('"allowConfig": true') == expected
+    assert json.dumps(MultiColumnRename().dialog().json()).count('"allowConfig": true') == 2
