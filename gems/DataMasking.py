@@ -165,6 +165,7 @@ class DataMasking(MacroSpec):
                 .ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("ProphecyManaged"))
                 .then(
                     SelectBox("Select the bit length")
+                    .withAllowConfig()
                     .bindProperty("sha2_bit_length")
                     .withDefault("256")
                     .addOption("256", "256")
@@ -174,6 +175,7 @@ class DataMasking(MacroSpec):
                     .ifEqual(PropExpr("$.sql.metainfo.providerType"), StringExpr("bigquery"))
                     .then(
                         SelectBox("Select the bit length")
+                        .withAllowConfig()
                         .bindProperty("sha2_bit_length")
                         .withDefault("256")
                         .addOption("256", "256")
@@ -181,6 +183,7 @@ class DataMasking(MacroSpec):
                     )
                     .otherwise(
                         SelectBox("Select the bit length")
+                        .withAllowConfig()
                         .bindProperty("sha2_bit_length")
                         .withDefault("")
                         .addOption("224", "224")
@@ -299,6 +302,7 @@ class DataMasking(MacroSpec):
                                         ColumnsLayout(gap="1rem", height="100%")
                                         .addColumn(
                                             SelectBox("Select type")
+                                            .withAllowConfig()
                                             .addOption("prefix", "Prefix")
                                             .addOption("suffix", "Suffix")
                                             .bindProperty("prefix_suffix_option"),
@@ -534,6 +538,11 @@ class DataMasking(MacroSpec):
             escaped = str(val).replace("\\", "\\\\").replace("'", "\\'")
             return f"'{escaped}'"
 
+        def config_arg(value):
+            # A `{{ var('x') }}` config reference goes into the macro call as the expression var('x')
+            if isinstance(value, str) and "{{" in value:
+                return value.replace("{{", "").replace("}}", "").strip()
+
         arguments = [
             str(props.relation_name),
             safe_str(props.column_names),
@@ -559,9 +568,9 @@ class DataMasking(MacroSpec):
                 if props.other_char_substitute.upper() != "NULL"
                 else props.other_char_substitute.upper()
             ),
-            safe_str(props.sha2_bit_length),
+            config_arg(props.sha2_bit_length) or safe_str(props.sha2_bit_length),
             safe_str(props.masked_column_add_method),
-            safe_str(props.prefix_suffix_option),
+            config_arg(props.prefix_suffix_option) or safe_str(props.prefix_suffix_option),
             safe_str(props.prefix_suffix_added),
             safe_str(props.combined_hash_column_name),
         ]
@@ -584,6 +593,11 @@ class DataMasking(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _option(raw):
+            # Code passes a config reference as var('x'); the form holds it as {{ var('x') }}
+            raw = raw.strip()
+            return "{{ " + raw + " }}" if raw.startswith("var(") else raw.lstrip("'").rstrip("'")
+
         return DataMasking.DataMaskingProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=parametersMap.get("schema"),
@@ -593,10 +607,10 @@ class DataMasking(MacroSpec):
             lower_char_substitute=parametersMap.get('lower_char_substitute').lstrip("'").rstrip("'"),
             digit_char_substitute=parametersMap.get('digit_char_substitute').lstrip("'").rstrip("'"),
             other_char_substitute=parametersMap.get('other_char_substitute').lstrip("'").rstrip("'"),
-            sha2_bit_length=parametersMap.get('sha2_bit_length').lstrip("'").rstrip("'"),
+            sha2_bit_length=_option(parametersMap.get('sha2_bit_length')),
             masked_column_add_method=parametersMap.get('masked_column_add_method').lstrip("'").rstrip("'"),
             # Macro params are prefix_suffix_opt / prefix_suffix_val; unloadProperties writes the property names
-            prefix_suffix_option=(parametersMap.get("prefix_suffix_opt") or parametersMap.get("prefix_suffix_option") or "Prefix").lstrip("'").rstrip("'"),
+            prefix_suffix_option=_option(parametersMap.get("prefix_suffix_opt") or parametersMap.get("prefix_suffix_option") or "Prefix"),
             prefix_suffix_added=(parametersMap.get("prefix_suffix_val") or parametersMap.get("prefix_suffix_added") or "").lstrip("'").rstrip("'"),
             combined_hash_column_name=parametersMap.get('combined_hash_column_name').lstrip("'").rstrip("'"),
         )
