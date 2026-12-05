@@ -260,19 +260,17 @@ class Transpose(MacroSpec):
         ]
         relation_name = self.get_relation_names(newState, context)
 
+        props = newState.properties
+        turned_off = oldState.properties.customNames and not props.customNames
+        has_custom_names = (props.nameColumn, props.valueColumn) != ("Name", "Value")
+        customNames = props.customNames or (has_custom_names and not turned_off)
+
         newProperties = dataclasses.replace(
-            newState.properties,
+            props,
             schema=json.dumps(fields_array),
-            nameColumn=(
-                "Name"
-                if not newState.properties.customNames
-                else newState.properties.nameColumn
-            ),
-            valueColumn=(
-                "Value"
-                if not newState.properties.customNames
-                else newState.properties.valueColumn
-            ),
+            customNames=customNames,
+            nameColumn=props.nameColumn if customNames else "Name",
+            valueColumn=props.valueColumn if customNames else "Value",
             relation_name=relation_name,
         )
         return self._with_port_hints(newState.bindProperties(newProperties))
