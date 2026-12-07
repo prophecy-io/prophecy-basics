@@ -3,10 +3,11 @@ import dataclasses
 import json
 
 import re
+from jinja2 import Environment, TemplateSyntaxError, nodes
 from prophecy.cb.server.base.ComponentBuilderBase import SubstituteDisabled
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
-from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import *
 
 
@@ -286,7 +287,9 @@ class MultiColumnEdit(MacroSpec):
             (
                 props.expressionToBeApplied.replace("{{", "").replace("}}", "").strip()
                 if "{{" in props.expressionToBeApplied
-                else '"' + props.expressionToBeApplied + '"'
+                # a Jinja string literal Jinja reads back as exactly the SQL: backslashes (regex escapes such as
+                # '\\s') and double quotes (Snowflake identifiers) are escaped, not decoded or ending the string
+                else json.dumps(str(props.expressionToBeApplied), ensure_ascii=False)
             ),
             str(allColumnNames),
             str(props.columnNames),
@@ -298,6 +301,23 @@ class MultiColumnEdit(MacroSpec):
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
+        def _jinja_string_literal(source: str) -> str:
+            """The value of a constant Jinja string token, without evaluating anything; ValueError for any other source."""
+            try:
+                parsed = Environment().parse("{{ " + source + " }}")
+            except (TemplateSyntaxError, TypeError) as exc:
+                raise ValueError("expected a constant Jinja string") from exc
+            body = parsed.body
+            if (len(body) != 1 or not isinstance(body[0], nodes.Output) or len(body[0].nodes) != 1
+                    or not isinstance(body[0].nodes[0], nodes.Const) or not isinstance(body[0].nodes[0].value, str)):
+                raise ValueError("expected a constant Jinja string")
+            return body[0].nodes[0].value
+
+        def _is_quoted(value) -> bool:
+            # apply() writes enum arguments quoted; unloadProperties() stores them raw
+            value = (value or "").strip()
+            return len(value) >= 2 and value[0] == value[-1] and value[0] in "'\""
+
         # Load the component's state given default macro property representation
         parametersMap = self.convertToParameterMap(properties.parameters)
 
@@ -321,11 +341,24 @@ class MultiColumnEdit(MacroSpec):
             columns = _parse_py_literal(parametersMap.get("allColumnNames"), [])
             return json.dumps([{"name": c} for c in columns]) if columns else ""
 
+        def _expression():
+            # Code from apply() holds the SQL as a Jinja string literal: read it the way Jinja does, so code written
+            # before it was escaped keeps the meaning it ran with. Saved state holds the SQL raw, and a config
+            # reference is a Jinja expression, not a string: both are kept as they are.
+            raw = parametersMap.get("expressionToBeApplied") or ""
+            if _is_quoted(parametersMap.get("prefixSuffixOption")):
+                try:
+                    return _jinja_string_literal(raw)
+                except ValueError:
+                    pass
+                return raw.lstrip('"').rstrip('"')
+            return raw
+
         return MultiColumnEdit.MultiColumnEditProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=_schema(),
             columnNames=_parse_py_literal(parametersMap.get("columnNames"), []),
-            expressionToBeApplied=parametersMap.get('expressionToBeApplied').lstrip('"').rstrip('"'),
+            expressionToBeApplied=_expression(),
             changeOutputFieldName=parametersMap.get("changeOutputFieldName").lower()
             == "true",
             prefixSuffixOption=parametersMap.get('prefixSuffixOption').lstrip("'").rstrip("'"),
