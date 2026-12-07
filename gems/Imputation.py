@@ -3,6 +3,7 @@ import dataclasses
 import json
 
 import re
+from jinja2 import Environment, nodes
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, DataFrame
@@ -213,9 +214,11 @@ class Imputation(MacroSpec):
             props.schema,
             str(props.columnNames),
             "'" + props.replaceIncomingType + "'",
-            "'" + str(props.incomingUserValue).replace("'", "''") + "'",
+            # a user value is SQL text ('abc', -1, ...): as a Jinja string literal (json.dumps) the macro receives it
+            # exactly; the old '...' with '' for a quote lost the quote, Jinja reading 'it''s' as 'it' 's'
+            json.dumps(str(props.incomingUserValue), ensure_ascii=False),
             "'" + props.replaceWithType + "'",
-            "'" + str(props.replaceWithUserValue).replace("'", "''") + "'",
+            json.dumps(str(props.replaceWithUserValue), ensure_ascii=False),
             str(props.includeImputedIndicator).lower(),
             str(props.outputImputedAsSeparateField).lower(),
         ]
@@ -236,14 +239,31 @@ class Imputation(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _jinja_string(source):
+            # the value of a Jinja string token such as "a \\"b\\"", read without evaluating anything
+            node = Environment().parse("{{ " + source + " }}").body[0].nodes[0]
+            if not (isinstance(node, nodes.Const) and isinstance(node.value, str)):
+                raise ValueError(source)
+            return node.value
+
+        def _user_value(name):
+            raw = (parametersMap.get(name) or "").strip()
+            if raw.startswith('"'):
+                try:
+                    return _jinja_string(raw)
+                except Exception:
+                    pass
+            # written before the values were escaped: '...' with '' for a quote
+            return raw.strip("'").replace("''", "'")
+
         return Imputation.ImputationProperties(
             relation_name=_parse_py_literal(parametersMap.get("relation_name"), []),
             schema=parametersMap.get("schema", "[]"),
             columnNames=_parse_py_literal(parametersMap.get("columnNames"), []),
             replaceIncomingType=parametersMap.get("replaceIncomingType", "null_val").strip("'"),
-            incomingUserValue=parametersMap.get("incomingUserValue", "").strip("'").replace("''", "'"),
+            incomingUserValue=_user_value("incomingUserValue"),
             replaceWithType=parametersMap.get("replaceWithType", "average").strip("'"),
-            replaceWithUserValue=parametersMap.get("replaceWithUserValue", "").strip("'").replace("''", "'"),
+            replaceWithUserValue=_user_value("replaceWithUserValue"),
             includeImputedIndicator=parametersMap.get("includeImputedIndicator", "false").lower() == "true",
             outputImputedAsSeparateField=parametersMap.get("outputImputedAsSeparateField", "false").lower() == "true",
         )
@@ -257,9 +277,9 @@ class Imputation(MacroSpec):
                 MacroParameter("schema", str(properties.schema)),
                 MacroParameter("columnNames", json.dumps(properties.columnNames)),
                 MacroParameter("replaceIncomingType", "'" + properties.replaceIncomingType + "'"),
-                MacroParameter("incomingUserValue", "'" + str(properties.incomingUserValue).replace("'", "''") + "'"),
+                MacroParameter("incomingUserValue", json.dumps(str(properties.incomingUserValue), ensure_ascii=False)),
                 MacroParameter("replaceWithType", "'" + properties.replaceWithType + "'"),
-                MacroParameter("replaceWithUserValue", "'" + str(properties.replaceWithUserValue).replace("'", "''") + "'"),
+                MacroParameter("replaceWithUserValue", json.dumps(str(properties.replaceWithUserValue), ensure_ascii=False)),
                 MacroParameter("includeImputedIndicator", str(properties.includeImputedIndicator).lower()),
                 MacroParameter("outputImputedAsSeparateField", str(properties.outputImputedAsSeparateField).lower()),
             ],

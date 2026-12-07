@@ -20,3 +20,11 @@ cases:
       outputImputedAsSeparateField: true
   - name: nulls_with_mode
     properties: { columnNames: [age], replaceWithType: mode }
+  # a user value is SQL text: its quotes (and a doubled quote inside) reach the macro as written
+  - name: quoted_user_values
+    properties:
+      columnNames: [age]
+      replaceIncomingType: user
+      incomingUserValue: "'it''s'"
+      replaceWithType: user
+      replaceWithUserValue: "'N/A \\ none'"
