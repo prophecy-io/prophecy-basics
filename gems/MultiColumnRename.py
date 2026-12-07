@@ -38,8 +38,7 @@ class MultiColumnRename(MacroSpec):
     class MultiColumnRenameProperties(MacroProperties):
         # properties for the component with default values
         schema: str = ""
-        # A config reference (`{{ var('x') }}`) replaces the whole list
-        columnNames: Union[List[str], str] = field(default_factory=list)
+        columnNames: List[str] = field(default_factory=list)
         renameMethod: str = ""
         editType: str = ""
         editWith: str = ""
@@ -86,7 +85,6 @@ class MultiColumnRename(MacroSpec):
                             .addElement(
                                 SchemaColumnsDropdown("", appearance="minimal")
                                 .withMultipleSelection()
-                                .withAllowConfig()
                                 .bindSchema("component.ports.inputs[0].schema")
                                 .bindProperty("columnNames")
                             )
@@ -114,7 +112,6 @@ class MultiColumnRename(MacroSpec):
                                             ColumnsLayout(gap="1rem", height="100%")
                                             .addColumn(
                                                 SelectBox("")
-                                                .withAllowConfig()
                                                 .addOption("Prefix", "Prefix")
                                                 .addOption("Suffix", "Suffix")
                                                 .bindProperty("editType")
@@ -243,8 +240,7 @@ class MultiColumnRename(MacroSpec):
                     SeverityLevelEnum.Warning,
                 )
             )
-        # A config reference names its columns only once dbt renders it
-        elif len(component.properties.columnNames) > 0 and not isinstance(component.properties.columnNames, str):
+        elif len(component.properties.columnNames) > 0:
             schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
 
             missingKeyColumns = [
@@ -306,7 +302,6 @@ class MultiColumnRename(MacroSpec):
     @staticmethod
     def _names(items) -> str:
         # "a, b, c +2 more"
-        items = [items] if isinstance(items, str) else items
         items = [str(i) for i in (items or []) if str(i).strip()]
         return ", ".join(items[:3]) + (f" +{len(items) - 3} more" if len(items) > 3 else "")
 
@@ -319,18 +314,12 @@ class MultiColumnRename(MacroSpec):
 
         # generate the actual macro call given the component's state
         resolved_macro_name = f"{self.projectName}.{self.name}"
-
-        def config_arg(value):
-            # A `{{ var('x') }}` config reference goes into the macro call as the expression var('x')
-            if isinstance(value, str) and "{{" in value:
-                return value.replace("{{", "").replace("}}", "").strip()
-
         arguments = [
             str(props.relation_name),
-            config_arg(props.columnNames) or str(props.columnNames),
+            str(props.columnNames),
             "'" + str(props.renameMethod) + "'",
             str(allColumnNames),
-            config_arg(props.editType) or "'" + str(props.editType) + "'",
+            "'" + str(props.editType) + "'",
             "'" + str(props.editWith) + "'",
             json.dumps(str(props.customExpression), ensure_ascii=False),
             ]
@@ -352,11 +341,6 @@ class MultiColumnRename(MacroSpec):
                 return ast.literal_eval(raw)
             except (ValueError, SyntaxError):
                 return default
-
-        def _config(raw):
-            # Code passes a config reference as var('x'); the form holds it as {{ var('x') }}
-            raw = (raw or "").strip()
-            return "{{ " + raw + " }}" if raw.startswith("var(") else None
 
         def _jinja_string_literal(source):
             # Parse without evaluating: native expressions such as var(...) must
@@ -399,9 +383,9 @@ class MultiColumnRename(MacroSpec):
         return MultiColumnRename.MultiColumnRenameProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=_schema(),
-            columnNames=_config(parametersMap.get("columnNames")) or _parse_py_literal(parametersMap.get("columnNames"), []),
+            columnNames=_parse_py_literal(parametersMap.get("columnNames"), []),
             renameMethod=rename_method,
-            editType=_config(parametersMap.get('editType')) or parametersMap.get('editType').lstrip("'").rstrip("'"),
+            editType=parametersMap.get('editType').lstrip("'").rstrip("'"),
             editWith=parametersMap.get('editWith').lstrip("'").rstrip("'"),
             customExpression=custom_expression,
         )

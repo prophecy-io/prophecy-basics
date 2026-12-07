@@ -8,5 +8,3 @@ cases:
     properties: { columnNames: [age], renameMethod: editPrefixSuffix, editType: Suffix, editWith: _years }
   - name: advanced_rename
     properties: { columnNames: [first_name], renameMethod: advancedRename, customExpression: "concat('x_', column_name)" }
-  - name: config_columns_and_edit_type
-    properties: { columnNames: "{{ var('rename_columns') }}", renameMethod: editPrefixSuffix, editType: "{{ var('edit_type') }}", editWith: new_ }

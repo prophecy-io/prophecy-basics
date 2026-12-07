@@ -141,33 +141,3 @@ def test_registered_rename_method_loads_without_a_separate_allowlist(source_form
     assert loaded.renameMethod == "newRename"
     assert loaded.customExpression == expression
     assert rendered_expression(gem.apply(loaded)) == expression
-
-
-def config_properties():
-    return replace(properties(""), columnNames="{{ var('rename_columns') }}", renameMethod="editPrefixSuffix",
-                   editType="{{ var('edit_type') }}", editWith="new_")
-
-def test_config_references_reach_the_macro_as_their_dbt_values():
-    received = []
-    capture = SimpleNamespace(MultiColumnRename=lambda *args: received.append(args) or "")
-    dbt_vars = {"rename_columns": ["ROWCOUNT"], "edit_type": "Prefix"}
-    Environment().from_string(MultiColumnRename().apply(config_properties())).render(
-        prophecy_basics=capture, var=dbt_vars.get)
-    assert (received[0][1], received[0][4]) == (["ROWCOUNT"], "Prefix")
-
-@pytest.mark.parametrize("source_format", [False, True], ids=["saved-properties", "generated-code"])
-def test_config_references_load_back_unchanged(source_format):
-    gem = MultiColumnRename()
-    props = config_properties()
-    macro = source_properties(gem.apply(props)) if source_format else gem.unloadProperties(props)
-    assert gem.loadProperties(macro) == props
-
-def test_config_columns_are_not_checked_against_the_schema():
-    gem = MultiColumnRename()
-    context = SimpleNamespace(dependencyProjectMacros={}, projectMacros=[], projectName="")
-    messages = [d.message for d in gem.validate(context, SimpleNamespace(properties=config_properties()))]
-    assert not any("not present in input schema" in m for m in messages)
-    assert gem._names("{{ var('rename_columns') }}") == "{{ var('rename_columns') }}"
-
-def test_dialog_offers_config_for_the_columns_and_edit_type():
-    assert json.dumps(MultiColumnRename().dialog().json()).count('"allowConfig": true') == 2
