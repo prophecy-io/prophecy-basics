@@ -168,8 +168,14 @@ jobs:
 
   # Code-to-visual tester
   test-code-to-visual:
-    name: 🔁 Code-to-Visual Tester
+    name: 🔁 Code-to-Visual Tester (CBP ${{ matrix.cbp }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Gems must also load on clusters that run a CBP older than 1.8.86,
+        # which has no config option on the column dropdown
+        cbp: ['1.8.86', '1.8.75']
 
     steps:
       - name: Checkout code
@@ -191,7 +197,7 @@ jobs:
 
       - name: Install Prophecy SDK
         run: |
-          pip install --no-deps ComponentBuilderPython==1.8.75 \
+          pip install --no-deps ComponentBuilderPython==${{ matrix.cbp }} \
             --index-url https://prophecyio.jfrog.io/artifactory/api/pypi/pypi-local/simple
 
       - name: Run unit tests
