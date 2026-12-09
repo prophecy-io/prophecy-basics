@@ -262,7 +262,7 @@ class JSONParse(MacroSpec):
         # Hints are display only: on a CBP without these fields or icons, keep the component as it is
         try:
             props = component.properties
-            description = f"JSON in {props.columnName} parsed into columns" if props.columnName else "Parsed JSON columns"
+            description = self._description(props)
             outputs = [
                 dataclasses.replace(
                     port,
@@ -275,6 +275,22 @@ class JSONParse(MacroSpec):
             return component.bindPorts(dataclasses.replace(component.ports, outputs=outputs))
         except (AttributeError, NameError, TypeError):
             return component
+
+    @staticmethod
+    def _description(props) -> str:
+        # Follows the macro: with no column, parsing off, or the sample it parses from left empty,
+        # it returns its input unchanged; otherwise it adds one column, <column>_parsed
+        column = (props.columnName or "").strip()
+        if not column:
+            return "No column selected, rows pass through unchanged"
+        method = (props.parsingMethod or "").strip()
+        if method in ("", "none"):
+            return "Parsing is off, rows pass through unchanged"
+        if method == "parseFromSampleRecord" and not (props.sampleRecord or "").strip():
+            return f"No sample record, {column} is not parsed"
+        if method == "parseFromSchema" and not (props.sampleSchema or "").strip():
+            return f"No schema, {column} is not parsed"
+        return f"JSON in {column} parsed into {column}_parsed"
 
     def apply(self, props: JSONParseProperties) -> str:
         # You can now access self.relation_name here

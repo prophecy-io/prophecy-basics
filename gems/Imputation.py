@@ -187,7 +187,7 @@ class Imputation(MacroSpec):
         # Hints are display only: on a CBP without these fields or icons, keep the component as it is
         try:
             props = component.properties
-            description = f"Missing values in {self._names(props.columnNames) or 'selected columns'} filled with {props.replaceWithType}"
+            description = self._description(props)
             outputs = [
                 dataclasses.replace(
                     port,
@@ -200,6 +200,21 @@ class Imputation(MacroSpec):
             return component.bindPorts(dataclasses.replace(component.ports, outputs=outputs))
         except (AttributeError, NameError, TypeError):
             return component
+
+    @classmethod
+    def _description(cls, props) -> str:
+        # Follows the macro: with no column selected it returns its input unchanged
+        columns = cls._names(props.columnNames)
+        if not columns:
+            return "No columns selected, rows pass through unchanged"
+        if props.replaceIncomingType == "user":
+            replaced = f"Values {str(props.incomingUserValue or '').strip()} in {columns}"
+        else:
+            replaced = f"Nulls in {columns}"
+        filled = {"average": "the average", "median": "the median", "mode": "the mode"}.get(props.replaceWithType)
+        if filled is None:
+            filled = str(props.replaceWithUserValue or "").strip() or "a value"
+        return f"{replaced} replaced with {filled}"
 
     @staticmethod
     def _names(items) -> str:
