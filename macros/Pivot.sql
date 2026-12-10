@@ -145,9 +145,16 @@
     {{ return(prophecy_basics.pivot_quote(d, name)) }}
 {%- endmacro %}
 
-{# A name the old native gem wrote: bare when it is a simple identifier (Snowflake upper-cases it), else quoted. #}
+{# Whether a name is one of the reserved keywords the old native gems quoted (Prophecy's COMMON_KEYWORDS_PATTERN;
+   kept in step with gems/Pivot.py _COMMON_KEYWORDS). #}
+{% macro pivot_is_keyword(name) -%}
+    {{ return(modules.re.fullmatch('(?i)(?:BY|ON|OR|FOLLOWING|ROWS|UNION|ORDER|IN|AND|AS|WHEN|MINUS|NULL|INTERSECT|BETWEEN|NOT|OF|GROUP|FROM|SELECT|ALL|THEN|EXISTS|CHECK|WHERE|VIEW|ELSE|HAVING|DISTINCT|ANY|IS|CASE|WITH|LIKE|CURRENT|INT|RLIKE|FOR|NUMERIC|NATURAL|EXTRACT|USING)', name) is not none) }}
+{%- endmacro %}
+
+{# A name the old native gem wrote: bare when it is a simple identifier (Snowflake upper-cases it), else quoted;
+   elsewhere a reserved keyword is quoted too, as the old gem did (`order`). #}
 {% macro pivot_native_name(d, name) -%}
-    {%- if modules.re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', name) -%}
+    {%- if modules.re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', name) and (d == 'snowflake' or not prophecy_basics.pivot_is_keyword(name)) -%}
         {{ return(name) }}
     {%- endif -%}
     {{ return(prophecy_basics.pivot_quote(d, name)) }}

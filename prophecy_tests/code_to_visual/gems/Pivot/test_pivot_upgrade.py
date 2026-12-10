@@ -41,21 +41,24 @@ def context(dialect):
     return UpgradeContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), [pc.port_schema(dialect)])
 
 
-def upgrade(gem, component, v1, dialect=None):
+def upgrade(gem, component, v1, dialect=None, schemas=None):
+    dialect = dialect or pc.DIALECT_OF_COMPONENT.get(component, "databricks")
+    if schemas is None:
+        return gem.upgradeFrom(OldGem(component, None, v1), context(dialect))
     return gem.upgradeFrom(OldGem(component, None, v1),
-                           context(dialect or pc.DIALECT_OF_COMPONENT.get(component, "databricks")))
+                           UpgradeContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), schemas))
 
 
 @pytest.mark.parametrize("case", pc.V1_CASES, ids=[c["id"] for c in pc.V1_CASES])
 def test_upgraded_gem_writes_the_old_sql(gem, case):
     dialect = pc.DIALECT_OF_COMPONENT[case["component"]]
-    result = upgrade(gem, case["component"], case["v1"])
+    result = upgrade(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, dialect)])
     assert result.isOk, result
     props = result.properties
     assert props.output.grandTotals is False and props.output.columnNames is None
     assert [c.valuesMode for c in props.pivotColumns] == ["fixed"]
     sql = render_code(dialect, gem.apply(props))
-    assert sql == case["sql"].format(in0="in0")
+    assert sql == case.get("upgraded_sql", case["sql"]).format(in0="in0")
 
 
 def test_mapping_details(gem):
@@ -131,12 +134,107 @@ def test_string_agg_is_concat_outside_databricks(gem, component):
     assert [v.calculation for v in values] == ["concat", "custom"]
 
 
-@pytest.mark.parametrize("code,raw", [("'Q1'", "Q1"), ("'it''s'", "it's"), ("'a\\\\b'", "a\\b"), ("\"Q1\"", "Q1"),
-                                      ("Q1", "Q1"), ("New York", "New York"), ("2024", "2024")])
+@pytest.mark.parametrize("code,raw", [
+    ("'Q1'", "Q1"), (r"'it\'s'", "it's"), (r"'a\\b'", "a\\b"), ('"Q1"', "Q1"), (r"'a\tb'", "a\tb"),
+    (r'"say \"hi\""', 'say "hi"'), ("Q1", "Q1"), ("New York", "New York"), (r"a\nb", "a\nb"), ("2024", "2024")])
 def test_databricks_values_are_raw(gem, code, raw):
+    """Values as Spark reads the literal v1 wrote (the value as written, or '<value>'), with \\' \\" \\\\ \\n \\t \\r."""
     v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e(code)], "groupAliases": [pc.e("region")]}
-    assert upgrade(gem, "DbPivot", v1).properties.pivotColumns[0].values[0].expression.expression == raw
+    result = upgrade(gem, "DbPivot", v1)
+    assert result.isOk, result
+    assert result.properties.pivotColumns[0].values[0].expression.expression == raw
+
+
+@pytest.mark.parametrize("code", ["'it''s'", '"a""b"', r"Q\6", r"'a\qb'", "it's", "'a' 'b'", "Q\\"])
+def test_databricks_values_spark_reads_otherwise_are_refused(gem, code):
+    """Spark joins 'a''b' into ab, reads \\6 as 6 and \\q as q: what the upgrade can't reproduce exactly is refused."""
+    v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"),
+          "pivotColumnValues": [pc.e(code)], "groupAliases": [pc.e("region")]}
+    result = upgrade(gem, "DbPivot", v1)
+    assert not result.isOk and result.code == "unsupportedSetting" and result.settings == ["pivotColumnValues"], result
+
+
+@pytest.mark.parametrize("component,code,separator", [
+    ("DbPivot", r"'\t'", "\t"), ("DbPivot", '"|"', "|"), ("DbPivot", r"'\''", "'"), ("DbPivot", "''", ""),
+    ("BQPivot", r"'\n'", "\n"), ("DuckDBPivot", r"'a\b'", "a\\b"), ("DuckDBPivot", "''''", "'")])
+def test_separator_as_the_warehouse_read_it(gem, component, code, separator):
+    fn = "CONCAT_WS" if component == "DbPivot" else "STRING_AGG"
+    v1 = {"aggregateFunctions": [pc.e(fn)], "valueColumn": pc.e("product"), "pivotColumn": pc.e("quarter"),
+          "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")], "separator": pc.e(code)}
+    result = upgrade(gem, component, v1)
+    assert result.isOk, result
+    assert result.properties.separator == separator
+
+
+def test_snowflake_listagg_separator_escapes(gem):
+    v1 = {"aggregateExpression": pc.e(r"LISTAGG(product, '\t')"), "pivotColumn": pc.e("quarter"),
+          "pivotColumnValues": [pc.e("'Q1'")], "expressions": []}
+    assert upgrade(gem, "Pivot", v1).properties.separator == "\t"
+
+
+@pytest.mark.parametrize("component,code", [("DbPivot", "concat_ws"), ("BQPivot", "string_agg")])
+def test_lower_case_concat_functions_stay_as_written(gem, component, code):
+    """v1 Databricks / BigQuery wrote CONCAT_WS / STRING_AGG specially only in capitals; otherwise FUNC(column)."""
+    v1 = {"aggregateFunctions": [pc.e(code)], "valueColumn": pc.e("product"), "pivotColumn": pc.e("quarter"),
+          "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")]}
+    v = upgrade(gem, component, v1).properties.values[0]
+    assert (v.calculation, v.expression.expression.expression) == ("custom", f"{code}(product)")
+
+
+@pytest.mark.parametrize("component,identifier,quoted", [
+    ("DbPivot", "amount", "amount"), ("DbPivot", "order", "`order`"), ("DbPivot", "ORDER", "`ORDER`"),
+    ("DbPivot", "int", "`int`"), ("DbPivot", "Sales Amount", "`Sales Amount`"),
+    ("DbPivot", "`Sales Amount`", "`Sales Amount`"), ("DbPivot", "a`b", "`a``b`"),
+    ("DbPivot", "in0.amount", "`in0.amount`"), ("DbPivot", "ordered", "ordered"), ("DbPivot", "café", "`café`"),
+    ("BQPivot", "Sales Amount", "`Sales Amount`"), ("DuckDBPivot", "order", '"order"'),
+    ("DuckDBPivot", "Sales Amount", '"Sales Amount"'), ("DuckDBPivot", '"x"', '"x"')])
+def test_value_and_pivot_columns_quoted_as_v1(gem, component, identifier, quoted):
+    """v1 wrote its value and pivot columns with quoteKeywordIdentifierUnlessConfig (FabricSpec), qualified names
+    included (in0.amount became `in0.amount`)."""
+    v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e(identifier), "pivotColumn": pc.e(identifier),
+          "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")]}
+    result = upgrade(gem, component, v1)
+    assert result.isOk, result
+    p = result.properties
+    assert p.values[0].column.expression.expression == quoted
+    assert p.pivotColumns[0].column.expression.expression == quoted
+
+
+def test_names_are_kept_as_names(gem):
+    """v1 quoted a calculation's and a Rows field's name with quoteKeywordIdentifier; the new gem keeps the name and
+    the macro quotes it the same way."""
+    v1 = {"aggregateFunctions": [pc.e("SUM", "order"), pc.e("MAX", "`top`"), pc.e("MIN", "low one")],
+          "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"), "pivotColumnValues": [pc.e("'Q1'")],
+          "groupAliases": [pc.e("region", "for")]}
+    p = upgrade(gem, "DbPivot", v1).properties
+    assert [v.alias for v in p.values] == ["order", "top", "low one"]
+    assert p.rows[0].alias == "for"
+    sql = render_code("databricks", gem.apply(p))
+    assert "SUM(amount) AS `order`, MAX(amount) AS top, MIN(amount) AS `low one`" in sql
+    assert "region AS `for`" in sql
+
+
+def test_no_schema_keeps_text_values_text(gem):
+    """Without the input's types the macro would write the text '2023' as 2023: refused rather than changed. Values
+    that read the same either way upgrade."""
+    year = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("year"),
+            "pivotColumnValues": [pc.e("2023")], "groupAliases": [pc.e("region")]}
+    for component, v1 in [("DbPivot", year),
+                          ("DuckDBPivot", {**year, "pivotColumnValues": [pc.e("'2023'")]}),
+                          ("Pivot", {"aggregateExpression": pc.e("SUM(amount)"), "pivotColumn": pc.e("year"),
+                                     "pivotColumnValues": [pc.e("'true'")]})]:
+        result = upgrade(gem, component, v1, schemas=[])
+        assert not result.isOk and result.settings == ["pivotColumnValues"], (component, result)
+    for component, v1 in [("DbPivot", {**year, "pivotColumnValues": [pc.e("Q1")]}),
+                          ("DbPivot", {**year, "isPivotColumnString": False}),
+                          ("Pivot", {"aggregateExpression": pc.e("SUM(amount)"), "pivotColumn": pc.e("year"),
+                                     "pivotColumnValues": [pc.e("2023"), pc.e("'Q1'")]})]:
+        result = upgrade(gem, component, v1, schemas=[])
+        assert result.isOk, (component, result)
+        assert result.properties.schema == ""
+    # with the types known, the column's type wins outside Snowflake (the warehouse compares them alike)
+    assert upgrade(gem, "DbPivot", year).isOk
 
 
 @pytest.mark.parametrize("case", pc.V1_REFUSALS, ids=[c["id"] for c in pc.V1_REFUSALS])
@@ -180,8 +278,9 @@ def test_sandbox_entry_point_encodes_the_properties(gem):
     assert refused["status"] == "refused" and refused["refusal"]["settings"] == ["expressions"]
 
 
-@pytest.mark.parametrize("case", [c for c in pc.V1_CASES if c["component"] == "DuckDBPivot"] +
-                         [c for c in pc.V1_CASES if c["component"] == "DbPivot" and c["id"] != "db_concat_ws"],
+@pytest.mark.parametrize("case", [c for c in pc.V1_CASES if c["component"] == "DuckDBPivot" and "input" not in c] +
+                         [c for c in pc.V1_CASES if c["component"] == "DbPivot" and c["id"] != "db_concat_ws"
+                          and "input" not in c],
                          ids=lambda c: c["id"])
 def test_duckdb_output_unchanged(gem, case):
     """The old gem's SQL and the upgraded gem's SQL give the same columns and rows (run on DuckDB; the Databricks
@@ -199,6 +298,24 @@ def test_duckdb_output_unchanged(gem, case):
         return [c[0] for c in cur.description], sorted(map(repr, cur.fetchall()))
 
     assert run(new_sql) == run(v1_sql)
+
+
+@pytest.mark.parametrize("case", [c for c in pc.V1_CASES if c["component"] == "DuckDBPivot" and "input" in c],
+                         ids=lambda c: c["id"])
+def test_duckdb_names_output_unchanged(gem, case):
+    """Keyword and spaced names, which v1 quoted: the same columns and rows on DuckDB."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sales AS " + pc.sales_sql("duckdb"))
+    result = upgrade(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, "duckdb")])
+    assert result.isOk, result
+    new_sql = render_code("duckdb", gem.apply(result.properties))
+
+    def run(sql):
+        cur = con.execute(f"WITH in0 AS ({pc.case_input(case, 'sales')}) " + sql)
+        return [c[0] for c in cur.description], sorted(map(repr, cur.fetchall()))
+
+    assert run(new_sql) == run(case["sql"].format(in0="in0"))
 
 
 def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
