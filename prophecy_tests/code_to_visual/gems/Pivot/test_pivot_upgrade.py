@@ -329,7 +329,11 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
                                  relation_name=["in0"], schema=__import__("json").dumps(pc.schema("duckdb")))
     props = dataclasses.replace(props, _inputRelations=["ref('pipeline__r1')", None])
     code = gem.apply(props)
-    assert code.endswith(", [ref('pipeline__r1'), none]) }}"), code
+    assert code.endswith("'emptyValue': ''}, input_relations=[ref('pipeline__r1'), none]) }}"), code
+    # nothing split: the keyword is left out
+    unsplit = gem.apply(dataclasses.replace(props, _inputRelations=[]))
+    assert "input_relations" not in unsplit and unsplit.endswith("'emptyValue': ''}) }}"), unsplit
+    assert "input_relations" not in gem.apply(dataclasses.replace(props, _inputRelations=None))
 
     con = duckdb.connect()
     con.execute("CREATE TABLE pipeline__r1 AS " + pc.sales_sql("duckdb"))
@@ -346,12 +350,24 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
 
     from prophecy.cb.sql.Component import BasicMacroProperties
     unloaded = gem.unloadProperties(props)
-    assert dict((p.name, p.value) for p in unloaded.parameters)["inputRelations"] == "[ref('pipeline__r1'), none]"
-    # the unplanner strips the list back to []
-    params = [p if p.name != "inputRelations" else type(p)(p.name, "[]") for p in unloaded.parameters]
-    reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
-                                                       parameters=params))
-    assert reopened._inputRelations == [] and reopened.pivotColumns == props.pivotColumns
+    assert dict((p.name, p.value) for p in unloaded.parameters)["input_relations"] == "[ref('pipeline__r1'), none]"
+    assert "input_relations" not in [p.name for p in gem.unloadProperties(dataclasses.replace(props,
+                                                                                              _inputRelations=[])).parameters]
+    # a reopened gem starts without the planner's relations, whether the call kept the keyword, had it stripped to
+    # [] by the unplanner, or never had it
+    with_kw = list(unloaded.parameters)
+    stripped = [p if p.name != "input_relations" else type(p)(p.name, "[]") for p in unloaded.parameters]
+    without = [p for p in unloaded.parameters if p.name != "input_relations"]
+    for params in (with_kw, stripped, without):
+        reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                           parameters=params))
+        assert reopened._inputRelations == [] and reopened.pivotColumns == props.pivotColumns
+
+    # the macro takes the keyword and still runs without it (falls back to the gem's input as written)
+    no_kw = render_code("duckdb", unsplit, run_query=lambda q: con.execute(
+        q.replace("FROM in0", "FROM pipeline__r1 AS in0")).fetchall())
+    cur = con.execute("WITH in0 AS (SELECT * FROM pipeline__r1) " + no_kw)
+    assert [c[0] for c in cur.description] == ["region", "Q'4", "Q1", "Q2", "Q3", "Q\\6", 'say "hi"']
 
 
 def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):

@@ -18,16 +18,17 @@
     - separator (string): the separator of concat.
     - output (dict): grandTotals, columnNames ('value_calc' | 'calc_value' | none = Automatic), nameSeparator,
       safeNames, emptyCells ('zero' | 'value' | none), emptyValue.
-    - inputRelations (list): set by Prophecy's planner, one entry per input port: the split input as a relation
-      (written unquoted in the call, e.g. [ref('pipeline__r1')]), or none when that port isn't split. With
-      "All values", run_query reads the distinct values from the first entry.
+    - input_relations (keyword, list or none): set by Prophecy's planner, one entry per input port: the split input
+      as a relation (written unquoted, e.g. input_relations=[ref('pipeline__r1'), none]), or none for a port that
+      isn't split. Left out of the call when nothing is split. With "All values", run_query reads the distinct
+      values from the first entry.
 
   Forms:
     - native PIVOT ... IN (...), for the settings the old Pivot gem had (one Columns field with fixed values,
       no filters, no grand totals, Automatic names, no fill; Snowflake: Rows `*` and one value; others: explicit
       Rows and one value column). It gives the column names the old gem gave.
     - conditional aggregation, SUM(CASE WHEN <col> = <value> THEN <x> END), with GROUPING SETS for grand totals.
-    - "All values": the distinct values are read when the model runs (run_query over inputRelations[0], else the
+    - "All values": the distinct values are read when the model runs (run_query over input_relations[0], else the
       gem's input as written), then the conditional form is written over them. Before execute (dbt parse) and
       when the input has no values, one column named no_values.
 
@@ -41,7 +42,8 @@
          [{'column': {'expression': {'expression': 'quarter'}}, 'valuesMode': 'fixed',
            'values': [{'expression': {'expression': 'Q1'}}, {'expression': {'expression': 'Q2'}}]}],
          [{'calculation': 'sum', 'column': {'expression': {'expression': 'amount'}}}],
-         [], ', ', {'grandTotals': false}, []) }}
+         [], ', ', {'grandTotals': false}) }}
+    With a split input (the planner's): ..., {'grandTotals': false}, input_relations=[ref('pipeline__r1')]) }}
 
   Resolved query (Databricks):
     SELECT * FROM (SELECT region, quarter, amount FROM in0) PIVOT (SUM(amount) FOR quarter IN ('Q1', 'Q2'))
@@ -54,25 +56,25 @@
         filters=[],
         separator=', ',
         output={},
-        inputRelations=[]) -%}
+        input_relations=none) -%}
     {{ return(adapter.dispatch('Pivot', 'prophecy_basics')(relation_name, schema, rows, pivotColumns, values,
-        filters, separator, output, inputRelations)) }}
+        filters, separator, output, input_relations=input_relations)) }}
 {%- endmacro %}
 
-{% macro default__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, inputRelations=[]) -%}
-    {{ return(prophecy_basics.pivot_render('databricks', relation_name, schema, rows, pivotColumns, values, filters, separator, output, inputRelations)) }}
+{% macro default__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('databricks', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro bigquery__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, inputRelations=[]) -%}
-    {{ return(prophecy_basics.pivot_render('bigquery', relation_name, schema, rows, pivotColumns, values, filters, separator, output, inputRelations)) }}
+{% macro bigquery__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('bigquery', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro snowflake__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, inputRelations=[]) -%}
-    {{ return(prophecy_basics.pivot_render('snowflake', relation_name, schema, rows, pivotColumns, values, filters, separator, output, inputRelations)) }}
+{% macro snowflake__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('snowflake', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro duckdb__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, inputRelations=[]) -%}
-    {{ return(prophecy_basics.pivot_render('duckdb', relation_name, schema, rows, pivotColumns, values, filters, separator, output, inputRelations)) }}
+{% macro duckdb__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('duckdb', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
 
@@ -624,7 +626,7 @@
 
 {# ------------------------------------------------------------------------------------------- the query #}
 
-{% macro pivot_render(d, relation_name, schema, rows, pivotColumns, values, filters, separator, output, inputRelations) -%}
+{% macro pivot_render(d, relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations) -%}
     {%- set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] -%}
     {%- set from_sql = relation_list | join(', ') -%}
     {%- if schema is string -%}
@@ -637,7 +639,7 @@
     {%- set output = output or {} -%}
     {%- set separator = separator if separator is not none else ', ' -%}
     {#- one entry per input port: the split input as a relation (ref / source), or none when it isn't split -#}
-    {%- set input_relations = inputRelations if (inputRelations is iterable and inputRelations is not string) else [] -%}
+    {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
     {%- if pivotColumns | length == 0 -%}
         {%- do exceptions.raise_compiler_error('Pivot: add at least one Columns field.') -%}

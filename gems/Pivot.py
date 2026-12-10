@@ -154,7 +154,7 @@ class Pivot(MacroSpec):
     dependsOnUpstreamSchema: bool = True
 
     # "All values" reads the distinct values when the model runs: the output columns depend on the data, and the
-    # input is split into its own table so run_query can read it (Prophecy's planner passes it as _inputRelations).
+    # input is split into its own table so run_query can read it (Prophecy's planner sets _inputRelations; the call gets input_relations=[...]).
     isDynamicOutput = _ALL_VALUES_RULE
     materializedInputPorts = _ALL_VALUES_INPUT
     # The native Pivot kinds this gem upgrades (upgradeFrom).
@@ -170,7 +170,7 @@ class Pivot(MacroSpec):
         filters: List[PivotFilter] = field(default_factory=list)
         separator: str = ", "
         output: PivotOutput = field(default_factory=PivotOutput)
-        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only
+        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only; apply() writes input_relations=
 
     # ------------------------------------------------------------------------------------------ helpers
 
@@ -438,8 +438,10 @@ class Pivot(MacroSpec):
             str(plain["filters"]),
             repr(props.separator if props.separator is not None else ", "),
             str(plain["output"]),
-            self._input_relations_arg(props._inputRelations),
         ]
+        # the planner's split inputs, as a keyword argument the unplanner can find; left out when nothing is split
+        if props._inputRelations:
+            arguments.append("input_relations=" + self._input_relations_arg(props._inputRelations))
         return f"{{{{ {self.projectName}.{self.name}({', '.join(arguments)}) }}}}"
 
     @staticmethod
@@ -562,8 +564,8 @@ class Pivot(MacroSpec):
                 MacroParameter("filters", str(plain["filters"])),
                 MacroParameter("separator", repr(properties.separator if properties.separator is not None else ", ")),
                 MacroParameter("output", str(plain["output"])),
-                MacroParameter("inputRelations", self._input_relations_arg(properties._inputRelations)),
-            ],
+            ] + ([MacroParameter("input_relations", self._input_relations_arg(properties._inputRelations))]
+                 if properties._inputRelations else []),
         )
 
     # ------------------------------------------------------------------------------------------ upgrade
