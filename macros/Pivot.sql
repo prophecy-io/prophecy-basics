@@ -18,8 +18,9 @@
     - separator (string): the separator of concat.
     - output (dict): grandTotals, columnNames ('value_calc' | 'calc_value' | none = Automatic), nameSeparator,
       safeNames, emptyCells ('zero' | 'value' | none), emptyValue.
-    - inputRelations (list): set by Prophecy's planner when the input is materialized for "All values":
-      the input as a relation (e.g. a ref), queried with run_query for the distinct values.
+    - inputRelations (list): set by Prophecy's planner, one entry per input port: the split input as a relation
+      (written unquoted in the call, e.g. [ref('pipeline__r1')]), or none when that port isn't split. With
+      "All values", run_query reads the distinct values from the first entry.
 
   Forms:
     - native PIVOT ... IN (...), for the settings the old Pivot gem had (one Columns field with fixed values,
@@ -628,7 +629,9 @@
     {%- set filters = filters or [] -%}
     {%- set output = output or {} -%}
     {%- set separator = separator if separator is not none else ', ' -%}
-    {%- set input_relations = (inputRelations or []) | reject('none') | list -%}
+    {#- one entry per input port: the split input as a relation (ref / source), or none when it isn't split -#}
+    {%- set input_relations = inputRelations if (inputRelations is iterable and inputRelations is not string) else [] -%}
+    {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
     {%- if pivotColumns | length == 0 -%}
         {%- do exceptions.raise_compiler_error('Pivot: add at least one Columns field.') -%}
     {%- endif -%}
@@ -712,8 +715,8 @@
     {%- if dynamic | length > 0 -%}
         {%- set dynamic_codes = [] -%}
         {%- for i in dynamic -%}{%- do dynamic_codes.append(codes[i]) -%}{%- endfor -%}
-        {%- set query_from = (input_relations[0] ~ ' AS ' ~ (relation_list[0] if prophecy_basics.pivot_is_plain_column(relation_list[0]) and '.' not in relation_list[0] else 'in0'))
-            if input_relations | length > 0 else from_sql -%}
+        {%- set query_from = (input_relation ~ ' AS ' ~ (relation_list[0] if prophecy_basics.pivot_is_plain_column(relation_list[0]) and '.' not in relation_list[0] else 'in0'))
+            if input_relation is not none else from_sql -%}
         {%- set found = prophecy_basics.pivot_read_values(d, query_from, dynamic_codes, filters_sql) -%}
         {%- if found | length == 0 -%}
             {%- set found = [] -%}

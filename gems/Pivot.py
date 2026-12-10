@@ -432,9 +432,16 @@ class Pivot(MacroSpec):
             str(plain["filters"]),
             repr(props.separator if props.separator is not None else ", "),
             str(plain["output"]),
-            str(list(props._inputRelations or [])),
+            self._input_relations_arg(props._inputRelations),
         ]
         return f"{{{{ {self.projectName}.{self.name}({', '.join(arguments)}) }}}}"
+
+    @staticmethod
+    def _input_relations_arg(relations) -> str:
+        """The planner's relations, one per input port: each a Jinja expression (ref('m'), source('s','t')) written
+        unquoted, so dbt renders it and sees the dependency; none for a port that isn't split."""
+        return "[" + ", ".join("none" if r is None or not str(r).strip() else str(r).strip()
+                               for r in (relations or [])) + "]"
 
     # ------------------------------------------------------------------------------------------ code to visual
 
@@ -549,7 +556,7 @@ class Pivot(MacroSpec):
                 MacroParameter("filters", str(plain["filters"])),
                 MacroParameter("separator", repr(properties.separator if properties.separator is not None else ", ")),
                 MacroParameter("output", str(plain["output"])),
-                MacroParameter("inputRelations", str(list(properties._inputRelations or []))),
+                MacroParameter("inputRelations", self._input_relations_arg(properties._inputRelations)),
             ],
         )
 

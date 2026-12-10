@@ -38,10 +38,10 @@ def render(dialect, args, run_query=None, execute=True, macro_files=("Pivot.sql"
     return call("Pivot")(*args)
 
 
-def render_code(dialect, code, run_query=None, execute=True, macro_files=("Pivot.sql",)):
+def render_code(dialect, code, run_query=None, execute=True, macro_files=("Pivot.sql",), extra=None):
     """``code`` (e.g. what the gem's apply() writes, ``{{ prophecy_basics.Pivot(...) }}``) rendered as dbt would."""
     env, ctx, call = _context(dialect, run_query, execute, macro_files)
-    return env.from_string(code).render(ctx)
+    return env.from_string(code).render({**ctx, **(extra or {})})
 
 
 def _context(dialect, run_query, execute, macro_files):

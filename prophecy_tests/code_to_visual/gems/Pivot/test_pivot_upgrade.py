@@ -199,3 +199,39 @@ def test_duckdb_output_unchanged(gem, case):
         return [c[0] for c in cur.description], sorted(map(repr, cur.fetchall()))
 
     assert run(new_sql) == run(v1_sql)
+
+
+def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
+    """The planner sets _inputRelations to one Jinja expression (or None) per input port; apply() writes them
+    unquoted so dbt renders the ref, the macro's All values query reads it, and a reopened gem starts with []."""
+    import dataclasses
+    duckdb = pytest.importorskip("duckdb")
+    form = next(f for f in pc.FORMS if f["id"] == "all_values")
+    props = gem._properties_from({k: form[k] for k in ("rows", "pivotColumns", "values", "filters", "separator",
+                                                       "output")},
+                                 relation_name=["in0"], schema=__import__("json").dumps(pc.schema("duckdb")))
+    props = dataclasses.replace(props, _inputRelations=["ref('pipeline__r1')", None])
+    code = gem.apply(props)
+    assert code.endswith(", [ref('pipeline__r1'), none]) }}"), code
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE pipeline__r1 AS " + pc.sales_sql("duckdb"))
+    queried = []
+
+    def run_query(sql):
+        queried.append(sql)
+        return con.execute(sql).fetchall()
+
+    sql = render_code("duckdb", code, run_query=run_query, extra={"ref": lambda name: name})
+    assert "FROM pipeline__r1 AS in0" in queried[0]
+    cur = con.execute("WITH in0 AS (SELECT * FROM pipeline__r1) " + sql)
+    assert [c[0] for c in cur.description] == ["region", "Q'4", "Q1", "Q2", "Q3", "Q\\6", 'say "hi"']
+
+    from prophecy.cb.sql.Component import BasicMacroProperties
+    unloaded = gem.unloadProperties(props)
+    assert dict((p.name, p.value) for p in unloaded.parameters)["inputRelations"] == "[ref('pipeline__r1'), none]"
+    # the unplanner strips the list back to []
+    params = [p if p.name != "inputRelations" else type(p)(p.name, "[]") for p in unloaded.parameters]
+    reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                       parameters=params))
+    assert reopened._inputRelations == [] and reopened.pivotColumns == props.pivotColumns
