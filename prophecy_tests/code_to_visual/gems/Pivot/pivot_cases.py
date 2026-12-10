@@ -176,6 +176,10 @@ V1_REFUSALS = [
              "pivotColumnValues": [], "groupAliases": [e("region")]}),
     dict(id="sf_incomplete", component="Pivot", code="incomplete", settings=[],
          v1={"aggregateExpression": e(""), "pivotColumn": e("quarter"), "pivotColumnValues": [e("'Q1'")]}),
+    dict(id="db_jinja_config_column", component="DbPivot", code="unsupportedSetting",
+         settings=["groupAliases", "pivotColumn"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("{{ var('pc') }}"),
+             "pivotColumnValues": [e("Q1")], "groupAliases": [e("{{ var('r') }}")]}),
     dict(id="not_a_pivot", component="Union", code="notSupported", settings=[], v1={}),
 ]
 

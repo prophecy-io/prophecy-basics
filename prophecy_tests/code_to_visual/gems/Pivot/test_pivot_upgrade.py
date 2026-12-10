@@ -235,3 +235,17 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
     reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
                                                        parameters=params))
     assert reopened._inputRelations == [] and reopened.pivotColumns == props.pivotColumns
+
+
+def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):
+    """The macro writes expressions as the strings it receives: dbt doesn't render {{ var(...) }} inside them."""
+    import types
+    # only the Pivot rules: MacroSpec's own checks need the project's macro map
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    form = next(f for f in pc.FORMS if f["id"] == "names_filters_calcs")
+    props = gem._properties_from({**form, "rows": [pc.x("{{ var('r') }}")],
+                                  "pivotColumns": [pc.fixed("{{ var('pc') }}", "Q1")]})
+    paths = [d.path for d in gem.validate(None, types.SimpleNamespace(properties=props))]
+    assert "properties.rows[0]" in paths and "properties.pivotColumns[0].column" in paths
+    clean = gem._properties_from(form)
+    assert gem.validate(None, types.SimpleNamespace(properties=clean)) == []

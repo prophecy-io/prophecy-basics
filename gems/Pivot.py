@@ -280,23 +280,25 @@ class Pivot(MacroSpec):
         for i, t in enumerate(row_texts):
             if not t:
                 error(f"properties.rows[{i}]", "Choose a column or remove the row.")
+            # the macro receives expressions as strings and writes them as they are: dbt doesn't render Jinja in them
+            no_jinja(f"properties.rows[{i}]", t, "A Rows expression")
+            no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
 
         columns = list(props.pivotColumns or [])
         if not columns:
             error("properties.pivotColumns", "Add at least one Columns field.")
-        any_all = False
         for i, c in enumerate(columns):
             path = f"properties.pivotColumns[{i}]"
             column = self._text(c.column).strip()
             if not column:
                 error(f"{path}.column", "Choose the column to pivot.")
+            no_jinja(f"{path}.column", column, "A Columns field")
             mode = c.valuesMode or VALUES_ALL
             if mode not in (VALUES_ALL, VALUES_FIXED):
                 error(f"{path}.valuesMode", f"Values mode must be '{VALUES_ALL}' or '{VALUES_FIXED}'.")
             if mode == VALUES_ALL:
-                any_all = True
                 continue
             values = list(c.values or [])
             if not values:
@@ -311,14 +313,6 @@ class Pivot(MacroSpec):
                 seen.add(raw)
                 no_jinja(f"{path}.values[{j}]", raw, "A value")
                 no_jinja(f"{path}.values[{j}].alias", self._alias(v), "A value's name")
-        if any_all:
-            for i, c in enumerate(columns):
-                if (c.valuesMode or VALUES_ALL) == VALUES_ALL:
-                    no_jinja(f"properties.pivotColumns[{i}].column", self._text(c.column),
-                             "With All values, the column (read by a query when the model runs)")
-            for i, f in enumerate(props.filters or []):
-                no_jinja(f"properties.filters[{i}].column", self._text(f.column),
-                         "With All values, a filter column (read by a query when the model runs)")
 
         values = list(props.values or [])
         if not values:
@@ -339,12 +333,15 @@ class Pivot(MacroSpec):
                     error(f"{path}.expression", f"Use {column} in the custom calculation, so it can be split by column.")
             elif not column:
                 error(f"{path}.column", "Choose the column to calculate.")
+            no_jinja(f"{path}.column", column, "A calculation's column")
+            no_jinja(f"{path}.expression", self._text(v.expression), "A custom calculation")
             no_jinja(f"{path}.alias", v.alias, "A calculation's name")
 
         for i, f in enumerate(props.filters or []):
             path = f"properties.filters[{i}]"
             if not self._text(f.column).strip():
                 error(f"{path}.column", "Choose the column to filter on.")
+            no_jinja(f"{path}.column", self._text(f.column), "A filter column")
             if not list(f.values or []):
                 error(f"{path}.values", "Add at least one value to keep.")
             for j, raw in enumerate(f.values or []):
@@ -601,6 +598,12 @@ class PivotUpgrade:
     def run(self):
         if self.component not in V1_COMPONENTS:
             return UpgradeResult.refused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.")
+        # the old gem wrote its settings into the model, where dbt rendered {{ var(...) }}; the macro receives them as
+        # strings and writes them as they are, so Jinja in any setting would reach the warehouse unrendered
+        jinja = [k for k, v in self.v1.items() if Pivot._has_jinja(json.dumps(v, default=str))]
+        if jinja:
+            return UpgradeResult.refused("unsupportedSetting", "This Pivot uses Jinja ({{ }}) in its settings, which the "
+                                         "new Pivot can't render.", sorted(jinja))
         try:
             if self._spec_version() >= 2:
                 props = Pivot._properties_from(self.v1)
