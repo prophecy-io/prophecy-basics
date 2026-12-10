@@ -132,7 +132,7 @@ macros:
       - name: "output"
         type: "any"
         description: "{\"ProphecyType\": \"value\"}"
-      - name: "inputRelations"
+      - name: "input_relations"
         type: "any"
         description: "{\"ProphecyType\": \"value\"}"
     macroType: "query"
