@@ -71,6 +71,17 @@ sqlMacros:
       - macros/macros.yml
       - gems/Transpose.py
     createdAt: '2025-04-11 05:23:51'
+  .prophecy/metadata/sqlmacros/Pivot:
+    name: Pivot
+    macroType: query
+    description: null
+    author: null
+    files:
+      - macros/Pivot.sql
+      - .prophecy/ide/macros/Pivot.json
+      - macros/macros.yml
+      - gems/Pivot.py
+    createdAt: '2026-12-10 00:00:00'
   .prophecy/metadata/sqlmacros/MultiColumnEdit:
     name: MultiColumnEdit
     macroType: query

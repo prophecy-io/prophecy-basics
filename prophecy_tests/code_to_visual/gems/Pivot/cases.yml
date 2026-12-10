@@ -1,0 +1,83 @@
+# Each case fills in the gem's form with `properties`, generates the code with
+# apply(), reopens it as the SQL Editor does, and checks that the form and the
+# code come back unchanged. Input columns come from schema.json.
+cases:
+  - name: fixed_values_v1_shape
+    properties:
+      rows: [{ expression: { expression: region } }]
+      pivotColumns:
+        - column: { expression: { expression: quarter } }
+          valuesMode: fixed
+          values: [{ expression: { expression: Q1 } }, { expression: { expression: Q2 }, alias: second }]
+      values: [{ calculation: sum, column: { expression: { expression: amount } } }]
+      output: { grandTotals: false }
+  - name: all_values
+    properties:
+      rows: [{ expression: { expression: region } }]
+      pivotColumns:
+        - column: { expression: { expression: quarter } }
+          valuesMode: all
+      values: [{ calculation: sum, column: { expression: { expression: amount } } }]
+  - name: several_columns_fields
+    properties:
+      rows: [{ expression: { expression: region }, alias: area }]
+      pivotColumns:
+        - column: { expression: { expression: year } }
+          valuesMode: all
+        - column: { expression: { expression: quarter } }
+          valuesMode: fixed
+          values: [{ expression: { expression: Q1 } }, { expression: { expression: Q2 } }]
+      values:
+        - { calculation: sum, column: { expression: { expression: amount } }, alias: total }
+        - { calculation: countAll, column: { expression: { expression: amount } } }
+  - name: custom_and_concat
+    properties:
+      rows: [{ expression: { expression: "*" } }]
+      pivotColumns:
+        - column: { expression: { expression: quarter } }
+          valuesMode: fixed
+          values: [{ expression: { expression: Q1 } }]
+      values:
+        - calculation: custom
+          column: { expression: { expression: amount } }
+          expression: { expression: { expression: "SUM(amount) * 2" } }
+          alias: doubled
+        - { calculation: concat, column: { expression: { expression: product } } }
+      separator: " | "
+  - name: totals_fill_names_filters
+    properties:
+      rows: [{ expression: { expression: region } }, { expression: { expression: product } }]
+      pivotColumns:
+        - column: { expression: { expression: quarter } }
+          valuesMode: fixed
+          values: [{ expression: { expression: Q1 } }, { expression: { expression: Q2 } }]
+      values:
+        - { calculation: pctRow, column: { expression: { expression: amount } } }
+        - { calculation: max, column: { expression: { expression: amount } } }
+      filters:
+        - column: { expression: { expression: year } }
+          values: ["2023", "2024"]
+      output:
+        grandTotals: true
+        columnNames: calc_value
+        nameSeparator: " / "
+        safeNames: true
+        emptyCells: value
+        emptyValue: n/a
+  - name: quotes_and_backslashes
+    properties:
+      rows: [{ expression: { expression: region } }]
+      pivotColumns:
+        - column: { expression: { expression: quarter } }
+          valuesMode: fixed
+          values:
+            - { expression: { expression: "O'Brien" } }
+            - { expression: { expression: 'say "hi"' }, alias: "it's \"x\"" }
+            - { expression: { expression: 'back\slash' } }
+            - { expression: { expression: "tick`" } }
+      values: [{ calculation: count, column: { expression: { expression: amount } } }]
+      filters:
+        - column: { expression: { expression: product } }
+          values: ["a'b", 'c\d']
+      separator: "'; "
+      output: { grandTotals: false, emptyCells: zero }
