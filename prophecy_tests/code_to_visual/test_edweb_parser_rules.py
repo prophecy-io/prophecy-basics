@@ -1,27 +1,20 @@
 """
 Python that edweb's gem parser (prophecy core, io.prophecy.core.python) rejects, checked on every file in gems/.
 
-edweb parses each gem file with its own Python parser and then formats it. Code that Python accepts can still fail
-there, and a gem that fails is left out of the package, so the gem silently disappears from the palette. Two such
-shapes broke prophecy_basics.Union and prophecy_basics.Pivot on a dev cluster (ORB-439):
+edweb parses each gem file with its own Python parser. Code that Python accepts can still fail there, and one gem
+that fails takes the whole package out of the palette. The shapes it rejects:
 
-1. An `x if c else y` as the element of a comprehension or generator (or a dict comprehension's key or value).
-   Formatting a long generator casts its element to an assignment target, which an IfExp is not:
-   "IfExp cannot be cast to BaseAssignTargetExpression" (PythonFormatUtil.splitGeneratorExpInMultiLines).
-   Put the condition in a helper function and call it instead.
-2. An f-string followed by two or more implicitly joined strings (f"a" f"b" "c"): the parser's atomString rule only
-   joins an f-string with one more piece and throws a MatchError otherwise. Join at most two pieces after an
-   f-string, or build the text in a variable.
-
+1. An `x if c else y` as the element of a comprehension or generator (or a dict comprehension's key or value): when
+   it splits a long generator over lines it casts the element to an assignment target ("IfExp cannot be cast to
+   BaseAssignTargetExpression"). Put the condition in a helper function and call it instead.
+2. An f-string followed by two or more implicitly joined strings (f"a" f"b" "c"): the parser joins an f-string with one
+   more piece only. Build the text in a variable instead.
 3. A class with a base whose __init__ does anything but annotated assignments (edweb reads them as the fields):
    "Expecting assignment with type annotation". Give the class no __init__ and read self.args instead.
-4. A dataclass field typed with a generic other than Optional/List (Dict[str, str] has no property kind: None.get),
-   or, in the MacroProperties class, a default_factory other than list or a lambda ("Missing required default
-   value").
+4. A dataclass field typed with a generic other than Optional/List (Dict[str, str] has no property kind), or, in the
+   MacroProperties class, a default_factory other than list or a lambda ("Missing required default value").
 
-Rule 1 is stricter than edweb (it only fails when the line is long enough to be split). All four were seen failing in
-edweb's own parser (SQLInstructionPythonSpecParser), run on the vedantk3s edweb image (2026-12-11); with them fixed,
-every MacroSpec gem in gems/ parses there.
+Rule 1 is stricter than edweb, which only fails when the line is long enough to be split.
 """
 import ast
 import io

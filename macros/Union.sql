@@ -96,6 +96,17 @@
     {{ return("'" ~ (s | replace("'", "''")) ~ "'") }}
 {%- endmacro %}
 
+{# A quoted column name. adapter.quote doesn't escape the quote character, so a name holding one would end the quoting. #}
+{% macro union_quote(d, name) -%}
+    {%- set n = name ~ '' -%}
+    {%- if d == 'databricks' -%}
+        {{ return('`' ~ (n | replace('`', '``')) ~ '`') }}
+    {%- elif d == 'bigquery' -%}
+        {{ return('`' ~ (n | replace('\\', '\\\\') | replace('`', '\\`')) ~ '`') }}
+    {%- endif -%}
+    {{ return('"' ~ (n | replace('"', '""')) ~ '"') }}
+{%- endmacro %}
+
 {# The column names of a schema argument: JSON text, a list of {name} fields, or {"fields": [...]}. #}
 {% macro union_schema_names(schema) -%}
     {%- set parsed = schema -%}
@@ -234,10 +245,10 @@
             {%- set items = [] -%}
             {%- for row in columnMapping -%}
                 {%- set col = ((row.get('sources') or {}).get(x.slug) or '') ~ '' -%}
-                {%- do items.append((adapter.quote(col) if col != '' else 'NULL') ~ ' AS ' ~ adapter.quote(row.get('output') ~ '')) -%}
+                {%- do items.append((prophecy_basics.union_quote(d, col) if col != '' else 'NULL') ~ ' AS ' ~ prophecy_basics.union_quote(d, row.get('output') ~ '')) -%}
             {%- endfor -%}
             {%- if source != '' -%}
-                {%- do items.append(prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ adapter.quote(source)) -%}
+                {%- do items.append(prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ prophecy_basics.union_quote(d, source)) -%}
             {%- endif -%}
             {%- do branches.append('SELECT ' ~ items | join(', ') ~ ' FROM ' ~ x.relation) -%}
         {%- endfor -%}
@@ -308,7 +319,7 @@
     {%- if native_by_name or native_positional -%}
         {%- set branches = [] -%}
         {%- for x in ordered -%}
-            {%- set extra = (', ' ~ prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ adapter.quote(source)) if source != '' else '' -%}
+            {%- set extra = (', ' ~ prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ prophecy_basics.union_quote(d, source)) if source != '' else '' -%}
             {%- do branches.append('SELECT *' ~ extra ~ ' FROM ' ~ x.relation) -%}
         {%- endfor -%}
         {%- if native_positional -%}
@@ -332,10 +343,10 @@
         {%- set k = loop.index0 -%}
         {%- set items = [] -%}
         {%- for o in outputs -%}
-            {%- do items.append((adapter.quote(o.cols[k]) if k in o.cols else 'NULL') ~ ' AS ' ~ adapter.quote(o.name)) -%}
+            {%- do items.append((prophecy_basics.union_quote(d, o.cols[k]) if k in o.cols else 'NULL') ~ ' AS ' ~ prophecy_basics.union_quote(d, o.name)) -%}
         {%- endfor -%}
         {%- if source != '' -%}
-            {%- do items.append(prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ adapter.quote(source)) -%}
+            {%- do items.append(prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ prophecy_basics.union_quote(d, source)) -%}
         {%- endif -%}
         {%- do branches.append('SELECT ' ~ items | join(', ') ~ ' FROM ' ~ x.relation) -%}
     {%- endfor -%}

@@ -63,6 +63,17 @@ def test_sql(dialect, kw, sql):
     assert render(dialect, args(**kw)) == sql
 
 
+@pytest.mark.parametrize("dialect,sql", [
+    ("databricks", "SELECT `x``y` AS `x``y` FROM a\nUNION ALL SELECT `x``y` AS `x``y` FROM b"),
+    ("bigquery", "SELECT `x\\`y` AS `x\\`y` FROM a\nUNION ALL SELECT `x\\`y` AS `x\\`y` FROM b"),
+    ("snowflake", 'SELECT "x`y" AS "x`y" FROM a\nUNION ALL SELECT "x`y" AS "x`y" FROM b'),
+])
+def test_quote_characters_in_column_names_are_escaped(dialect, sql):
+    assert render(dialect, args(match="position", on="ignore", cols=(["x`y"], ["x`y"]))) == sql
+    quoted = render("duckdb", args(match="position", on="ignore", cols=(['a"b'], ['a"b'])))
+    assert quoted == 'SELECT "a""b" AS "a""b" FROM a\nUNION ALL SELECT "a""b" AS "a""b" FROM b'
+
+
 @pytest.mark.parametrize("dialect", ["databricks", "snowflake", "duckdb"])
 def test_by_name_stop_the_run(dialect):
     with pytest.raises(CompilerError, match=r"Union: input 'A' is missing extra; input 'B's' is missing amt"):
