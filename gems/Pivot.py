@@ -8,20 +8,20 @@ from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 
-# The Pivot builder atom and the upgrade / rules API arrived in ComponentBuilderPython 1.8.88. On an older CBP the
-# module still imports (so the rest of prophecy_basics loads); the dialog and the upgrade say what they need.
+# The Pivot builder atom and the migrate / rules API arrived in ComponentBuilderPython 1.8.88. On an older CBP the
+# module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what they need.
 _NEEDS_CBP = "The Pivot gem needs ComponentBuilderPython 1.8.88 or later"
 try:
     from prophecy.cb.ui.uispec import PivotBuilder
 except ImportError:  # older CBP
     PivotBuilder = None
 try:
-    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, OldGem, PropertyRule, UpgradeContext,
-                                                  UpgradeResult)
-    _HAS_UPGRADE_API = True
+    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
+                                                  PropertyRule)
+    _HAS_MIGRATE_API = True
 except ImportError:  # older CBP
-    GemRef = InputPortRule = OldGem = PropertyRule = UpgradeContext = UpgradeResult = None
-    _HAS_UPGRADE_API = False
+    GemRef = InputPortRule = MigrateContext = MigrateResult = OldGem = PropertyRule = None
+    _HAS_MIGRATE_API = False
 
 
 # Properties: the JSON shape native Pivot v2 stored (rows, pivotColumns, values, filters, separator, output), so the
@@ -75,7 +75,7 @@ class PivotOutput:
     emptyValue: str = ""
 
 
-if _HAS_UPGRADE_API:
+if _HAS_MIGRATE_API:
     _ALL_VALUES_RULE = PropertyRule(path="pivotColumns[*].valuesMode", op="==", value="all")
     _ALL_VALUES_INPUT = InputPortRule(ports=[0], kind="table", when=_ALL_VALUES_RULE)
     _REPLACES = [GemRef("Pivot"), GemRef("DbPivot"), GemRef("BQPivot"), GemRef("DuckDBPivot")]
@@ -157,7 +157,7 @@ class Pivot(MacroSpec):
     # input is split into its own table so run_query can read it (Prophecy's planner sets _inputRelations; the call gets input_relations=[...]).
     isDynamicOutput = _ALL_VALUES_RULE
     materializedInputPorts = _ALL_VALUES_INPUT
-    # The native Pivot kinds this gem upgrades (upgradeFrom).
+    # The native Pivot kinds this gem migrates up from (migrateUp).
     replaces = _REPLACES
 
     @dataclass(frozen=True)
@@ -568,19 +568,19 @@ class Pivot(MacroSpec):
                  if properties._inputRelations else []),
         )
 
-    # ------------------------------------------------------------------------------------------ upgrade
+    # -------------------------------------------------------------------------------------- migrate up
 
-    def upgradeFrom(self, old, context):
+    def migrateUp(self, old, context):
         """
         The old native Pivot (Pivot = Snowflake, DbPivot, BQPivot, DuckDBPivot) as this gem, with the same output:
         a v1 gem becomes one Columns field with its fixed values, no grand totals and Automatic names, which the
         macro writes as the same native PIVOT ... IN (...). Settings it can't express are refused with a reason.
         A gem saved as native Pivot v2 (specVersion 2) has this gem's property shape and is copied.
         """
-        if not _HAS_UPGRADE_API:
-            raise RuntimeError(_NEEDS_CBP + " (upgradeFrom).")
-        upgrade = PivotUpgrade(old.component, _plain_properties(old), context)
-        return upgrade.run()
+        if not _HAS_MIGRATE_API:
+            raise RuntimeError(_NEEDS_CBP + " (migrateUp).")
+        migration = PivotMigrateUp(old.component, _plain_properties(old), context)
+        return migration.run()
 
 
 def _plain_properties(old) -> dict:
@@ -644,7 +644,7 @@ class _Refused(Exception):
         self.code, self.message, self.settings = code, message, settings
 
 
-class PivotUpgrade:
+class PivotMigrateUp:
     """The v1 -> v2 mapping of native Pivot (ported from ORB-349's PivotV2.upgrade / upgradeSnowflake)."""
 
     MIGRATED_OUTPUT = PivotOutput(grandTotals=False)
@@ -660,12 +660,12 @@ class PivotUpgrade:
 
     def run(self):
         if self.component not in V1_COMPONENTS:
-            return UpgradeResult.refused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.")
+            return MigrateResult.refused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.")
         # the old gem wrote its settings into the model, where dbt rendered {{ var(...) }}; the macro receives them as
         # strings and writes them as they are, so Jinja in any setting would reach the warehouse unrendered
         jinja = [k for k, v in self.v1.items() if Pivot._has_jinja(json.dumps(v, default=str))]
         if jinja:
-            return UpgradeResult.refused("unsupportedSetting", "This Pivot uses Jinja ({{ }}) in its settings, which the "
+            return MigrateResult.refused("unsupportedSetting", "This Pivot uses Jinja ({{ }}) in its settings, which the "
                                          "new Pivot can't render.", sorted(jinja))
         try:
             if self._spec_version() >= 2:
@@ -675,10 +675,10 @@ class PivotUpgrade:
             else:
                 props = self._aggregate_functions()
         except _Refused as r:
-            return UpgradeResult.refused(r.code, r.message, r.settings)
+            return MigrateResult.refused(r.code, r.message, r.settings)
         input_alias = self.v1.get("inputAlias") if isinstance(self.v1.get("inputAlias"), str) else "in0"
         props = dataclasses.replace(props, relation_name=[input_alias or "in0"], schema=self._schema())
-        return UpgradeResult.ok(props)
+        return MigrateResult.ok(props)
 
     def _spec_version(self) -> int:
         v = self.v1.get("specVersion")

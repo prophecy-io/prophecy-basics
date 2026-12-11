@@ -1,6 +1,6 @@
-"""Pivot.upgradeFrom: every old (native) Pivot shape per warehouse maps to settings the macro writes as the same
+"""Pivot.migrateUp: every old (native) Pivot shape per warehouse maps to settings the macro writes as the same
 native PIVOT the old gem wrote (DuckDB runs both and compares), and each setting the new gem can't express is
-refused with its reason. Needs the upgrade API of ComponentBuilderPython 1.8.88; skipped on an older CBP.
+refused with its reason. Needs the migrate API of ComponentBuilderPython 1.8.88; skipped on an older CBP.
 """
 import importlib.util
 import os
@@ -10,10 +10,10 @@ import pytest
 
 pytest.importorskip("prophecy")
 try:
-    from prophecy.cb.sql.MacroBuilderBase import OldGem, UpgradeContext, UpgradeResult
+    from prophecy.cb.sql.MacroBuilderBase import MigrateContext, OldGem
     from prophecy.cb.sql.providerTypes import ProviderTypeEnum
 except ImportError:
-    pytest.skip("needs ComponentBuilderPython 1.8.88 (upgrade API)", allow_module_level=True)
+    pytest.skip("needs ComponentBuilderPython 1.8.88 (migrate API)", allow_module_level=True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -38,21 +38,21 @@ def gem(gem_module):
 
 
 def context(dialect):
-    return UpgradeContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), [pc.port_schema(dialect)])
+    return MigrateContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), [pc.port_schema(dialect)])
 
 
-def upgrade(gem, component, v1, dialect=None, schemas=None):
+def migrate_up(gem, component, v1, dialect=None, schemas=None):
     dialect = dialect or pc.DIALECT_OF_COMPONENT.get(component, "databricks")
     if schemas is None:
-        return gem.upgradeFrom(OldGem(component, None, v1), context(dialect))
-    return gem.upgradeFrom(OldGem(component, None, v1),
-                           UpgradeContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), schemas))
+        return gem.migrateUp(OldGem(component, None, v1), context(dialect))
+    return gem.migrateUp(OldGem(component, None, v1),
+                         MigrateContext(getattr(ProviderTypeEnum, pc.PROVIDER_OF_DIALECT[dialect]), schemas))
 
 
 @pytest.mark.parametrize("case", pc.V1_CASES, ids=[c["id"] for c in pc.V1_CASES])
 def test_upgraded_gem_writes_the_old_sql(gem, case):
     dialect = pc.DIALECT_OF_COMPONENT[case["component"]]
-    result = upgrade(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, dialect)])
+    result = migrate_up(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, dialect)])
     assert result.isOk, result
     props = result.properties
     assert props.output.grandTotals is False and props.output.columnNames is None
@@ -63,30 +63,30 @@ def test_upgraded_gem_writes_the_old_sql(gem, case):
 
 def test_mapping_details(gem):
     by_id = {c["id"]: c for c in pc.V1_CASES}
-    p = upgrade(gem, "DbPivot", by_id["db_two_functions_aliases"]["v1"]).properties
+    p = migrate_up(gem, "DbPivot", by_id["db_two_functions_aliases"]["v1"]).properties
     assert [(v.calculation, v.column.expression.expression, v.alias) for v in p.values] == \
         [("sum", "amount", "total"), ("avg", "amount", None)]
     assert [r.expression.expression for r in p.rows] == ["region"]
     assert p.relation_name == ["in0"] and '"amount"' in p.schema
 
-    p = upgrade(gem, "DbPivot", by_id["db_sum_value_alias"]["v1"]).properties
+    p = migrate_up(gem, "DbPivot", by_id["db_sum_value_alias"]["v1"]).properties
     assert [(v.expression.expression, v.alias) for v in p.pivotColumns[0].values] == [("Q1", None), ("Q2", "second")]
 
-    p = upgrade(gem, "DbPivot", by_id["db_concat_ws"]["v1"]).properties
+    p = migrate_up(gem, "DbPivot", by_id["db_concat_ws"]["v1"]).properties
     assert p.values[0].calculation == "concat" and p.separator == "|"
 
-    p = upgrade(gem, "DbPivot", by_id["db_legacy_column_groups"]["v1"]).properties
+    p = migrate_up(gem, "DbPivot", by_id["db_legacy_column_groups"]["v1"]).properties
     assert [r.expression.expression for r in p.rows] == ["region"]
 
     # DuckDB v1 dropped a value's name when it quoted the value: so does the upgrade
-    p = upgrade(gem, "DuckDBPivot", by_id["duck_string_flag_drops_alias"]["v1"]).properties
+    p = migrate_up(gem, "DuckDBPivot", by_id["duck_string_flag_drops_alias"]["v1"]).properties
     assert [v.alias for v in p.pivotColumns[0].values] == [None, None]
 
-    p = upgrade(gem, "DuckDBPivot", by_id["duck_quoted_values_string_agg"]["v1"]).properties
+    p = migrate_up(gem, "DuckDBPivot", by_id["duck_quoted_values_string_agg"]["v1"]).properties
     assert [(v.expression.expression, v.alias) for v in p.pivotColumns[0].values] == [("Q1", None), ("Q'4", "q4")]
     assert p.separator == "; "
 
-    p = upgrade(gem, "Pivot", by_id["sf_alias_and_quote"]["v1"]).properties
+    p = migrate_up(gem, "Pivot", by_id["sf_alias_and_quote"]["v1"]).properties
     assert [r.expression.expression for r in p.rows] == ["*"]
     assert (p.values[0].calculation, p.values[0].alias) == ("max", "top")
     assert [v.expression.expression for v in p.pivotColumns[0].values] == ["Q1", "Q'4"]
@@ -103,7 +103,7 @@ def test_mapping_details(gem):
 def test_snowflake_aggregates(gem, aggregate, expected):
     v1 = {"aggregateExpression": pc.e(aggregate), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e("'Q1'")], "expressions": []}
-    result = upgrade(gem, "Pivot", v1)
+    result = migrate_up(gem, "Pivot", v1)
     assert result.isOk, result
     v = result.properties.values[0]
     assert (v.calculation, v.column.expression.expression,
@@ -119,7 +119,7 @@ def test_snowflake_aggregates(gem, aggregate, expected):
 def test_databricks_functions(gem, function, calc):
     v1 = {"aggregateFunctions": [pc.e(function)], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e("Q1")], "groupAliases": [pc.e("region")]}
-    v = upgrade(gem, "DbPivot", v1).properties.values[0]
+    v = migrate_up(gem, "DbPivot", v1).properties.values[0]
     assert v.calculation == calc
     if calc == "custom":
         assert v.expression.expression.expression == "PERCENTILE_APPROX(amount)"
@@ -129,7 +129,7 @@ def test_databricks_functions(gem, function, calc):
 def test_string_agg_is_concat_outside_databricks(gem, component):
     v1 = {"aggregateFunctions": [pc.e("STRING_AGG"), pc.e("FIRST")], "valueColumn": pc.e("product"),
           "pivotColumn": pc.e("quarter"), "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")]}
-    values = upgrade(gem, component, v1).properties.values
+    values = migrate_up(gem, component, v1).properties.values
     # FIRST is a Databricks function: elsewhere it stays as written
     assert [v.calculation for v in values] == ["concat", "custom"]
 
@@ -141,7 +141,7 @@ def test_databricks_values_are_raw(gem, code, raw):
     """Values as Spark reads the literal v1 wrote (the value as written, or '<value>'), with \\' \\" \\\\ \\n \\t \\r."""
     v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e(code)], "groupAliases": [pc.e("region")]}
-    result = upgrade(gem, "DbPivot", v1)
+    result = migrate_up(gem, "DbPivot", v1)
     assert result.isOk, result
     assert result.properties.pivotColumns[0].values[0].expression.expression == raw
 
@@ -151,7 +151,7 @@ def test_databricks_values_spark_reads_otherwise_are_refused(gem, code):
     """Spark joins 'a''b' into ab, reads \\6 as 6 and \\q as q: what the upgrade can't reproduce exactly is refused."""
     v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e(code)], "groupAliases": [pc.e("region")]}
-    result = upgrade(gem, "DbPivot", v1)
+    result = migrate_up(gem, "DbPivot", v1)
     assert not result.isOk and result.code == "unsupportedSetting" and result.settings == ["pivotColumnValues"], result
 
 
@@ -162,7 +162,7 @@ def test_separator_as_the_warehouse_read_it(gem, component, code, separator):
     fn = "CONCAT_WS" if component == "DbPivot" else "STRING_AGG"
     v1 = {"aggregateFunctions": [pc.e(fn)], "valueColumn": pc.e("product"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")], "separator": pc.e(code)}
-    result = upgrade(gem, component, v1)
+    result = migrate_up(gem, component, v1)
     assert result.isOk, result
     assert result.properties.separator == separator
 
@@ -170,7 +170,7 @@ def test_separator_as_the_warehouse_read_it(gem, component, code, separator):
 def test_snowflake_listagg_separator_escapes(gem):
     v1 = {"aggregateExpression": pc.e(r"LISTAGG(product, '\t')"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e("'Q1'")], "expressions": []}
-    assert upgrade(gem, "Pivot", v1).properties.separator == "\t"
+    assert migrate_up(gem, "Pivot", v1).properties.separator == "\t"
 
 
 @pytest.mark.parametrize("component,code", [("DbPivot", "concat_ws"), ("BQPivot", "string_agg")])
@@ -178,7 +178,7 @@ def test_lower_case_concat_functions_stay_as_written(gem, component, code):
     """v1 Databricks / BigQuery wrote CONCAT_WS / STRING_AGG specially only in capitals; otherwise FUNC(column)."""
     v1 = {"aggregateFunctions": [pc.e(code)], "valueColumn": pc.e("product"), "pivotColumn": pc.e("quarter"),
           "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")]}
-    v = upgrade(gem, component, v1).properties.values[0]
+    v = migrate_up(gem, component, v1).properties.values[0]
     assert (v.calculation, v.expression.expression.expression) == ("custom", f"{code}(product)")
 
 
@@ -194,7 +194,7 @@ def test_value_and_pivot_columns_quoted_as_v1(gem, component, identifier, quoted
     included (in0.amount became `in0.amount`)."""
     v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e(identifier), "pivotColumn": pc.e(identifier),
           "pivotColumnValues": [pc.e("'Q1'")], "groupAliases": [pc.e("region")]}
-    result = upgrade(gem, component, v1)
+    result = migrate_up(gem, component, v1)
     assert result.isOk, result
     p = result.properties
     assert p.values[0].column.expression.expression == quoted
@@ -207,7 +207,7 @@ def test_names_are_kept_as_names(gem):
     v1 = {"aggregateFunctions": [pc.e("SUM", "order"), pc.e("MAX", "`top`"), pc.e("MIN", "low one")],
           "valueColumn": pc.e("amount"), "pivotColumn": pc.e("quarter"), "pivotColumnValues": [pc.e("'Q1'")],
           "groupAliases": [pc.e("region", "for")]}
-    p = upgrade(gem, "DbPivot", v1).properties
+    p = migrate_up(gem, "DbPivot", v1).properties
     assert [v.alias for v in p.values] == ["order", "top", "low one"]
     assert p.rows[0].alias == "for"
     sql = render_code("databricks", gem.apply(p))
@@ -224,22 +224,22 @@ def test_no_schema_keeps_text_values_text(gem):
                           ("DuckDBPivot", {**year, "pivotColumnValues": [pc.e("'2023'")]}),
                           ("Pivot", {"aggregateExpression": pc.e("SUM(amount)"), "pivotColumn": pc.e("year"),
                                      "pivotColumnValues": [pc.e("'true'")]})]:
-        result = upgrade(gem, component, v1, schemas=[])
+        result = migrate_up(gem, component, v1, schemas=[])
         assert not result.isOk and result.settings == ["pivotColumnValues"], (component, result)
     for component, v1 in [("DbPivot", {**year, "pivotColumnValues": [pc.e("Q1")]}),
                           ("DbPivot", {**year, "isPivotColumnString": False}),
                           ("Pivot", {"aggregateExpression": pc.e("SUM(amount)"), "pivotColumn": pc.e("year"),
                                      "pivotColumnValues": [pc.e("2023"), pc.e("'Q1'")]})]:
-        result = upgrade(gem, component, v1, schemas=[])
+        result = migrate_up(gem, component, v1, schemas=[])
         assert result.isOk, (component, result)
         assert result.properties.schema == ""
     # with the types known, the column's type wins outside Snowflake (the warehouse compares them alike)
-    assert upgrade(gem, "DbPivot", year).isOk
+    assert migrate_up(gem, "DbPivot", year).isOk
 
 
 @pytest.mark.parametrize("case", pc.V1_REFUSALS, ids=[c["id"] for c in pc.V1_REFUSALS])
 def test_refusals(gem, case):
-    result = upgrade(gem, case["component"], case["v1"])
+    result = migrate_up(gem, case["component"], case["v1"])
     assert not result.isOk
     assert result.code == case["code"], result
     assert result.settings == case["settings"]
@@ -254,7 +254,7 @@ def test_spec_version_2_is_copied(gem):
           "separator": " | ",
           "output": {"grandTotals": True, "columnNames": "calc_value", "emptyCells": "zero"},
           "inputAlias": "in0", "allowSelection": True, "specVersion": 2}
-    result = upgrade(gem, "BQPivot", v2)
+    result = migrate_up(gem, "BQPivot", v2)
     assert result.isOk, result
     p = result.properties
     assert p.pivotColumns[0].valuesMode == "all"
@@ -266,15 +266,17 @@ def test_spec_version_2_is_copied(gem):
 def test_sandbox_entry_point_encodes_the_properties(gem):
     """The backend's sandbox call: properties come back encoded, with _oldMacroProperties."""
     import json
-    from prophecy.cb.sql.MacroBuilderBase import upgrade_from
+    from prophecy.cb.sql.MacroBuilderBase import full_migrate
     case = pc.V1_CASES[0]
-    out = json.loads(upgrade_from(gem, {"component": case["component"], "componentInfo": None,
-                                        "properties": case["v1"]},
-                                  {"dialect": "Databricks", "inputSchemas": [pc.port_schema("databricks")]}))
+    out = full_migrate(gem, "up", {"component": case["component"], "componentInfo": None, "properties": case["v1"]},
+                       None, {"dialect": "Databricks", "inputSchemas": [pc.port_schema("databricks")]})
     assert out["status"] == "ok", out
-    assert "_oldMacroProperties" in json.dumps(out["properties"])
-    refused = json.loads(upgrade_from(gem, {"component": "Pivot", "properties": pc.V1_REFUSALS[0]["v1"]},
-                                      {"dialect": "Snowflake"}))
+    assert out["gem"]["component"] == "Pivot"
+    assert out["gem"]["componentInfo"] == {"projectName": "prophecy_basics", "name": "Pivot"}
+    assert "_oldMacroProperties" in json.dumps(out["gem"]["properties"])
+    json.dumps(out)
+    refused = full_migrate(gem, "up", {"component": "Pivot", "properties": pc.V1_REFUSALS[0]["v1"]}, None,
+                           {"dialect": "Snowflake"})
     assert refused["status"] == "refused" and refused["refusal"]["settings"] == ["expressions"]
 
 
@@ -289,7 +291,7 @@ def test_duckdb_output_unchanged(gem, case):
     con = duckdb.connect()
     con.execute("CREATE TABLE sales AS " + pc.sales_sql("duckdb"))
     v1_sql = case["sql"].format(in0="in0")
-    result = upgrade(gem, case["component"], case["v1"], dialect="duckdb")
+    result = migrate_up(gem, case["component"], case["v1"], dialect="duckdb")
     assert result.isOk, result
     new_sql = render_code("duckdb", gem.apply(result.properties))
 
@@ -307,7 +309,7 @@ def test_duckdb_names_output_unchanged(gem, case):
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect()
     con.execute("CREATE TABLE sales AS " + pc.sales_sql("duckdb"))
-    result = upgrade(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, "duckdb")])
+    result = migrate_up(gem, case["component"], case["v1"], schemas=[pc.case_port_schema(case, "duckdb")])
     assert result.isOk, result
     new_sql = render_code("duckdb", gem.apply(result.properties))
 
