@@ -169,7 +169,7 @@ class Pivot(MacroSpec):
         values: List[PivotValue] = field(default_factory=list)
         filters: List[PivotFilter] = field(default_factory=list)
         separator: str = ", "
-        output: PivotOutput = field(default_factory=PivotOutput)
+        output: PivotOutput = field(default_factory=lambda: PivotOutput())  # edweb reads a lambda factory, not a class
         _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only; apply() writes input_relations=
 
     # ------------------------------------------------------------------------------------------ helpers
@@ -448,8 +448,7 @@ class Pivot(MacroSpec):
     def _input_relations_arg(relations) -> str:
         """The planner's relations, one per input port: each a Jinja expression (ref('m'), source('s','t')) written
         unquoted, so dbt renders it and sees the dependency; none for a port that isn't split."""
-        return "[" + ", ".join("none" if r is None or not str(r).strip() else str(r).strip()
-                               for r in (relations or [])) + "]"
+        return "[" + ", ".join(_relation_text(r) for r in (relations or [])) + "]"
 
     # ------------------------------------------------------------------------------------------ code to visual
 
@@ -583,6 +582,14 @@ class Pivot(MacroSpec):
         return migration.run()
 
 
+def _relation_text(relation) -> str:
+    """One planner relation as written in the macro call; none for a port that isn't split. A helper rather than an
+    `x if c else y` inside the generator, which edweb's Python parser can't format."""
+    if relation is None or not str(relation).strip():
+        return "none"
+    return str(relation).strip()
+
+
 def _plain_properties(old) -> dict:
     plain = old.plainProperties() if hasattr(old, "plainProperties") else old.properties
     return plain if isinstance(plain, dict) else {}
@@ -639,9 +646,20 @@ def _macro_writes_string(kind: str, raw: str) -> bool:
 
 
 class _Refused(Exception):
-    def __init__(self, code, message, settings):
-        super().__init__(message)
-        self.code, self.message, self.settings = code, message, settings
+    """Raised as _Refused(code, message, settings). No __init__: edweb's Python parser reads an __init__ of a class
+    with a base as annotated fields only."""
+
+    @property
+    def code(self):
+        return self.args[0]
+
+    @property
+    def message(self):
+        return self.args[1]
+
+    @property
+    def settings(self):
+        return self.args[2]
 
 
 class PivotMigrateUp:
@@ -777,9 +795,11 @@ class PivotMigrateUp:
             elif ch == q:
                 if i + 1 < n and code[i + 1] == q:
                     if self.component in (V1_DATABRICKS, V1_BIGQUERY):
-                        self._refuse(f"This Pivot has a text ({code}) with a doubled quote, which "
-                                     f"{'Databricks reads as two joined texts' if self.component == V1_DATABRICKS else 'BigQuery rejects'}"
-                                     "; the new Pivot can't reproduce it.", [setting])
+                        reads = "BigQuery rejects"
+                        if self.component == V1_DATABRICKS:
+                            reads = "Databricks reads as two joined texts"
+                        self._refuse(f"This Pivot has a text ({code}) with a doubled quote, which {reads}; "
+                                     "the new Pivot can't reproduce it.", [setting])
                     out.append(q)
                     i += 2
                 else:
@@ -831,9 +851,12 @@ class PivotMigrateUp:
             if v1_string == _macro_writes_string(kind, raw):
                 continue
             if kind == "unknown":
+                written_as = "boolean"
+                if _NUMBER.match(raw.strip()):
+                    written_as = "number"
                 self._refuse(f"This Pivot's input column types aren't known, so the new Pivot would write the text "
-                             f"value {raw} as a {'number' if _NUMBER.match(raw.strip()) else 'boolean'}. Connect the "
-                             "input and upgrade again.", ["pivotColumnValues"])
+                             f"value {raw} as a {written_as}. Connect the input and upgrade again.",
+                             ["pivotColumnValues"])
             if self.component == V1_SNOWFLAKE:
                 self._refuse(f"This Pivot writes the value {raw} {'as text' if v1_string else 'without quotes'} but "
                              f"the pivot column is {kind}, so the new Pivot would name its column differently.",

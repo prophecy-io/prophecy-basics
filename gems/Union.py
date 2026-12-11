@@ -41,7 +41,7 @@ except ImportError:  # older CBP
 class ColumnMappingRow:
     """One output column of Manually: its name and, per input port slug, the column that fills it ("" = NULL)."""
     output: Optional[str] = None
-    sources: Optional[Dict[str, str]] = None
+    sources: Optional[dict] = None  # {port slug: column}; `dict`, as edweb's property parser has no Dict[...]
     _row_id: Optional[str] = None
 
 
@@ -191,9 +191,48 @@ def _effective_order(slugs: List[str], setStackOrder, stackOrder) -> List[str]:
     return listed + [s for s in slugs if s not in listed]
 
 
+# edweb's Python parser (prophecy core) can't format a comprehension or generator whose element is an `x if c else y`
+# expression, so each such element is a call to one of these helpers instead (test_edweb_parser_rules.py).
+def _text_or_empty(value) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
+def _schema_json(schema) -> str:
+    fields = _schema_fields(schema)
+    if fields:
+        return json.dumps(fields)
+    return ""
+
+
+def _schema_text(schema) -> str:
+    if isinstance(schema, str):
+        return schema
+    return json.dumps(schema)
+
+
+def _columns_at(schemas, index) -> List[str]:
+    if index < len(schemas):
+        return _column_names(schemas[index])
+    return []
+
+
+def _relation_text(relation) -> str:
+    if relation is None or not str(relation).strip():
+        return "none"
+    return str(relation).strip()
+
+
+def _argument_text(name, value) -> str:
+    if name == "input_relations":
+        return f"{name}={value}"
+    return value
+
+
 def _row_sources(row) -> Dict[str, str]:
     sources = row.sources if isinstance(row, ColumnMappingRow) else (row.get("sources") if isinstance(row, dict) else None)
-    return {str(k): ("" if v is None else str(v)) for k, v in dict(sources or {}).items()}
+    return {str(k): _text_or_empty(v) for k, v in dict(sources or {}).items()}
 
 
 def _row_output(row) -> Optional[str]:
@@ -385,13 +424,13 @@ class Union(MacroSpec):
 
     @staticmethod
     def _port_schemas(component: Component) -> List[str]:
-        return [json.dumps(_schema_fields(p.schema)) if _schema_fields(p.schema) else "" for p in component.ports.inputs]
+        return [_schema_json(p.schema) for p in component.ports.inputs]
 
     @staticmethod
     def _columns_by_slug(props) -> Dict[str, List[str]]:
         slugs = list(props.slugs or [])
         schemas = list(props.schemas or [])
-        return {s: (_column_names(schemas[i]) if i < len(schemas) else []) for i, s in enumerate(slugs)}
+        return {s: _columns_at(schemas, i) for i, s in enumerate(slugs)}
 
     @staticmethod
     def _rename_slugs(props, renames: Dict[str, str]):
@@ -628,8 +667,7 @@ class Union(MacroSpec):
     def _input_relations_arg(relations) -> str:
         """The planner's relations, one per input port: each a Jinja expression (ref('m'), source('s','t')) written
         unquoted, so dbt renders it and sees the dependency; none for a port that isn't split."""
-        return "[" + ", ".join("none" if r is None or not str(r).strip() else str(r).strip()
-                               for r in (relations or [])) + "]"
+        return "[" + ", ".join(_relation_text(r) for r in (relations or [])) + "]"
 
     def _arguments(self, props) -> List[tuple]:
         match = _setting(props.columnMatch, "columnMatch")
@@ -656,8 +694,7 @@ class Union(MacroSpec):
         )
 
     def apply(self, props: UnionProperties) -> str:
-        arguments = ", ".join(f"{name}={value}" if name == "input_relations" else value
-                              for name, value in self._arguments(props))
+        arguments = ", ".join(_argument_text(name, value) for name, value in self._arguments(props))
         return f"{{{{ {self.projectName}.{self.name}({arguments}) }}}}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
@@ -678,7 +715,7 @@ class Union(MacroSpec):
         return Union.UnionProperties(
             relation_name=[str(r) for r in (_literal(p.get("relation_name"), []) or [])],
             labels=[str(r) for r in (_literal(p.get("labels"), []) or [])],
-            schemas=[s if isinstance(s, str) else json.dumps(s) for s in (_literal(p.get("schemas"), []) or [])],
+            schemas=[_schema_text(s) for s in (_literal(p.get("schemas"), []) or [])],
             slugs=[str(s) for s in (_literal(p.get("slugs"), []) or [])],
             columnMatch=text("columnMatch"),
             keepColumns=text("keepColumns"),
@@ -717,8 +754,7 @@ class Union(MacroSpec):
         plain = old.plainProperties() if hasattr(old, "plainProperties") else old.properties
         plain = plain if isinstance(plain, dict) else {}
         info = old.componentInfo or {}
-        schemas = [json.dumps(_schema_fields(s)) if _schema_fields(s) else ""
-                   for s in (getattr(context, "inputSchemas", None) or [])]
+        schemas = [_schema_json(s) for s in (getattr(context, "inputSchemas", None) or [])]
 
         if info.get("name") == V1_UNION_BY_NAME or (not info and old.component == V1_UNION_BY_NAME):
             ops = str(plain.get("missingColumnOps") or "allowMissingColumns").strip("'\"")
