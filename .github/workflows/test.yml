@@ -191,7 +191,7 @@ jobs:
 
       - name: Install Prophecy SDK
         run: |
-          pip install --no-deps ComponentBuilderPython==1.8.75 \
+          pip install --no-deps ComponentBuilderPython==1.8.88.dev1 \
             --index-url https://prophecyio.jfrog.io/artifactory/api/pypi/pypi-local/simple
 
       - name: Run unit tests

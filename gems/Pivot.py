@@ -8,20 +8,20 @@ from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 
-# The Pivot builder atom and the upgrade / rules API arrived in ComponentBuilderPython 1.8.88. On an older CBP the
-# module still imports (so the rest of prophecy_basics loads); the dialog and the upgrade say what they need.
+# The Pivot builder atom and the migrate / rules API arrived in ComponentBuilderPython 1.8.88. On an older CBP the
+# module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what they need.
 _NEEDS_CBP = "The Pivot gem needs ComponentBuilderPython 1.8.88 or later"
 try:
     from prophecy.cb.ui.uispec import PivotBuilder
 except ImportError:  # older CBP
     PivotBuilder = None
 try:
-    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, OldGem, PropertyRule, UpgradeContext,
-                                                  UpgradeResult)
-    _HAS_UPGRADE_API = True
+    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
+                                                  PropertyRule)
+    _HAS_MIGRATE_API = True
 except ImportError:  # older CBP
-    GemRef = InputPortRule = OldGem = PropertyRule = UpgradeContext = UpgradeResult = None
-    _HAS_UPGRADE_API = False
+    GemRef = InputPortRule = MigrateContext = MigrateResult = OldGem = PropertyRule = None
+    _HAS_MIGRATE_API = False
 
 
 # Properties: the JSON shape native Pivot v2 stored (rows, pivotColumns, values, filters, separator, output), so the
@@ -75,7 +75,7 @@ class PivotOutput:
     emptyValue: str = ""
 
 
-if _HAS_UPGRADE_API:
+if _HAS_MIGRATE_API:
     _ALL_VALUES_RULE = PropertyRule(path="pivotColumns[*].valuesMode", op="==", value="all")
     _ALL_VALUES_INPUT = InputPortRule(ports=[0], kind="table", when=_ALL_VALUES_RULE)
     _REPLACES = [GemRef("Pivot"), GemRef("DbPivot"), GemRef("BQPivot"), GemRef("DuckDBPivot")]
@@ -125,10 +125,19 @@ _PLAIN_COLUMN = re.compile(r"^\s*(" + _PART + r"(?:\." + _PART + r")*)\s*$")
 _FUNCTION_CALL = re.compile(r"(?is)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(DISTINCT\s+)?(.*?)\s*\)\s*$")
 _LISTAGG_ARGS = re.compile(r"(?s)^(.+?)\s*,\s*'((?:[^']|'')*)'\s*$")
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$")
-_SINGLE_QUOTED = re.compile(r"(?s)^\s*'((?:[^']|'')*)'\s*$")
-_BACKSLASH_QUOTED = re.compile(r"(?s)^\s*'((?:[^'\\]|''|\\.)*)'\s*$")
-_DOUBLE_QUOTED = re.compile(r'(?s)^\s*"((?:[^"]|"")*)"\s*$')
-_BACKSLASH_DOUBLE_QUOTED = re.compile(r'(?s)^\s*"((?:[^"\\]|""|\\.)*)"\s*$')
+
+# The old native gems quoted their value column, pivot column and names with Prophecy's quoteKeywordIdentifier
+# (FabricSpec.quoteKeywordIdentifier: COMMON_KEYWORDS_PATTERN, case-insensitive, then quoteIdentifier). Databricks,
+# BigQuery and DuckDB add no keywords of their own. Kept in step with macros/Pivot.sql pivot_is_keyword.
+_COMMON_KEYWORDS = re.compile(
+    r"(?:BY|ON|OR|FOLLOWING|ROWS|UNION|ORDER|IN|AND|AS|WHEN|MINUS|NULL|INTERSECT|BETWEEN|NOT|OF|GROUP|FROM|SELECT|ALL"
+    r"|THEN|EXISTS|CHECK|WHERE|VIEW|ELSE|HAVING|DISTINCT|ANY|IS|CASE|WITH|LIKE|CURRENT|INT|RLIKE|FOR|NUMERIC|NATURAL"
+    r"|EXTRACT|USING)", re.IGNORECASE)
+_UNQUOTED_IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")  # Java's [a-zA-Z_][\w]*: \w is ASCII there
+_BACKTICK_IDENTIFIER = re.compile(r"`(?:``|[^`])*`")
+_DOUBLE_QUOTE_IDENTIFIER = re.compile(r'(?:"[^"]*")+')
+# What a backslash escape means in a string literal, where all the warehouses agree; others are refused.
+_ESCAPES = {"'": "'", '"': '"', "\\": "\\", "n": "\n", "t": "\t", "r": "\r"}
 
 
 class Pivot(MacroSpec):
@@ -145,10 +154,10 @@ class Pivot(MacroSpec):
     dependsOnUpstreamSchema: bool = True
 
     # "All values" reads the distinct values when the model runs: the output columns depend on the data, and the
-    # input is split into its own table so run_query can read it (Prophecy's planner passes it as _inputRelations).
+    # input is split into its own table so run_query can read it (Prophecy's planner sets _inputRelations; the call gets input_relations=[...]).
     isDynamicOutput = _ALL_VALUES_RULE
     materializedInputPorts = _ALL_VALUES_INPUT
-    # The native Pivot kinds this gem upgrades (upgradeFrom).
+    # The native Pivot kinds this gem migrates up from (migrateUp).
     replaces = _REPLACES
 
     @dataclass(frozen=True)
@@ -161,7 +170,7 @@ class Pivot(MacroSpec):
         filters: List[PivotFilter] = field(default_factory=list)
         separator: str = ", "
         output: PivotOutput = field(default_factory=PivotOutput)
-        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only
+        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only; apply() writes input_relations=
 
     # ------------------------------------------------------------------------------------------ helpers
 
@@ -280,23 +289,25 @@ class Pivot(MacroSpec):
         for i, t in enumerate(row_texts):
             if not t:
                 error(f"properties.rows[{i}]", "Choose a column or remove the row.")
+            # the macro receives expressions as strings and writes them as they are: dbt doesn't render Jinja in them
+            no_jinja(f"properties.rows[{i}]", t, "A Rows expression")
+            no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
 
         columns = list(props.pivotColumns or [])
         if not columns:
             error("properties.pivotColumns", "Add at least one Columns field.")
-        any_all = False
         for i, c in enumerate(columns):
             path = f"properties.pivotColumns[{i}]"
             column = self._text(c.column).strip()
             if not column:
                 error(f"{path}.column", "Choose the column to pivot.")
+            no_jinja(f"{path}.column", column, "A Columns field")
             mode = c.valuesMode or VALUES_ALL
             if mode not in (VALUES_ALL, VALUES_FIXED):
                 error(f"{path}.valuesMode", f"Values mode must be '{VALUES_ALL}' or '{VALUES_FIXED}'.")
             if mode == VALUES_ALL:
-                any_all = True
                 continue
             values = list(c.values or [])
             if not values:
@@ -311,14 +322,6 @@ class Pivot(MacroSpec):
                 seen.add(raw)
                 no_jinja(f"{path}.values[{j}]", raw, "A value")
                 no_jinja(f"{path}.values[{j}].alias", self._alias(v), "A value's name")
-        if any_all:
-            for i, c in enumerate(columns):
-                if (c.valuesMode or VALUES_ALL) == VALUES_ALL:
-                    no_jinja(f"properties.pivotColumns[{i}].column", self._text(c.column),
-                             "With All values, the column (read by a query when the model runs)")
-            for i, f in enumerate(props.filters or []):
-                no_jinja(f"properties.filters[{i}].column", self._text(f.column),
-                         "With All values, a filter column (read by a query when the model runs)")
 
         values = list(props.values or [])
         if not values:
@@ -339,12 +342,15 @@ class Pivot(MacroSpec):
                     error(f"{path}.expression", f"Use {column} in the custom calculation, so it can be split by column.")
             elif not column:
                 error(f"{path}.column", "Choose the column to calculate.")
+            no_jinja(f"{path}.column", column, "A calculation's column")
+            no_jinja(f"{path}.expression", self._text(v.expression), "A custom calculation")
             no_jinja(f"{path}.alias", v.alias, "A calculation's name")
 
         for i, f in enumerate(props.filters or []):
             path = f"properties.filters[{i}]"
             if not self._text(f.column).strip():
                 error(f"{path}.column", "Choose the column to filter on.")
+            no_jinja(f"{path}.column", self._text(f.column), "A filter column")
             if not list(f.values or []):
                 error(f"{path}.values", "Add at least one value to keep.")
             for j, raw in enumerate(f.values or []):
@@ -432,8 +438,10 @@ class Pivot(MacroSpec):
             str(plain["filters"]),
             repr(props.separator if props.separator is not None else ", "),
             str(plain["output"]),
-            self._input_relations_arg(props._inputRelations),
         ]
+        # the planner's split inputs, as a keyword argument the unplanner can find; left out when nothing is split
+        if props._inputRelations:
+            arguments.append("input_relations=" + self._input_relations_arg(props._inputRelations))
         return f"{{{{ {self.projectName}.{self.name}({', '.join(arguments)}) }}}}"
 
     @staticmethod
@@ -556,28 +564,78 @@ class Pivot(MacroSpec):
                 MacroParameter("filters", str(plain["filters"])),
                 MacroParameter("separator", repr(properties.separator if properties.separator is not None else ", ")),
                 MacroParameter("output", str(plain["output"])),
-                MacroParameter("inputRelations", self._input_relations_arg(properties._inputRelations)),
-            ],
+            ] + ([MacroParameter("input_relations", self._input_relations_arg(properties._inputRelations))]
+                 if properties._inputRelations else []),
         )
 
-    # ------------------------------------------------------------------------------------------ upgrade
+    # -------------------------------------------------------------------------------------- migrate up
 
-    def upgradeFrom(self, old, context):
+    def migrateUp(self, old, context):
         """
         The old native Pivot (Pivot = Snowflake, DbPivot, BQPivot, DuckDBPivot) as this gem, with the same output:
         a v1 gem becomes one Columns field with its fixed values, no grand totals and Automatic names, which the
         macro writes as the same native PIVOT ... IN (...). Settings it can't express are refused with a reason.
         A gem saved as native Pivot v2 (specVersion 2) has this gem's property shape and is copied.
         """
-        if not _HAS_UPGRADE_API:
-            raise RuntimeError(_NEEDS_CBP + " (upgradeFrom).")
-        upgrade = PivotUpgrade(old.component, _plain_properties(old), context)
-        return upgrade.run()
+        if not _HAS_MIGRATE_API:
+            raise RuntimeError(_NEEDS_CBP + " (migrateUp).")
+        migration = PivotMigrateUp(old.component, _plain_properties(old), context)
+        return migration.run()
 
 
 def _plain_properties(old) -> dict:
     plain = old.plainProperties() if hasattr(old, "plainProperties") else old.properties
     return plain if isinstance(plain, dict) else {}
+
+
+def _pivot_field(fields: List[dict], column: str) -> Optional[dict]:
+    """The schema entry a column expression names, as macros/Pivot.sql pivot_field finds it."""
+    def unquote(n):
+        t = (n or "").strip()
+        return t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "`\"" else t
+    name = unquote(column)
+    candidates = [name] + ([unquote(name.split(".")[-1])] if "." in name else [])
+    for c in candidates:
+        for f in fields:
+            if str(f.get("name")).lower() == c.lower():
+                return f
+    return None
+
+
+def _pivot_kind(fields: List[dict], column: str) -> str:
+    """macros/Pivot.sql pivot_kind: how the macro writes a value of the column."""
+    f = _pivot_field(fields, column)
+    t = str((f or {}).get("dataType") or "").strip().lower()
+    if not t:
+        return "unknown"
+    if t.startswith(("string", "varchar", "char", "text")):
+        return "text"
+    if t in ("integer", "int", "long", "bigint", "short", "smallint", "byte", "tinyint", "double", "float", "real",
+             "int64", "float64") or t.startswith(("decimal", "numeric", "number", "bignumeric")):
+        return "number"
+    if t in ("boolean", "bool"):
+        return "boolean"
+    if t == "date":
+        return "date"
+    if t.startswith("datetime"):
+        return "datetime"
+    if t.startswith("timestamp"):
+        return "timestamp"
+    return "unknown"
+
+
+def _macro_writes_string(kind: str, raw: str) -> bool:
+    """Whether the macro's native PIVOT writes a raw value as a string literal (pivot_native / pivot_literal)."""
+    t = raw.strip()
+    is_number = re.fullmatch(r"-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?", t) is not None
+    is_bool = t.lower() in ("true", "false")
+    if kind in ("text", "date", "timestamp", "datetime"):
+        return True
+    if kind == "number":
+        return not is_number
+    if kind == "boolean":
+        return not is_bool
+    return not (is_number or is_bool)
 
 
 class _Refused(Exception):
@@ -586,7 +644,7 @@ class _Refused(Exception):
         self.code, self.message, self.settings = code, message, settings
 
 
-class PivotUpgrade:
+class PivotMigrateUp:
     """The v1 -> v2 mapping of native Pivot (ported from ORB-349's PivotV2.upgrade / upgradeSnowflake)."""
 
     MIGRATED_OUTPUT = PivotOutput(grandTotals=False)
@@ -595,12 +653,20 @@ class PivotUpgrade:
         self.component = component
         self.v1 = v1
         self.context = context
+        schemas = list(getattr(context, "inputSchemas", None) or [])
+        self._fields = Pivot._schema_fields(schemas[0]) if schemas else []
 
     # -------------------------------------------------------------------------------------- entry point
 
     def run(self):
         if self.component not in V1_COMPONENTS:
-            return UpgradeResult.refused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.")
+            return MigrateResult.refused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.")
+        # the old gem wrote its settings into the model, where dbt rendered {{ var(...) }}; the macro receives them as
+        # strings and writes them as they are, so Jinja in any setting would reach the warehouse unrendered
+        jinja = [k for k, v in self.v1.items() if Pivot._has_jinja(json.dumps(v, default=str))]
+        if jinja:
+            return MigrateResult.refused("unsupportedSetting", "This Pivot uses Jinja ({{ }}) in its settings, which the "
+                                         "new Pivot can't render.", sorted(jinja))
         try:
             if self._spec_version() >= 2:
                 props = Pivot._properties_from(self.v1)
@@ -609,10 +675,10 @@ class PivotUpgrade:
             else:
                 props = self._aggregate_functions()
         except _Refused as r:
-            return UpgradeResult.refused(r.code, r.message, r.settings)
+            return MigrateResult.refused(r.code, r.message, r.settings)
         input_alias = self.v1.get("inputAlias") if isinstance(self.v1.get("inputAlias"), str) else "in0"
         props = dataclasses.replace(props, relation_name=[input_alias or "in0"], schema=self._schema())
-        return UpgradeResult.ok(props)
+        return MigrateResult.ok(props)
 
     def _spec_version(self) -> int:
         v = self.v1.get("specVersion")
@@ -622,9 +688,7 @@ class PivotUpgrade:
             return 1
 
     def _schema(self) -> str:
-        schemas = list(getattr(self.context, "inputSchemas", None) or [])
-        fields = Pivot._schema_fields(schemas[0]) if schemas else []
-        return json.dumps(fields) if fields else ""
+        return json.dumps(self._fields) if self._fields else ""
 
     # -------------------------------------------------------------------------------------- reading v1 JSON
 
@@ -646,46 +710,88 @@ class PivotUpgrade:
     def _refuse(message, settings, code="unsupportedSetting"):
         raise _Refused(code, message, settings)
 
+    # -------------------------------------------------------------------------------------- names (quoting as v1)
+
+    def _quote_char(self) -> str:
+        return '"' if self.component == V1_DUCKDB else "`"
+
+    def _quote_keyword_identifier(self, identifier: str) -> str:
+        """Prophecy's FabricSpec.quoteKeywordIdentifier for the old gem's warehouse (Databricks / BigQuery: backticks,
+        DuckDB: double quotes), which v1 applied to its value column, pivot column and names: a reserved keyword is
+        quoted, a simple name or an already quoted one is kept, anything else is quoted."""
+        q = self._quote_char()
+        if _COMMON_KEYWORDS.fullmatch(identifier):
+            return q + identifier.replace(q, q + q) + q
+        if _UNQUOTED_IDENTIFIER.fullmatch(identifier):
+            return identifier
+        quoted = _DOUBLE_QUOTE_IDENTIFIER if q == '"' else _BACKTICK_IDENTIFIER
+        if quoted.fullmatch(identifier):
+            return identifier
+        return q + identifier.replace(q, q + q) + q
+
+    def _column(self, p) -> Optional[PExpr]:
+        """The value or pivot column as v1 wrote it in the SQL (quoteKeywordIdentifierUnlessConfig)."""
+        e = self._expr(p)
+        if e is None or not e.expression.expression or self.component == V1_SNOWFLAKE:
+            return e
+        return dataclasses.replace(e, expression=ExprText(self._quote_keyword_identifier(e.expression.expression)))
+
+    def _name(self, alias: Optional[str], setting: str) -> Optional[str]:
+        """A v1 name (a calculation's or a Rows field's alias) as the name it gave the column: v1 wrote it with
+        quoteKeywordIdentifier; the macro quotes a name the same way (pivot_native_name)."""
+        if alias is None or self.component == V1_SNOWFLAKE:
+            return alias
+        q = self._quote_char()
+        written = self._quote_keyword_identifier(alias)
+        name = written[1:-1].replace(q + q, q) if len(written) >= 2 and written[0] == q == written[-1] else written
+        if self.component == V1_BIGQUERY and ("`" in name or "\\" in name):
+            # v1 doubled a backtick, which BigQuery doesn't read as one; the macro escapes it as BigQuery does
+            self._refuse(f"This Pivot has a name with a backtick or backslash ({alias}), which the new Pivot would "
+                         "write differently.", [setting])
+        return name
+
     # -------------------------------------------------------------------------------------- literals
 
-    @staticmethod
-    def _unescape(inner: str, quote: str) -> str:
-        out, i = [], 0
-        while i < len(inner):
-            ch = inner[i]
-            if ch == "\\" and i + 1 < len(inner):
-                nxt = inner[i + 1]
-                out.append({"n": "\n", "t": "\t", "r": "\r"}.get(nxt, nxt))
+    def _string_literal(self, code: str, setting: str) -> Optional[str]:
+        """The value of `code` when it is one string literal, read as the old gem's warehouse reads it; None when it
+        isn't one. What can't be read exactly is refused: an escape other than \\' \\" \\\\ \\n \\t \\r, and on Databricks
+        and BigQuery a doubled quote ('a''b' is two literals Databricks joins into ab; BigQuery rejects it)."""
+        if not code or code[0] not in "'\"":
+            return None
+        q = code[0]
+        if q == '"' and self.component not in (V1_DATABRICKS, V1_BIGQUERY):
+            return None  # Snowflake and DuckDB: "x" is a name
+        backslashes = self.component != V1_DUCKDB
+        out, i, n = [], 1, len(code)
+        while i < n:
+            ch = code[i]
+            if backslashes and ch == "\\":
+                if i + 1 >= n:
+                    return None
+                nxt = code[i + 1]
+                if nxt not in _ESCAPES:
+                    self._refuse(f"This Pivot has a text ({code}) with the escape \\{nxt}, which the new Pivot can't "
+                                 "reproduce exactly.", [setting])
+                out.append(_ESCAPES[nxt])
                 i += 2
-            elif ch == quote and i + 1 < len(inner) and inner[i + 1] == quote:
-                out.append(quote)
-                i += 2
+            elif ch == q:
+                if i + 1 < n and code[i + 1] == q:
+                    if self.component in (V1_DATABRICKS, V1_BIGQUERY):
+                        self._refuse(f"This Pivot has a text ({code}) with a doubled quote, which "
+                                     f"{'Databricks reads as two joined texts' if self.component == V1_DATABRICKS else 'BigQuery rejects'}"
+                                     "; the new Pivot can't reproduce it.", [setting])
+                    out.append(q)
+                    i += 2
+                else:
+                    return "".join(out) if i == n - 1 else None
             else:
                 out.append(ch)
                 i += 1
-        return "".join(out)
-
-    def _quoted_value(self, code: str) -> Optional[str]:
-        """The raw value of a string literal as the warehouse reads it, else None."""
-        backslashes = self.component != V1_DUCKDB
-        double_is_string = self.component in (V1_DATABRICKS, V1_BIGQUERY)
-        m = _BACKSLASH_QUOTED.match(code)
-        if m and backslashes:
-            return self._unescape(m.group(1), "'")
-        m = _SINGLE_QUOTED.match(code)
-        if m:
-            return m.group(1).replace("''", "'")
-        if double_is_string:
-            m = _BACKSLASH_DOUBLE_QUOTED.match(code)
-            if m:
-                return self._unescape(m.group(1), '"')
-            m = _DOUBLE_QUOTED.match(code)
-            if m:
-                return m.group(1).replace('""', '"')
         return None
 
-    def _pivot_value(self, entry, index) -> PExpr:
-        """A v1 pivot value (SQL as written, or a raw string the gem quoted) as a raw v2 value."""
+    def _pivot_value(self, entry, index):
+        """A v1 pivot value (SQL as written, or a raw string the gem quoted) as (a raw v2 value, whether v1 wrote it
+        as a string)."""
         e = self._expr(entry)
         code = e.expression.expression
         flag = self.v1.get("isPivotColumnString")
@@ -693,26 +799,49 @@ class PivotUpgrade:
         # DuckDB only when told it is; Snowflake writes the values as SQL
         wraps = {V1_DATABRICKS: flag is not False, V1_BIGQUERY: flag is not False,
                  V1_DUCKDB: flag is True}.get(self.component, False)
-        quoted = self._quoted_value(code)
+        quoted = self._string_literal(code, "pivotColumnValues")
         if quoted is not None:
-            return dataclasses.replace(e, expression=ExprText(quoted))
+            return dataclasses.replace(e, expression=ExprText(quoted)), True
         if code.startswith("'") or code.startswith('"'):
             # a quoted text v1 left as it was (DuckDB / Snowflake "x" is a name, not a string)
             self._refuse_sql_value(code)
         if wraps:
-            # v1 wrote '<value>'; DuckDB dropped the value's name when it added the quotes
+            # v1 wrote '<value>', which the warehouse reads with its escapes
+            raw = self._string_literal("'" + code + "'", "pivotColumnValues")
+            if raw is None:
+                self._refuse_sql_value(code)
+            # DuckDB dropped the value's name when it added the quotes
             alias = None if self.component == V1_DUCKDB else e.alias
-            return dataclasses.replace(e, expression=ExprText(code), alias=alias)
+            return dataclasses.replace(e, expression=ExprText(raw), alias=alias), True
         if _NUMBER.match(code) or code.lower() in ("true", "false"):
-            return e
+            return e, False
         self._refuse_sql_value(code)
 
     def _refuse_sql_value(self, code):
         self._refuse(f"This Pivot has pivot values written as SQL ({code}), which the new Pivot can't express.",
                      ["pivotColumnValues"])
 
+    def _check_value_types(self, column: PExpr, values):
+        """The macro writes a raw value by the pivot column's type (macros/Pivot.sql pivot_literal); where that isn't
+        how v1 wrote it (a string or not), the output may differ: refused when the type isn't known, and on
+        Snowflake, which names a column after a string value with its quotes ('2023' vs 2023)."""
+        kind = _pivot_kind(self._fields, column.expression.expression)
+        for value, v1_string in values:
+            raw = value.expression.expression
+            if v1_string == _macro_writes_string(kind, raw):
+                continue
+            if kind == "unknown":
+                self._refuse(f"This Pivot's input column types aren't known, so the new Pivot would write the text "
+                             f"value {raw} as a {'number' if _NUMBER.match(raw.strip()) else 'boolean'}. Connect the "
+                             "input and upgrade again.", ["pivotColumnValues"])
+            if self.component == V1_SNOWFLAKE:
+                self._refuse(f"This Pivot writes the value {raw} {'as text' if v1_string else 'without quotes'} but "
+                             f"the pivot column is {kind}, so the new Pivot would name its column differently.",
+                             ["pivotColumnValues"])
+            # elsewhere the column's type wins (design §5.5): the warehouse compares and names them alike
+
     def _pivot_columns(self) -> List[PivotColumn]:
-        column = self._expr(self.v1.get("pivotColumn"))
+        column = self._column(self.v1.get("pivotColumn"))
         if column is not None and Pivot._alias(column) is not None:
             self._refuse("This Pivot renames the pivot column, which the new Pivot doesn't support.", ["pivotColumn"])
         values = [self._pivot_value(v, i) for i, v in enumerate(self._list(self.v1.get("pivotColumnValues")))]
@@ -720,7 +849,9 @@ class PivotUpgrade:
             self._incomplete("a pivot column")
         if not values:
             self._incomplete("pivot values")
-        return [PivotColumn(column=dataclasses.replace(column, alias=None), valuesMode=VALUES_FIXED, values=values)]
+        self._check_value_types(column, values)
+        return [PivotColumn(column=dataclasses.replace(column, alias=None), valuesMode=VALUES_FIXED,
+                            values=[v for v, _ in values])]
 
     def _incomplete(self, what):
         # v1 passes its input through unchanged when a setting is missing; the new Pivot would fail instead
@@ -737,9 +868,12 @@ class PivotUpgrade:
             return common[f]
         if self.component == V1_DATABRICKS and f in ("FIRST", "LAST"):
             return f.lower()
-        if self.component == V1_DATABRICKS and f == "CONCAT_WS":
+        # v1 Databricks and BigQuery recognised CONCAT_WS / STRING_AGG only in capitals (else wrote FUNC(column));
+        # DuckDB in any case
+        if self.component == V1_DATABRICKS and function.strip() == "CONCAT_WS":
             return "concat"
-        if self.component in (V1_BIGQUERY, V1_DUCKDB) and f == "STRING_AGG":
+        if (self.component == V1_BIGQUERY and function.strip() == "STRING_AGG") or \
+                (self.component == V1_DUCKDB and f == "STRING_AGG"):
             return "concat"
         return None
 
@@ -749,39 +883,55 @@ class PivotUpgrade:
             return ", "
         if self.component == V1_DUCKDB:
             # DuckDB v1 writes the separator as SQL
-            m = _SINGLE_QUOTED.match(code)
-            if not m:
+            raw = self._string_literal(code, "separator")
+            if raw is None:
                 self._refuse(f"This Pivot has a separator written as SQL ({code}), which the new Pivot can't express.",
                              ["separator"])
-            return m.group(1).replace("''", "'")
-        if len(code) >= 2 and code[0] == code[-1] and code[0] in "'\"":
-            return code[1:-1].replace("''", "'") if code[0] == "'" else code[1:-1]
-        return code
+            return raw
+        # Databricks / BigQuery v1 drop the separator's quotes and write it in '...', which the warehouse reads
+        inner = code[1:-1] if len(code) >= 2 and code[0] == code[-1] and code[0] in "'\"" else code
+        raw = self._string_literal("'" + inner + "'", "separator")
+        if raw is None:
+            self._refuse(f"This Pivot has a separator ({code}) that the new Pivot can't reproduce.", ["separator"])
+        return raw
 
     def _group_rows(self) -> List[PExpr]:
-        rows = [self._expr(r) for r in self._list(self.v1.get("groupAliases"))]
+        rows = []
+        for r in self._list(self.v1.get("groupAliases")):
+            e = self._expr(r)
+            rows.append(dataclasses.replace(e, alias=self._name(Pivot._alias(e), "groupAliases")))
         if rows:
             return rows
-        # gems saved before groupAliases: the column names, quoted where the name needs it
+        # gems saved before groupAliases: v1 filled them in from the column names, with quoteKeywordIdentifier
+        return [PExpr(expression=ExprText(self._quote_keyword_identifier(str(name)) if str(name).strip() else str(name)))
+                for name in self._list(self.v1.get("columnGroups"))]
+
+    def _rows_naming(self, rows: List[PExpr]) -> List[PExpr]:
+        """v1 used __PIVOT_COL__ / __VALUE_COL__ when a Rows field is the pivot or value column, written either as
+        is or quoted; the macro compares the column as written. A Rows field that is the column unquoted is written
+        quoted (the same column) so both see it."""
+        v1_raw = {self._text(self.v1.get("pivotColumn")), self._text(self.v1.get("valueColumn"))}
         out = []
-        for i, name in enumerate(self._list(self.v1.get("columnGroups"))):
-            name = str(name)
-            if name.strip() and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
-                name = '"' + name.replace('"', '""') + '"' if self.component == V1_DUCKDB else \
-                    "`" + name.replace("`", "``") + "`"
-            out.append(PExpr(expression=ExprText(name)))
+        for r in rows:
+            text = r.expression.expression
+            if text in v1_raw and self._quote_keyword_identifier(text) != text:
+                r = dataclasses.replace(r, expression=ExprText(self._quote_keyword_identifier(text)))
+            out.append(r)
         return out
 
     def _aggregate_functions(self) -> "Pivot.PivotProperties":
-        value_column = self._expr(self.v1.get("valueColumn"))
+        value_column = self._column(self.v1.get("valueColumn"))
         if value_column is not None and not value_column.expression.expression:
             value_column = None
+        if value_column is not None and Pivot._alias(value_column) is not None:
+            # v1 wrote "<column> AS <name>" as the column's name, which the warehouse rejects
+            self._refuse("This Pivot renames the value column, which the new Pivot doesn't support.", ["valueColumn"])
         values = []
         for f in self._list(self.v1.get("aggregateFunctions")):
             function = self._text(f)
             if not function:
                 continue
-            alias = Pivot._alias(f)
+            alias = self._name(Pivot._alias(f), "aggregateFunctions")
             calc = self._calculation_of_function(function)
             if calc is not None:
                 values.append(PivotValue(calculation=calc, column=value_column, alias=alias))
@@ -795,7 +945,7 @@ class PivotUpgrade:
             self._incomplete("aggregate function")
         has_concat = any(v.calculation == "concat" for v in values)
         return Pivot.PivotProperties(
-            rows=self._group_rows(),
+            rows=self._rows_naming(self._group_rows()),
             pivotColumns=self._pivot_columns(),
             values=values,
             filters=[],
@@ -824,8 +974,10 @@ class PivotUpgrade:
         if fn == "LISTAGG":
             la = _LISTAGG_ARGS.match(args)
             if la and _PLAIN_COLUMN.match(la.group(1)):
-                return PivotValue(calculation="concat", column=col(la.group(1)), alias=alias), \
-                    la.group(2).replace("''", "'")
+                separator = self._string_literal("'" + la.group(2) + "'", "aggregateExpression")
+                if separator is None:
+                    refuse()
+                return PivotValue(calculation="concat", column=col(la.group(1)), alias=alias), separator
             if _PLAIN_COLUMN.match(args):
                 return PivotValue(calculation="concat", column=col(args), alias=alias), ""
             refuse()

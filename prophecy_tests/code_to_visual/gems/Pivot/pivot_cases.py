@@ -63,6 +63,22 @@ def port_schema(dialect):
     return {"fields": [{"name": f["name"], "dataType": {"type": f["dataType"]}} for f in schema(dialect)]}
 
 
+def case_schema(case, dialect):
+    """The input columns a case's upgrade sees: its own (name, type) list, else the sales table's."""
+    if "schema" not in case:
+        return schema(dialect)
+    return [{"name": n, "dataType": t} for n, t in case["schema"]]
+
+
+def case_port_schema(case, dialect):
+    return {"fields": [{"name": f["name"], "dataType": {"type": f["dataType"]}} for f in case_schema(case, dialect)]}
+
+
+def case_input(case, table):
+    """The case's input over the sales table: its own select list (names that need quoting), else every column."""
+    return f"SELECT {case.get('input', '*')} FROM {table}"
+
+
 def e(text, alias=None):
     """An expression as native gems store it."""
     return {"expression": {"expression": text, "_row_id": None}, "alias": alias, "description": None,
@@ -137,6 +153,42 @@ V1_CASES = [
          sql="SELECT * FROM {in0} PIVOT(COUNT(amount) FOR year IN (2023, 2024))"),
 ]
 
+# Names v1 quoted (FabricSpec.quoteKeywordIdentifier): a reserved keyword (order, int, for), a name with a space, a
+# legacy column group. "input" renames the sales columns; "schema" is what the upgrade sees; "upgraded_sql" is set
+# where the upgraded gem writes the same query differently.
+_M1_SCHEMA = [("region", "String"), ("order", "String"), ("Sales Amount", "Integer")]
+V1_CASES += [
+    dict(id="db_keyword_and_space_columns", component="DbPivot",
+         input="region, quarter AS `order`, amount AS `Sales Amount`", schema=_M1_SCHEMA,
+         v1={"aggregateFunctions": [e("SUM", "int"), e("MAX", "Top Sale")], "valueColumn": e("Sales Amount"),
+             "pivotColumn": e("order"), "pivotColumnValues": [e("Q1"), e("Q2")],
+             "groupAliases": [e("region", "for")], "inputAlias": "in0"},
+         sql="SELECT * FROM (SELECT region AS `for`, `order`, `Sales Amount` FROM {in0}) PIVOT (SUM(`Sales Amount`) AS `int`, MAX(`Sales Amount`) AS `Top Sale` FOR `order` IN ('Q1', 'Q2'))"),
+    dict(id="db_keyword_pivot_column_in_rows", component="DbPivot",
+         input="region, quarter AS `order`, amount AS `Sales Amount`", schema=_M1_SCHEMA,
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("Sales Amount"), "pivotColumn": e("order"),
+             "pivotColumnValues": [e("Q1"), e("Q2")], "groupAliases": [e("region"), e("order")], "inputAlias": "in0"},
+         sql="SELECT * FROM (SELECT region, order, `order` AS __PIVOT_COL__, `Sales Amount` AS __VALUE_COL__ FROM {in0}) PIVOT (SUM(__VALUE_COL__) FOR __PIVOT_COL__ IN ('Q1', 'Q2'))",
+         upgraded_sql="SELECT * FROM (SELECT region, `order`, `order` AS __PIVOT_COL__, `Sales Amount` AS __VALUE_COL__ FROM {in0}) PIVOT (SUM(__VALUE_COL__) FOR __PIVOT_COL__ IN ('Q1', 'Q2'))"),
+    dict(id="db_legacy_keyword_column_group", component="DbPivot",
+         input="region AS `order`, quarter, amount", schema=[("order", "String"), ("quarter", "String"),
+                                                             ("amount", "Integer")],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("Q1"), e("Q2")], "columnGroups": ["order"], "groupAliases": [],
+             "inputAlias": "in0"},
+         sql="SELECT * FROM (SELECT `order`, quarter, amount FROM {in0}) PIVOT (SUM(amount) FOR quarter IN ('Q1', 'Q2'))"),
+    dict(id="bq_keyword_and_space_columns", component="BQPivot",
+         input="region, quarter AS `order`, amount AS `Sales Amount`", schema=_M1_SCHEMA,
+         v1={"aggregateFunctions": [e("SUM", "int")], "valueColumn": e("Sales Amount"), "pivotColumn": e("order"),
+             "pivotColumnValues": [e("Q1"), e("Q2")], "groupAliases": [e("region")], "inputAlias": "in0"},
+         sql="SELECT * FROM (SELECT region, `order`, `Sales Amount` FROM {in0}) PIVOT (SUM(`Sales Amount`) AS `int` FOR `order` IN ('Q1', 'Q2'))"),
+    dict(id="duck_keyword_and_space_columns", component="DuckDBPivot",
+         input='region, quarter AS "order", amount AS "Sales Amount"', schema=_M1_SCHEMA,
+         v1={"aggregateFunctions": [e("SUM", "int")], "valueColumn": e("Sales Amount"), "pivotColumn": e("order"),
+             "pivotColumnValues": [e("'Q1'"), e("'Q2'")], "groupAliases": [e("region")], "inputAlias": "in0"},
+         sql="SELECT * FROM (SELECT region, \"order\", \"Sales Amount\" FROM {in0}) PIVOT (SUM(\"Sales Amount\") AS \"int\" FOR \"order\" IN ('Q1', 'Q2'))"),
+]
+
 # Old gems the new Pivot can't express: (component, v1 properties, refusal code, settings).
 V1_REFUSALS = [
     dict(id="sf_post_pivot_expressions", component="Pivot", code="unsupportedSetting", settings=["expressions"],
@@ -176,6 +228,46 @@ V1_REFUSALS = [
              "pivotColumnValues": [], "groupAliases": [e("region")]}),
     dict(id="sf_incomplete", component="Pivot", code="incomplete", settings=[],
          v1={"aggregateExpression": e(""), "pivotColumn": e("quarter"), "pivotColumnValues": [e("'Q1'")]}),
+    dict(id="db_jinja_config_column", component="DbPivot", code="unsupportedSetting",
+         settings=["groupAliases", "pivotColumn"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("{{ var('pc') }}"),
+             "pivotColumnValues": [e("Q1")], "groupAliases": [e("{{ var('r') }}")]}),
+    # strings the old gem's warehouse reads in a way the new Pivot can't reproduce exactly
+    dict(id="db_doubled_quote_value", component="DbPivot", code="unsupportedSetting", settings=["pivotColumnValues"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("'a''b'")], "groupAliases": [e("region")]}),
+    dict(id="db_unquoted_value_unknown_escape", component="DbPivot", code="unsupportedSetting",
+         settings=["pivotColumnValues"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("Q\\6")], "groupAliases": [e("region")]}),
+    dict(id="db_unquoted_value_with_quote", component="DbPivot", code="unsupportedSetting",
+         settings=["pivotColumnValues"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("it's")], "groupAliases": [e("region")]}),
+    dict(id="db_separator_unknown_escape", component="DbPivot", code="unsupportedSetting", settings=["separator"],
+         v1={"aggregateFunctions": [e("CONCAT_WS")], "valueColumn": e("product"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("Q1")], "groupAliases": [e("region")], "separator": e("'\\b'")}),
+    dict(id="bq_doubled_quote_value", component="BQPivot", code="unsupportedSetting", settings=["pivotColumnValues"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("'a''b'")], "groupAliases": [e("region")]}),
+    dict(id="sf_unknown_escape", component="Pivot", code="unsupportedSetting", settings=["pivotColumnValues"],
+         v1={"aggregateExpression": e("SUM(amount)"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("'Q\\6'")]}),
+    # Snowflake names a column after a string value with its quotes: a value of the other type would rename it
+    dict(id="sf_text_value_on_number_column", component="Pivot", code="unsupportedSetting",
+         settings=["pivotColumnValues"],
+         v1={"aggregateExpression": e("SUM(amount)"), "pivotColumn": e("year"),
+             "pivotColumnValues": [e("'2023'")]}),
+    dict(id="sf_number_value_on_text_column", component="Pivot", code="unsupportedSetting",
+         settings=["pivotColumnValues"],
+         v1={"aggregateExpression": e("SUM(amount)"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("2023")]}),
+    dict(id="db_value_column_alias", component="DbPivot", code="unsupportedSetting", settings=["valueColumn"],
+         v1={"aggregateFunctions": [e("SUM")], "valueColumn": e("amount", "amt"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("Q1")], "groupAliases": [e("region")]}),
+    dict(id="bq_name_with_backtick", component="BQPivot", code="unsupportedSetting", settings=["aggregateFunctions"],
+         v1={"aggregateFunctions": [e("SUM", "a`b")], "valueColumn": e("amount"), "pivotColumn": e("quarter"),
+             "pivotColumnValues": [e("Q1")], "groupAliases": [e("region")]}),
     dict(id="not_a_pivot", component="Union", code="notSupported", settings=[], v1={}),
 ]
 
