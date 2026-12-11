@@ -624,7 +624,7 @@ class Union(MacroSpec):
             return diagnostics
 
         # By name / By position: the columns each input misses
-        if on_mismatch == MISMATCH_WARN and len(known) >= 2:
+        if on_mismatch in (MISMATCH_WARN, MISMATCH_ERROR) and len(known) >= 2:
             in_order = [columns[s] for s in known]
             missing = []
             if match == MATCH_POSITION:
@@ -638,7 +638,18 @@ class Union(MacroSpec):
                     lacks = [name for name, sources in lined_up if i not in sources]
                     if lacks:
                         missing.append(f"{labels.get(s, s)} is missing {', '.join(lacks)}")
-            if missing:
+            if missing and on_mismatch == MISMATCH_ERROR:
+                # "Stop the run": say so here, naming the inputs, rather than leave only the warehouse's own error
+                # (a positional UNION of inputs of different widths). Port schemas can be out of date when the
+                # columns are read at run time, so that case is a warning.
+                stop = f"The inputs have different columns ({'; '.join(missing)}), so the run stops. To run anyway, " \
+                       f"choose Warn and continue or Continue quietly."
+                dynamic = _setting(props.dynamicColumns, "dynamicColumns") is not False
+                if dynamic:
+                    warning("ports.inputs", stop)
+                else:
+                    error("ports.inputs", stop)
+            elif missing:
                 then = "are dropped" if keep == KEEP_COMMON else "are left empty"
                 warning("ports.inputs", f"The inputs have different columns ({'; '.join(missing)}). "
                                         f"Missing columns {then}.")

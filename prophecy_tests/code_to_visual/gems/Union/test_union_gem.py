@@ -286,6 +286,21 @@ def test_validate_warns_missing_columns_per_input(gem, mod):
     assert not any("different columns" in m for m in messages(ds, "Warning"))
 
 
+def test_validate_stop_the_run_names_the_inputs(gem, mod):
+    # By position, one input narrower than the others: with "Stop the run" the gem says the run stops, naming the
+    # input (as an error when it reads the port schemas, a warning when it reads the columns at run time).
+    narrow = [INPUTS[0], ("in1", "Returns", ["NAME"])]
+    ds = diagnostics(gem, mod, narrow, columnMatch="position", onMismatch="error", dynamicColumns=False)
+    stops = [m for m in messages(ds, "Error") if "so the run stops" in m]
+    assert len(stops) == 1 and "has 1 of" in stops[0]
+    ds = diagnostics(gem, mod, narrow, columnMatch="position", onMismatch="error", dynamicColumns=True)
+    assert not any("so the run stops" in m for m in messages(ds, "Error"))
+    assert any("so the run stops" in m for m in messages(ds, "Warning"))
+    ds = diagnostics(gem, mod, [INPUTS[0], ("in1", "Returns", ["a", "b", "c"])], columnMatch="position", onMismatch="error",
+                     dynamicColumns=False)
+    assert not any("so the run stops" in m for m in messages(ds, "Error") + messages(ds, "Warning"))
+
+
 def test_validate_case_only_differences(gem, mod):
     ds = diagnostics(gem, mod, INPUTS, onMismatch="ignore")
     assert any("differ only in case (Name / NAME)" in m for m in messages(ds, "Warning"))
