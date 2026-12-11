@@ -20,8 +20,9 @@
     - sourceColumnName (string): the name of the column holding each row's input label; '' = no such column.
     - dynamicColumns (bool): read each input's columns when the model runs (adapter.get_columns_in_relation on the
       planner's relation), instead of the schemas argument.
-    - inputRelations (list): set by Prophecy's planner, one per input port: the split input as a relation (written
-      unquoted in the call, e.g. [ref('m__in0'), ref('m__in1')]), or none when it isn't split.
+    - input_relations (keyword, list or none): set by Prophecy's planner, one entry per input port: the split input
+      as a relation (written unquoted, e.g. input_relations=[ref('m__in0'), ref('m__in1')]), or none for a port that
+      isn't split. Left out of the call when nothing is split.
 
   SQL per warehouse:
     | mode                        | Snowflake / DuckDB           | BigQuery                          | Databricks   |
@@ -40,7 +41,8 @@
   Macro Call Example:
     {{ prophecy_basics.Union(['orders_2023', 'orders_2024'], ['Orders 2023', 'Orders 2024'],
          ['[{"name": "id", "dataType": "Integer"}]', '[{"name": "ID", "dataType": "Integer"}, {"name": "x", "dataType": "String"}]'],
-         ['in0', 'in1'], 'name', 'all', 'warn', [], [], true, 'source', true, []) }}
+         ['in0', 'in1'], 'name', 'all', 'warn', [], [], true, 'source', true) }}
+    With split inputs (the planner's): ..., 'source', true, input_relations=[ref('m__in0'), ref('m__in1')]) }}
 
   Resolved query (Databricks):
     SELECT `id` AS `id`, NULL AS `x`, 'Orders 2023' AS `source` FROM orders_2023
@@ -58,26 +60,26 @@
         preserveDuplicates=true,
         sourceColumnName='',
         dynamicColumns=true,
-        inputRelations=[]) -%}
+        input_relations=none) -%}
     {{ return(adapter.dispatch('Union', 'prophecy_basics')(relation_name, labels, schemas, slugs, columnMatch,
         keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns,
-        inputRelations)) }}
+        input_relations=input_relations)) }}
 {%- endmacro %}
 
-{% macro default__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, inputRelations=[]) -%}
-    {{ return(prophecy_basics.union_render('databricks', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, inputRelations)) }}
+{% macro default__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, input_relations=none) -%}
+    {{ return(prophecy_basics.union_render('databricks', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, input_relations)) }}
 {%- endmacro %}
 
-{% macro snowflake__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, inputRelations=[]) -%}
-    {{ return(prophecy_basics.union_render('snowflake', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, inputRelations)) }}
+{% macro snowflake__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, input_relations=none) -%}
+    {{ return(prophecy_basics.union_render('snowflake', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, input_relations)) }}
 {%- endmacro %}
 
-{% macro bigquery__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, inputRelations=[]) -%}
-    {{ return(prophecy_basics.union_render('bigquery', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, inputRelations)) }}
+{% macro bigquery__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, input_relations=none) -%}
+    {{ return(prophecy_basics.union_render('bigquery', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, input_relations)) }}
 {%- endmacro %}
 
-{% macro duckdb__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, inputRelations=[]) -%}
-    {{ return(prophecy_basics.union_render('duckdb', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, inputRelations)) }}
+{% macro duckdb__Union(relation_name, labels=[], schemas=[], slugs=[], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true, input_relations=none) -%}
+    {{ return(prophecy_basics.union_render('duckdb', relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, input_relations)) }}
 {%- endmacro %}
 
 
@@ -185,7 +187,7 @@
 
 {# ------------------------------------------------------------------------------------------- the query #}
 
-{% macro union_render(d, relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, inputRelations) -%}
+{% macro union_render(d, relation_name, labels, schemas, slugs, columnMatch, keepColumns, onMismatch, columnMapping, stackOrder, preserveDuplicates, sourceColumnName, dynamicColumns, input_relations) -%}
     {%- set relations = relation_name if (relation_name is iterable and relation_name is not string) else [relation_name] -%}
     {%- set labels = labels or [] -%}
     {%- set schemas = schemas or [] -%}
@@ -195,7 +197,7 @@
     {%- set columnMapping = columnMapping or [] -%}
     {%- set preserveDuplicates = preserveDuplicates is none or preserveDuplicates -%}
     {%- set source = (sourceColumnName or '') ~ '' -%}
-    {%- set input_relations = inputRelations if (inputRelations is iterable and inputRelations is not string) else [] -%}
+    {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- if relations | length < 2 -%}
         {%- do exceptions.raise_compiler_error('Union: connect at least two inputs.') -%}
     {%- endif -%}

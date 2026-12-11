@@ -11,8 +11,8 @@ from prophecy.cb.ui.uispec import *
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import col, lit
 
-# The custom atoms (CustomAtom, PortColumnMapping) and the rules / upgrade API arrived in ComponentBuilderPython 1.8.88.
-# On an older CBP the module still imports (so the rest of prophecy_basics loads); the dialog and the upgrade say what
+# The custom atoms (CustomAtom, PortColumnMapping) and the rules / migrate API arrived in ComponentBuilderPython 1.8.88.
+# On an older CBP the module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what
 # they need.
 _NEEDS_CBP = "The Union gem needs ComponentBuilderPython 1.8.88 or later"
 try:
@@ -24,12 +24,12 @@ try:
 except ImportError:  # older CBP
     PortColumnMapping = None
 try:
-    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, OldGem, PropertyRule, UpgradeContext,
-                                                  UpgradeResult, all_of, any_of)
-    _HAS_UPGRADE_API = True
+    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
+                                                  PropertyRule, all_of, any_of)
+    _HAS_MIGRATE_API = True
 except ImportError:  # older CBP
-    GemRef = InputPortRule = OldGem = PropertyRule = UpgradeContext = UpgradeResult = all_of = any_of = None
-    _HAS_UPGRADE_API = False
+    GemRef = InputPortRule = MigrateContext = MigrateResult = OldGem = PropertyRule = all_of = any_of = None
+    _HAS_MIGRATE_API = False
 
 
 # Properties. Settings are Optional and None when absent, so an absent key stays absent; the defaults of a new gem live
@@ -71,14 +71,14 @@ DEFAULTS = {
     "dynamicColumns": True,
 }
 
-# Old gems this gem upgrades (upgradeFrom).
+# Old gems this gem migrates up from (migrateUp).
 V1_NATIVE = ("Union", "SFUnion", "BQUnion")
 V1_UNION_BY_NAME = "UnionByName"
 
 _JINJA = ("{{", "{%", "{#")
 _BAD_NAME_CHARS = ('"', "`", "\n", "\r")
 
-if _HAS_UPGRADE_API:
+if _HAS_MIGRATE_API:
     # Run-time columns: the output depends on what the inputs hold when the model runs. Manually never reads them.
     # dynamicColumns absent (None) is a new gem, whose default is on: "!= False" holds for it.
     _DYNAMIC = PropertyRule("dynamicColumns", "!=", False)
@@ -237,6 +237,7 @@ class Union(MacroSpec):
     projectName: str = "prophecy_basics"
     category: str = "Join/Split"
     minNumOfInputPorts: int = 2
+    # macros/Union.sql has no Trino or Redshift version, so the gem (and migrating to it) isn't offered there.
     supportedProviderTypes: list[ProviderTypeEnum] = [
         ProviderTypeEnum.Databricks,
         ProviderTypeEnum.Snowflake,
@@ -267,7 +268,7 @@ class Union(MacroSpec):
         addSourceColumn: Optional[bool] = None
         sourceColumnName: Optional[str] = None
         dynamicColumns: Optional[bool] = None  # read the columns when the model runs
-        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only
+        _inputRelations: List[Optional[str]] = field(default_factory=list)  # set by Prophecy's planner only; apply() writes input_relations=
 
     # ------------------------------------------------------------------------------------------ dialog
 
@@ -648,11 +649,15 @@ class Union(MacroSpec):
             ("preserveDuplicates", _jinja_bool(_setting(props.preserveDuplicates, "preserveDuplicates"))),
             ("sourceColumnName", repr(source if add_source else "")),
             ("dynamicColumns", _jinja_bool(_setting(props.dynamicColumns, "dynamicColumns"))),
-            ("inputRelations", self._input_relations_arg(props._inputRelations)),
-        ]
+        ] + (
+            # the planner's split inputs, as the last argument and a keyword the unplanner can find; left out when
+            # nothing is split
+            [("input_relations", self._input_relations_arg(props._inputRelations))] if props._inputRelations else []
+        )
 
     def apply(self, props: UnionProperties) -> str:
-        arguments = ", ".join(value for _, value in self._arguments(props))
+        arguments = ", ".join(f"{name}={value}" if name == "input_relations" else value
+                              for name, value in self._arguments(props))
         return f"{{{{ {self.projectName}.{self.name}({arguments}) }}}}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
@@ -696,9 +701,9 @@ class Union(MacroSpec):
             parameters=[MacroParameter(name, value) for name, value in self._arguments(properties)],
         )
 
-    # ------------------------------------------------------------------------------------------ upgrade
+    # -------------------------------------------------------------------------------------- migrate up
 
-    def upgradeFrom(self, old, context):
+    def migrateUp(self, old: OldGem, context: MigrateContext) -> MigrateResult:
         """
         An old gem as this gem, with the same rows and columns:
         - native Union / SFUnion / BQUnion (union only): By position, all columns, stop the run on a mismatch, the
@@ -707,8 +712,8 @@ class Union(MacroSpec):
         - prophecy_basics.UnionByName: By name, all columns; allowMissingColumns -> continue quietly,
           nameBasedUnionOperation -> stop the run; duplicates kept (it wrote UNION ALL).
         """
-        if not _HAS_UPGRADE_API:
-            raise RuntimeError(_NEEDS_CBP + " (upgradeFrom).")
+        if not _HAS_MIGRATE_API:
+            raise RuntimeError(_NEEDS_CBP + " (migrateUp).")
         plain = old.plainProperties() if hasattr(old, "plainProperties") else old.properties
         plain = plain if isinstance(plain, dict) else {}
         info = old.componentInfo or {}
@@ -718,11 +723,11 @@ class Union(MacroSpec):
         if info.get("name") == V1_UNION_BY_NAME or (not info and old.component == V1_UNION_BY_NAME):
             ops = str(plain.get("missingColumnOps") or "allowMissingColumns").strip("'\"")
             if ops not in ("allowMissingColumns", "nameBasedUnionOperation"):
-                return UpgradeResult.refused("unsupportedSetting",
+                return MigrateResult.refused("unsupportedSetting",
                                              f"This UnionByName has an unknown setting ({ops}).", ["missingColumnOps"])
             relations = [str(r) for r in (plain.get("relation_name") or [])]
             slugs = [f"in{i}" for i in range(max(len(relations), len(schemas)))]
-            return UpgradeResult.ok(Union.UnionProperties(
+            return MigrateResult.ok(Union.UnionProperties(
                 relation_name=relations, schemas=schemas, slugs=slugs,
                 columnMatch=MATCH_NAME, keepColumns=KEEP_ALL,
                 onMismatch=MISMATCH_IGNORE if ops == "allowMissingColumns" else MISMATCH_ERROR,
@@ -739,15 +744,15 @@ class Union(MacroSpec):
                 what = {"intersect": "an Intersect", "except": "an Except"}.get(operation, f"a {operation}")
                 reason = f"This gem is {what}; the new Union only stacks rows." if operation != "union" else \
                     "This gem writes MINUS, which the new Union doesn't support."
-                return UpgradeResult.refused("unsupportedSetting", reason, refused)
+                return MigrateResult.refused("unsupportedSetting", reason, refused)
             slugs = [str(s) for s in (plain.get("inputAliases") or [])] or [f"in{i}" for i in range(len(schemas))]
-            return UpgradeResult.ok(Union.UnionProperties(
+            return MigrateResult.ok(Union.UnionProperties(
                 relation_name=list(slugs), schemas=schemas, slugs=slugs,
                 columnMatch=MATCH_POSITION, keepColumns=KEEP_ALL, onMismatch=MISMATCH_ERROR,
                 setStackOrder=False, preserveDuplicates=bool(plain.get("preserveDuplicates") or False),
                 addSourceColumn=False, dynamicColumns=False))
 
-        return UpgradeResult.refused("notSupported", f"A {old.component} gem can't be upgraded to Union.")
+        return MigrateResult.refused("notSupported", f"A {old.component} gem can't be upgraded to Union.")
 
     # ------------------------------------------------------------------------------------------ PySpark
 

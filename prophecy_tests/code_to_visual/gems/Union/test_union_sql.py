@@ -22,7 +22,12 @@ def args(match="name", keep="all", on="warn", mapping=None, stack=None, preserve
          relations=("a", "b"), labels=("A", "B's"), cols=(A, B), input_relations=None):
     n = len(relations)
     return [list(relations), list(labels), [schema(c) for c in cols], [f"in{i}" for i in range(n)], match, keep, on,
-            mapping or [], stack or [], preserve, source, dynamic, input_relations or []]
+            mapping or [], stack or [], preserve, source, dynamic]
+
+
+def kwargs(input_relations=None, **_):
+    """The planner's relations, passed as the keyword input_relations (as apply() writes it), or left out."""
+    return {"input_relations": input_relations} if input_relations is not None else {}
 
 
 # ---------------------------------------------------------------------------------------------- SQL per warehouse
@@ -92,7 +97,8 @@ def test_columns_read_at_run_time_from_the_planner_relations():
         asked.append(relation)
         return {"m__a": ["id", "new_col"], "m__b": ["ID"]}[relation]
 
-    sql = render("databricks", args(dynamic=True, input_relations=["m__a", "m__b"]), columns_of=columns_of)
+    kw = {"dynamic": True, "input_relations": ["m__a", "m__b"]}
+    sql = render("databricks", args(**kw), columns_of=columns_of, kwargs=kwargs(**kw))
     assert asked == ["m__a", "m__b"]
     assert sql == "SELECT `id` AS `id`, `new_col` AS `new_col` FROM a\nUNION ALL SELECT `ID` AS `id`, NULL AS `new_col` FROM b"
     # off, no relation, or before execute: the schemas argument
@@ -100,16 +106,23 @@ def test_columns_read_at_run_time_from_the_planner_relations():
                         ({"dynamic": True}, True),
                         ({"dynamic": True, "input_relations": ["m__a", "m__b"]}, False)):
         asked.clear()
-        assert "`amt`" in render("databricks", args(**kw), columns_of=columns_of, execute=execute)
+        assert "`amt`" in render("databricks", args(**kw), columns_of=columns_of, execute=execute,
+                                 kwargs=kwargs(**kw))
         assert asked == []
 
 
 def test_apply_writes_planner_relations_dbt_renders():
-    code = ("{{ prophecy_basics.Union(['a', 'b'], ['A', 'B'], %s, ['in0', 'in1'], 'name', 'all', 'ignore', [], [], "
-            "true, '', true, [ref('m__a'), ref('m__b')]) }}" % [schema(A), schema(B)])
-    sql = render_code("databricks", code, columns_of=lambda r: {"m__a": ["x"], "m__b": ["x", "y"]}[r],
-                      extra={"ref": lambda name: name})
+    """The call as apply() writes it: the planner's relations as the last argument, the keyword input_relations;
+    left out (or none per port) when nothing is split, and then the schemas argument gives the columns."""
+    head = ("{{ prophecy_basics.Union(['a', 'b'], ['A', 'B'], %s, ['in0', 'in1'], 'name', 'all', 'ignore', [], [], "
+            "true, '', true" % [schema(A), schema(B)])
+    columns_of = {"m__a": ["x"], "m__b": ["x", "y"]}
+    sql = render_code("databricks", head + ", input_relations=[ref('m__a'), ref('m__b')]) }}",
+                      columns_of=lambda r: columns_of[r], extra={"ref": lambda name: name})
     assert sql == "SELECT `x` AS `x`, NULL AS `y` FROM a\nUNION ALL SELECT `x` AS `x`, `y` AS `y` FROM b"
+    from_schemas = render("databricks", args(match="name", on="ignore", dynamic=True, labels=("A", "B")))
+    for tail in (") }}", ", input_relations=[none, none]) }}", ", input_relations=none) }}"):
+        assert render_code("databricks", head + tail) == from_schemas
 
 
 # ---------------------------------------------------------------------------------------------- DuckDB runs
