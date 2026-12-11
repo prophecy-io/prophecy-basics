@@ -1,0 +1,471 @@
+{
+  "id": "u-dialog",
+  "kind": "Dialogs.Container",
+  "properties": {},
+  "contains": [
+    {
+      "id": "u-title",
+      "kind": "Dialogs.Title",
+      "properties": {
+        "title": "${component.metadata.label}"
+      }
+    },
+    {
+      "id": "u-content",
+      "kind": "Dialogs.Content",
+      "properties": {},
+      "contains": [
+        {
+          "id": "u-columns",
+          "kind": "Layouts.Columns",
+          "properties": {
+            "gap": "1rem",
+            "height": "100%"
+          },
+          "contains": [
+            {
+              "id": "u-ports-col",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "content"
+              },
+              "contains": [
+                {
+                  "id": "3",
+                  "kind": "Ports",
+                  "properties": {
+                    "inputPorts": "${component.ports.inputs}",
+                    "minInputPorts": 2,
+                    "allowOutputAddOrDelete": false,
+                    "outputPorts": "${component.ports.outputs}",
+                    "defaultCustomOutputSchema": false,
+                    "isCustomOutputSchema": "${component.ports.isCustomOutputSchema}",
+                    "allowOutputRename": false,
+                    "outputNoFieldsMessage": "Please fix gem errors and upstream gems to see schema",
+                    "title": "Schema",
+                    "allowInputAddOrDelete": true,
+                    "minOutputPorts": 0,
+                    "inputNoFieldsMessage": "Please connect input ports and fix upstream gems to see schema",
+                    "allowCustomOutputSchema": true,
+                    "allowInputRename": true,
+                    "id": "3"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "u-main-col",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "5fr"
+              },
+              "contains": [
+                {
+                  "id": "u-main",
+                  "kind": "Layouts.Stack",
+                  "properties": {
+                    "gap": "2rem"
+                  },
+                  "contains": [
+                    {
+                      "id": "u-lineup",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "1rem"
+                      },
+                      "contains": [
+                        {
+                          "id": "u-lineup-title",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "title": "Line up columns",
+                            "level": "sm15",
+                            "weight": "semiBold",
+                            "compact": true
+                          }
+                        },
+                        {
+                          "id": "u-match",
+                          "kind": "Atoms.RadioGroup",
+                          "properties": {
+                            "title": "Match columns",
+                            "value": "${component.properties.columnMatch}",
+                            "optionType": "inline",
+                            "options": [
+                              {
+                                "label": "By name",
+                                "value": "name",
+                                "description": "Columns with the same name go together."
+                              },
+                              {
+                                "label": "By position",
+                                "value": "position",
+                                "description": "The 1st columns go together, then the 2nd, and so on. Names come from the first input."
+                              },
+                              {
+                                "label": "Manually",
+                                "value": "manual",
+                                "description": "Choose which column of each input fills each output column."
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "id": "u-match-mode",
+                          "kind": "Condition",
+                          "properties": {
+                            "test_left": "${component.properties.columnMatch}",
+                            "type": "Ternary",
+                            "test_right": "manual",
+                            "operator": "Equal",
+                            "title": "Condition",
+                            "consequent": [
+                              {
+                                "id": "u-mapping",
+                                "kind": "Atoms.PortColumnMapping",
+                                "properties": {
+                                  "columnMapping": "${component.properties.columnMapping}",
+                                  "stackOrder": "${component.properties.stackOrder}",
+                                  "ports": "${component.ports.inputs}",
+                                  "title": "Column mapping",
+                                  "hint": "One row per output column. Leave an input empty to fill it with NULL."
+                                }
+                              }
+                            ],
+                            "alternate": [
+                              {
+                                "id": "u-keep",
+                                "kind": "Atoms.RadioGroup",
+                                "properties": {
+                                  "title": "Columns to keep",
+                                  "value": "${component.properties.keepColumns}",
+                                  "optionType": "inline",
+                                  "options": [
+                                    {
+                                      "label": "All columns",
+                                      "value": "all",
+                                      "description": "A column missing from an input is left empty for its rows."
+                                    },
+                                    {
+                                      "label": "Only columns in every input",
+                                      "value": "common",
+                                      "description": "Columns that some input lacks are dropped."
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "id": "u-mismatch",
+                          "kind": "Atoms.RadioGroup",
+                          "properties": {
+                            "title": "If the inputs have different columns",
+                            "value": "${component.properties.onMismatch}",
+                            "optionType": "inline",
+                            "options": [
+                              {
+                                "label": "Warn and continue",
+                                "value": "warn",
+                                "description": "The run continues and a warning lists the columns that are missing somewhere."
+                              },
+                              {
+                                "label": "Continue quietly",
+                                "value": "ignore",
+                                "description": "The run continues without a warning."
+                              },
+                              {
+                                "label": "Stop the run",
+                                "value": "error",
+                                "description": "The run stops with an error listing the missing columns."
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "id": "u-dynamic-cond",
+                          "kind": "Condition",
+                          "properties": {
+                            "test_left": "${component.properties.columnMatch}",
+                            "type": "Ternary",
+                            "test_right": "manual",
+                            "operator": "NotEqual",
+                            "title": "Condition",
+                            "consequent": [
+                              {
+                                "id": "u-dynamic",
+                                "kind": "Atoms.Switch",
+                                "properties": {
+                                  "label": "Read columns when the pipeline runs",
+                                  "checked": "${component.properties.dynamicColumns}",
+                                  "hint": "Picks up columns added upstream without reopening this gem. Off: uses the columns shown in the input ports.",
+                                  "hintStyle": "icon"
+                                }
+                              }
+                            ],
+                            "alternate": []
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "u-rows",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "1rem"
+                      },
+                      "contains": [
+                        {
+                          "id": "u-rows-title",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "title": "Rows",
+                            "level": "sm15",
+                            "weight": "semiBold",
+                            "compact": true
+                          }
+                        },
+                        {
+                          "id": "u-set-order",
+                          "kind": "Layouts.Stack",
+                          "properties": {
+                            "gap": "0.25rem"
+                          },
+                          "contains": [
+                            {
+                              "id": "u-set-order-switch",
+                              "kind": "Atoms.Switch",
+                              "properties": {
+                                "label": "Set the stacking order",
+                                "checked": "${component.properties.setStackOrder}",
+                                "resetProperties": [
+                                  {
+                                    "property": "component.properties.stackOrder",
+                                    "value": []
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "id": "u-set-order-caption",
+                              "kind": "Layouts.Stack",
+                              "properties": {
+                                "gap": "0",
+                                "padding": "0 0 0 2.25rem"
+                              },
+                              "contains": [
+                                {
+                                  "id": "u-set-order-caption-text",
+                                  "kind": "Atoms.Title",
+                                  "properties": {
+                                    "title": "Otherwise rows are stacked top port first.",
+                                    "level": "xs",
+                                    "weight": "normal",
+                                    "tone": "var(--var-colors-gray500)",
+                                    "compact": true
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "u-set-order-cond",
+                          "kind": "Condition",
+                          "properties": {
+                            "test_left": "${component.properties.setStackOrder}",
+                            "type": "Ternary",
+                            "test_right": true,
+                            "operator": "Equal",
+                            "title": "Condition",
+                            "alternate": [],
+                            "consequent": [
+                              {
+                                "id": "u-order",
+                                "kind": "Layouts.Stack",
+                                "properties": {
+                                  "gap": "0.5rem"
+                                },
+                                "contains": [
+                                  {
+                                    "id": "u-order-head",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0.375rem",
+                                      "direction": "horizontal",
+                                      "alignY": "baseline"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "u-order-head-label",
+                                        "kind": "Atoms.Title",
+                                        "properties": {
+                                          "title": "Stacking order",
+                                          "level": "xs",
+                                          "weight": "semiBold",
+                                          "tone": "var(--var-colors-gray700)",
+                                          "compact": true
+                                        }
+                                      },
+                                      {
+                                        "id": "u-order-head-hint",
+                                        "kind": "Atoms.Title",
+                                        "properties": {
+                                          "title": "Select a row and move it up or down.",
+                                          "level": "xs",
+                                          "weight": "normal",
+                                          "tone": "var(--var-colors-gray500)",
+                                          "compact": true
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "u-order-table",
+                                    "kind": "Atoms.CodeTable",
+                                    "properties": {
+                                      "data": "${component.properties.stackOrder}",
+                                      "title": "",
+                                      "newDesign": true,
+                                      "selectMode": "always",
+                                      "rowActions": [],
+                                      "allowAddRow": false,
+                                      "placeholderRows": 0,
+                                      "newRowLabel": "Input",
+                                      "newRowData": null,
+                                      "footer": [],
+                                      "rowDetailsTemplate": [],
+                                      "tableToolbar": {
+                                        "search": false,
+                                        "rowNoun": "input"
+                                      },
+                                      "columns": [
+                                        {
+                                          "key": "port",
+                                          "label": "Dataset",
+                                          "width": "1fr"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "id": "u-toggles",
+                          "kind": "Layouts.Columns",
+                          "properties": {
+                            "gap": "1.5rem"
+                          },
+                          "contains": [
+                            {
+                              "id": "u-toggles-1",
+                              "kind": "Layouts.Columns.Column",
+                              "properties": {
+                                "width": "1fr"
+                              },
+                              "contains": [
+                                {
+                                  "id": "u-dedupe",
+                                  "kind": "Atoms.Switch",
+                                  "properties": {
+                                    "label": "Remove duplicate rows",
+                                    "checked": "${component.properties.preserveDuplicates}",
+                                    "inverted": true,
+                                    "hint": "Keeps the first of any rows that are identical in every column.",
+                                    "hintStyle": "icon"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "u-toggles-2",
+                              "kind": "Layouts.Columns.Column",
+                              "properties": {
+                                "width": "1fr"
+                              },
+                              "contains": [
+                                {
+                                  "id": "u-source",
+                                  "kind": "Atoms.Switch",
+                                  "properties": {
+                                    "label": "Add a column naming the source",
+                                    "checked": "${component.properties.addSourceColumn}",
+                                    "hint": "Shows which input each row came from.",
+                                    "hintStyle": "icon"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "u-source-name-cond",
+                          "kind": "Condition",
+                          "properties": {
+                            "test_left": "${component.properties.addSourceColumn}",
+                            "type": "Ternary",
+                            "test_right": true,
+                            "operator": "Equal",
+                            "title": "Condition",
+                            "alternate": [],
+                            "consequent": [
+                              {
+                                "id": "u-source-name-cols",
+                                "kind": "Layouts.Columns",
+                                "properties": {
+                                  "gap": "1.5rem"
+                                },
+                                "contains": [
+                                  {
+                                    "id": "u-source-name-col-1",
+                                    "kind": "Layouts.Columns.Column",
+                                    "properties": {
+                                      "width": "1fr"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "u-source-name",
+                                        "kind": "Atoms.TextBox",
+                                        "properties": {
+                                          "title": "Source column name",
+                                          "placeholder": "source",
+                                          "value": "${component.properties.sourceColumnName}"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "u-source-name-col-2",
+                                    "kind": "Layouts.Columns.Column",
+                                    "properties": {
+                                      "width": "1fr"
+                                    },
+                                    "contains": []
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "u-footer",
+      "kind": "Dialogs.Footer",
+      "properties": {},
+      "contains": []
+    }
+  ]
+}
