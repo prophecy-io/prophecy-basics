@@ -510,3 +510,63 @@ def test_apply_python(gem, mod, spark):
     assert cols == ["k"] and rows == sorted([(None,), (1,), (1,)], key=repr)
     with pytest.raises(Exception, match="input 'A' is missing extra"):
         _python(gem, mod, spark, onMismatch="error")
+
+
+# ---------------------------------------------------------------------------------------------- after gem/migrate
+
+def _resolved_slugs(component, connections, multi_output_ports):
+    """The input port slugs Prophecy sets after the sandbox's updateInputPortSlug (MultiPortSlugUtils.
+    resolveMacroGemInputPortSlug): `<label>_<port>` for an upstream with several outputs, else `in<i>`."""
+    ports = []
+    for i, port in enumerate(component.ports.inputs):
+        conn = next(c for c in connections if c.targetPort == port.id)
+        slug = multi_output_ports.get((conn.source, conn.sourcePort), f"in{i}")
+        ports.append(dataclasses.replace(port, slug=slug))
+    return dataclasses.replace(component, ports=dataclasses.replace(component.ports, inputs=ports))
+
+
+@pytest.mark.parametrize("preserve", [True, False])
+def test_migrated_union_fed_by_gems_reads_their_ctes(gem, preserve):
+    """ORB-764 regression (ORB-439 e2e, union_demo): a native Union whose inputs are a seed, a gem (formula_1) and
+    Filter's `out` port is migrated with the native gem's slugs (here stale: customers_2023 on every port). Prophecy's
+    gem/migrate then runs updateInputPortSlug and onChange with the graph that holds the gem, as an edit does: each
+    input reads its upstream CTE (customers_2023, formula_1, filter_1_out), not the native slug, and the model gives
+    the old gem's rows on DuckDB."""
+    duckdb = pytest.importorskip("duckdb")
+    cols = ["id", "Name", "amt"]
+    stale = ["customers_2023", "customers_2023", "customers_2023"]
+    result = gem.migrateUp(OldGem("Union", None, {"operationType": "union", "preserveDuplicates": preserve,
+                                                     "inputAliases": stale}), context(cols, cols, cols))
+    assert result.isOk, result
+    assert result.properties.relation_name == stale  # what the gem had before Prophecy resolves the ports
+
+    port_ids = ["p0", "p1", "p2"]
+    sources = [("seed", "out", "customers_2023"), ("formula", "out", "formula_1"), ("filter", "f_out", "filter_1")]
+    ports = [NodePort(id=pid, slug=slug, schema=port_schema(*cols)) for pid, slug in zip(port_ids, stale)]
+    migrated = Component(id="u", component="Union", metadata=SqlNodeMetadata(label="customers_all"),
+                         ports=NodePorts(inputs=ports, outputs=[NodePort(id="o", slug="out")]),
+                         properties=result.properties)
+    connections = [NodeConnection(id=f"c{i}", source=src, sourcePort=sport, target="u", targetPort=pid)
+                   for i, ((src, sport, _), pid) in enumerate(zip(sources, port_ids))]
+    context_ = SqlContext(graph=SqlGraph(connections=connections,
+                                         nodes={src: SqlNodeMetadata(label=label) for src, _, label in sources}),
+                          projectName="p", projectMacros=[], dependencyProjectMacros={})
+
+    slugged = gem.updateInputPortSlug(migrated, context_)
+    slugged = _resolved_slugs(slugged, connections, {("filter", "f_out"): "filter_1_out"})
+    props = gem.onChange(context_, migrated, slugged).properties
+    assert props.relation_name == ["customers_2023", "formula_1", "filter_1_out"]
+    assert props.slugs == ["in0", "in1", "filter_1_out"]
+
+    con = duckdb.connect()
+    model = ("WITH customers_2023 AS (SELECT * FROM (VALUES (1, 'x', 1.5), (1, 'x', 1.5)) t(id, Name, amt)), "
+             "formula_1 AS (SELECT id + 10 AS id, Name, amt * 2 AS amt FROM customers_2023), "
+             "filter_1_out AS (SELECT * FROM (VALUES (3, 'z', 2.5)) t(id, Name, amt)), "
+             "customers_all AS ({sql}) SELECT * FROM customers_all")
+    op = " UNION ALL " if preserve else " UNION "
+    v1_sql = op.join(f"SELECT * FROM {r}" for r in ["customers_2023", "formula_1", "filter_1_out"])
+    new_sql = render_code("duckdb", gem.apply(props))
+    assert _rows(con, model.format(sql=new_sql)) == _rows(con, model.format(sql=v1_sql))
+    # before the fix: the migrated gem read the native slug for every input, never formula_1
+    stale_sql = render_code("duckdb", gem.apply(result.properties))
+    assert "formula_1" not in stale_sql
