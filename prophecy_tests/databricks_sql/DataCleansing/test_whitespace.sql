@@ -1,6 +1,6 @@
 -- Test: DataCleansing macro with the whitespace options (Databricks SQL)
 -- This test validates each whitespace option on its own:
---   Leading and trailing whitespace: removes outer spaces, inner whitespace is kept
+--   Leading and trailing whitespace: removes outer spaces, tabs and line breaks, inner whitespace is kept
 --   Tabs, line breaks and duplicate whitespace: each run of whitespace becomes one space
 --   All whitespace: every space, tab and line break is removed
 -- NULL stays NULL for every option.
@@ -14,6 +14,12 @@ WITH test_data AS (
     SELECT 3 AS id, 'a   b' AS duration  -- repeated spaces
     UNION ALL
     SELECT 4 AS id, NULL AS duration  -- NULL value
+    UNION ALL
+    SELECT 5 AS id, CHR(9) || 'ABC' || CHR(9) AS duration  -- outer tabs
+    UNION ALL
+    SELECT 6 AS id, CHR(10) || 'Y' || CHR(10) || CHR(13) AS duration  -- outer line breaks
+    UNION ALL
+    SELECT 7 AS id, CHR(9) || ' A' || CHR(9) || 'B ' || CHR(10) AS duration  -- outer mixed whitespace, inner tab
 ),
 
 expected_result AS (
@@ -25,6 +31,12 @@ expected_result AS (
     SELECT 3 AS id, 'a   b' AS trimmed, 'a b' AS collapsed, 'ab' AS no_whitespace
     UNION ALL
     SELECT 4 AS id, NULL AS trimmed, NULL AS collapsed, NULL AS no_whitespace
+    UNION ALL
+    SELECT 5 AS id, 'ABC' AS trimmed, ' ABC ' AS collapsed, 'ABC' AS no_whitespace
+    UNION ALL
+    SELECT 6 AS id, 'Y' AS trimmed, ' Y ' AS collapsed, 'Y' AS no_whitespace
+    UNION ALL
+    SELECT 7 AS id, 'A' || CHR(9) || 'B' AS trimmed, ' A B ' AS collapsed, 'AB' AS no_whitespace
 ),
 
 actual_trimmed AS (

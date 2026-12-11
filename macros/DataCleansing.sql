@@ -52,7 +52,7 @@
           `id`,
           CAST(
               LOWER(
-                  LTRIM(RTRIM(COALESCE(`email`, 'NA')))
+                  REGEXP_REPLACE(COALESCE(`email`, 'NA'), '^\\s+|\\s+$', '')
               ) AS string
           ) AS `email`
       FROM cleansed_data
@@ -178,7 +178,7 @@
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
             {% if trimWhiteSpace %}
-                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
+                {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '^\\\\s+|\\\\s+$', '')" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', ' ')" %}
@@ -323,7 +323,7 @@
                 {%- endif -%}
 
                 {%- if trimWhiteSpace -%}
-                    {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
+                    {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '^\\\\s+|\\\\s+$', '')" -%}
                 {%- endif -%}
 
                 {%- if removeTabsLineBreaksAndDuplicateWhitespace -%}
@@ -502,7 +502,7 @@
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
             {% if trimWhiteSpace %}
-                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
+                {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '^[[:space:]]+|[[:space:]]+$', '', 'g')" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
                 -- Collapse multiple whitespaces/tabs/newlines into a single space
