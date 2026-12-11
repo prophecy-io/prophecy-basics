@@ -298,6 +298,9 @@ class WeightedAverage(MacroSpec):
         return self._with_port_hints(component.bindProperties(newProperties))
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
+        # Generated PySpark keeps only this method body (module-level imports are dropped),
+        # so the spark_sum alias must be imported here, as RunningTotal does
+        from pyspark.sql.functions import sum as spark_sum, col, when, lit
         value_col = self.props.valueFieldColumn
         weight_col = self.props.weightFieldColumn
         output_col = (self.props.outputFieldName or "").strip() or "WeightedAverage"
