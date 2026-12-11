@@ -384,3 +384,61 @@ def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):
     assert "properties.rows[0]" in paths and "properties.pivotColumns[0].column" in paths
     clean = gem._properties_from(form)
     assert gem.validate(None, types.SimpleNamespace(properties=clean)) == []
+
+
+ORDERS_SQL = ("SELECT * FROM (VALUES (1, 'completed', 10.5), (2, 'completed', 4.5), (3, 'pending', 7.0), "
+              "(4, 'cancelled', 1.0)) AS t(order_id, status, order_amount)")
+ORDERS_PORT_SCHEMA = __import__("json").dumps({"fields": [
+    {"name": "order_id", "dataType": {"type": "integer"}},
+    {"name": "status", "dataType": {"type": "string"}},
+    {"name": "order_amount", "dataType": {"type": "double"}}]})
+
+
+@pytest.mark.parametrize("slug, upstream_cte", [
+    # Filter has two outputs (out, reject): the planner ends its model and the next model reads its `out` port as the
+    # CTE filter_1_out; Prophecy sets the migrated gem's slug to that name (gem/migrate runs updateInputPortSlug)
+    ("filter_1_out", "filter_1_out"),
+    # a single-output upstream in the same model: slug in0, the relation is the upstream gem's label
+    ("in0", "filter_1"),
+], ids=["multi_output_upstream", "same_model_upstream"])
+def test_migrated_duckdb_pivot_fed_by_a_gem_runs_on_duckdb(gem, slug, upstream_cte):
+    """ORB-764 regression (vedantk3s e2e, pipeline seed_1 -> filter_1 -> pivot_ex): a configured v1 DuckDBPivot fed
+    by another gem is migrated, Prophecy runs the gem's updateInputPortSlug and onChange with the graph that holds it,
+    and the resulting macro call runs on DuckDB in the model the pipeline builds, with the v1 gem's columns and rows.
+    Before the fix relation_name came out [''] (`FROM )`), then ['filter_1'] where the model's CTE is filter_1_out."""
+    from prophecy.cb.sql.Component import Component, NodePort, NodePorts, SqlNodeMetadata
+    from prophecy.cb.sql.SqlContext import NodeConnection, SqlContext, SqlGraph
+    duckdb = pytest.importorskip("duckdb")
+
+    v1 = {"aggregateFunctions": [pc.e("SUM")], "valueColumn": pc.e("order_amount"), "pivotColumn": pc.e("status"),
+          "pivotColumnValues": [pc.e("completed")], "groupAliases": [], "isPivotColumnString": True,
+          "inputAlias": "in0"}
+    v1_sql = "SELECT * FROM (SELECT status, order_amount FROM {in0}) PIVOT (SUM(order_amount) FOR status IN ('completed'))"
+    result = gem.migrateUp(OldGem("DuckDBPivot", None, v1),
+                           MigrateContext(ProviderTypeEnum.ProphecyManaged, [__import__("json").loads(ORDERS_PORT_SCHEMA)]))
+    assert result.isOk, result
+    assert result.properties.relation_name and all(r for r in result.properties.relation_name)
+
+    migrated = Component(id="pivot_ex", component="Pivot", metadata=SqlNodeMetadata(label="pivot_ex"),
+                         ports=NodePorts(inputs=[NodePort(id="pin", slug=slug, schema=ORDERS_PORT_SCHEMA)],
+                                         outputs=[NodePort(id="pout", slug="out")]),
+                         properties=result.properties)
+    context = SqlContext(graph=SqlGraph(nodes={"filter_1": SqlNodeMetadata(label="filter_1")},
+                                        connections=[NodeConnection(id="c1", source="filter_1", sourcePort="out",
+                                                                    target="pivot_ex", targetPort="pin")]),
+                         projectName="p", projectMacros=[], dependencyProjectMacros={})
+    migrated = gem.updateInputPortSlug(migrated, context)
+    props = gem.onChange(context, migrated, migrated).properties
+    assert props.relation_name == [upstream_cte]
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE pipeline__filter_1_out AS SELECT * FROM (" + ORDERS_SQL + ") WHERE order_amount > 2")
+    model = "WITH {cte} AS (SELECT * FROM pipeline__filter_1_out), pivot_ex AS ({sql}) SELECT * FROM pivot_ex"
+
+    def run(sql):
+        cur = con.execute(model.format(cte=upstream_cte, sql=sql))
+        return [c[0] for c in cur.description], sorted(map(repr, cur.fetchall()))
+
+    new_sql = render_code("duckdb", gem.apply(props))
+    assert run(new_sql) == run(v1_sql.format(in0=upstream_cte))
+    assert run(new_sql)[0] == ["completed"]
