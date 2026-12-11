@@ -568,7 +568,7 @@ class DataCleansing(MacroSpec):
                         col_expr = coalesce(col_expr, lit(replace_null_text_with))
 
                     if trim_whitespace:
-                        col_expr = trim(col_expr)
+                        col_expr = regexp_replace(col_expr, r'^\s+|\s+$', '')
 
                     if remove_tabs_linebreaks:
                         col_expr = regexp_replace(col_expr, r'\s+', ' ')
