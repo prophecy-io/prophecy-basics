@@ -318,36 +318,6 @@ class Imputation(MacroSpec):
         )
         return self._with_port_hints(component.bindProperties(newProperties))
 
-    def _parse_user_value(self, s: str):
-        try:
-            return float(s)
-        except (ValueError, TypeError):
-            return None
-
-    def _replacement_value(self, df: DataFrame, col_name: str, replace_with_type: str,
-                           replace_with_user: str, replace_incoming_type: str, incoming_user: str):
-        c = col(col_name)
-        if replace_incoming_type == "null_val":
-            filter_expr = c.isNotNull()
-        else:
-            uv = self._parse_user_value(incoming_user)
-            filter_expr = (c.isNull()) | (c != uv) if uv is not None else c.isNotNull()
-
-        filtered = df.filter(filter_expr)
-
-        if replace_with_type == "average":
-            row = filtered.agg(mean(c).alias("r")).first()
-            return row["r"] if row and row["r"] is not None else None
-        if replace_with_type == "median":
-            quantiles = filtered.stat.approxQuantile(col_name, [0.5], 0.01)
-            return quantiles[0] if quantiles else None
-        if replace_with_type == "mode":
-            mode_row = filtered.groupBy(c).count().orderBy(desc("count")).first()
-            return mode_row[0] if mode_row else None
-        if replace_with_type == "user":
-            return self._parse_user_value(replace_with_user)
-        return None
-
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         column_names = self.props.columnNames
         replace_incoming_type = self.props.replaceIncomingType
@@ -356,9 +326,20 @@ class Imputation(MacroSpec):
         replace_with_user_value = self.props.replaceWithUserValue
         include_indicator = self.props.includeImputedIndicator
         output_separate = self.props.outputImputedAsSeparateField
-        from pyspark.sql.functions import col, lit, when
+        from pyspark.sql.functions import col, lit, when, mean, desc
         if not column_names:
             return in0
+
+        # PySpark codegen emits only this method's body as a standalone function: other methods of
+        # this class do not exist at run time, so no self.<helper>() calls here (only self.props).
+        try:
+            incoming_uv = float(incoming_user_value)
+        except (ValueError, TypeError):
+            incoming_uv = None
+        try:
+            replace_with_uv = float(replace_with_user_value)
+        except (ValueError, TypeError):
+            replace_with_uv = None
 
         exprs = []
         for cname in in0.columns:
@@ -366,17 +347,31 @@ class Imputation(MacroSpec):
                 exprs.append(col(cname))
                 continue
 
-            repl = self._replacement_value(
-                in0, cname, replace_with_type, replace_with_user_value,
-                replace_incoming_type, incoming_user_value
-            )
+            c = col(cname)
+            if replace_incoming_type == "null_val":
+                filter_expr = c.isNotNull()
+            else:
+                filter_expr = (c.isNull()) | (c != incoming_uv) if incoming_uv is not None else c.isNotNull()
+            filtered = in0.filter(filter_expr)
+
+            repl = None
+            if replace_with_type == "average":
+                row = filtered.agg(mean(c).alias("r")).first()
+                repl = row["r"] if row and row["r"] is not None else None
+            elif replace_with_type == "median":
+                quantiles = filtered.stat.approxQuantile(cname, [0.5], 0.01)
+                repl = quantiles[0] if quantiles else None
+            elif replace_with_type == "mode":
+                mode_row = filtered.groupBy(c).count().orderBy(desc("count")).first()
+                repl = mode_row[0] if mode_row else None
+            elif replace_with_type == "user":
+                repl = replace_with_uv
             repl_lit = lit(repl) if repl is not None else lit(None)
 
             if replace_incoming_type == "null_val":
                 is_imputed = col(cname).isNull()
             else:
-                uv = self._parse_user_value(incoming_user_value)
-                is_imputed = (col(cname) == uv) if uv is not None else lit(False)
+                is_imputed = (col(cname) == incoming_uv) if incoming_uv is not None else lit(False)
 
             imputed_val = when(is_imputed, repl_lit).otherwise(col(cname))
 
