@@ -322,13 +322,17 @@ class Union(MacroSpec):
             props["compact"] = True
             return CustomAtom("Atoms.Title", properties=props)
 
+        # Every control shows the new gem's setting (DEFAULTS) while its property is still None; nothing is written
+        # into the properties until the user changes it.
         def radio(text, prop, options):
             return CustomAtom("Atoms.RadioGroup", bindings={"value": prop}, properties={
                 "title": text, "optionType": "inline",
-                "options": [{"label": l, "value": v, "description": d} for l, v, d in options]})
+                "options": [{"label": l, "value": v, "description": d} for l, v, d in options],
+                "defaultValue": DEFAULTS[prop]})
 
         def switch(label, prop, **extra):
-            return CustomAtom("Atoms.Switch", bindings={"checked": prop}, properties={"label": label, **extra})
+            return CustomAtom("Atoms.Switch", bindings={"checked": prop},
+                              properties={"label": label, **extra, "defaultValue": DEFAULTS[prop]})
 
         if PortColumnMapping is not None:
             mapping = PortColumnMapping()
@@ -397,7 +401,9 @@ class Union(MacroSpec):
                             .then(ColumnsLayout(gap="1.5rem")
                                   .addColumn(CustomAtom("Atoms.TextBox", bindings={"value": "sourceColumnName"},
                                                         properties={"title": "Source column name",
-                                                                    "placeholder": "source"}), "1fr")
+                                                                    "placeholder": "source",
+                                                                    "defaultValue": DEFAULTS["sourceColumnName"]}),
+                                             "1fr")
                                   .addColumn(None, "1fr"))))
 
         return Dialog("Union").addElement(
