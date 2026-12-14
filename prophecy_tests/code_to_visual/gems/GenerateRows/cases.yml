@@ -11,3 +11,10 @@ cases:
       loop_expr: date_add(day, 1)
       column_name: day
       max_rows: "500"
+  # SQL with its own quotes and backslashes reaches the macro as written
+  - name: quoted_date_and_regex
+    properties:
+      init_expr: "'2024-01-01'"
+      condition_expr: "day < '2024-02-01' AND NOT regexp_like(CAST(day AS STRING), '\\d{4}-12-\\d{2}')"
+      loop_expr: date_add(day, 1)
+      column_name: day

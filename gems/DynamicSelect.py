@@ -2,6 +2,7 @@ import dataclasses
 import json
 
 import re
+from jinja2 import Environment, TemplateSyntaxError, nodes
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, DataFrame
@@ -276,22 +277,55 @@ class DynamicSelect(MacroSpec):
             props.schema,
             props.targetTypes,
             "'" + props.selectUsing + "'",
-            '"' + props.customExpression + '"',
+            # a Jinja string literal Jinja reads back as exactly the SQL (backslashes and double quotes escaped)
+            json.dumps(str(props.customExpression), ensure_ascii=False),
             ]
         params = ",".join(arguments)
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
+        def _jinja_string_literal(source: str) -> str:
+            """The value of a constant Jinja string token, without evaluating anything; ValueError for any other source."""
+            try:
+                parsed = Environment().parse("{{ " + source + " }}")
+            except (TemplateSyntaxError, TypeError) as exc:
+                raise ValueError("expected a constant Jinja string") from exc
+            body = parsed.body
+            if (len(body) != 1 or not isinstance(body[0], nodes.Output) or len(body[0].nodes) != 1
+                    or not isinstance(body[0].nodes[0], nodes.Const) or not isinstance(body[0].nodes[0].value, str)):
+                raise ValueError("expected a constant Jinja string")
+            return body[0].nodes[0].value
+
+        def _is_quoted(value) -> bool:
+            # apply() writes enum arguments quoted; unloadProperties() stores them raw
+            value = (value or "").strip()
+            return len(value) >= 2 and value[0] == value[-1] and value[0] in "'\""
+
         parametersMap = self.convertToParameterMap(properties.parameters)
         targetTypesList = json.loads(
             parametersMap.get("targetTypes").replace("'", '"')
         )  # Parse targetTypes once
+        select_using = parametersMap.get("selectUsing") or ""
+        # Code from apply() quotes selectUsing; saved state (unloadProperties) holds every value raw
+        from_code = _is_quoted(select_using)
+
+        def _expression():
+            # Code holds the SQL as a Jinja string literal: read it the way Jinja does, so code written before it
+            # was escaped keeps the meaning it ran with
+            raw = parametersMap.get("customExpression") or ""
+            if from_code:
+                try:
+                    return _jinja_string_literal(raw)
+                except ValueError:
+                    return raw.lstrip('"').rstrip('"')
+            return raw
+
         return DynamicSelect.DynamicSelectProperties(
             relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
             schema=parametersMap.get("schema"),
             targetTypes=parametersMap.get("targetTypes"),
-            customExpression=parametersMap.get("customExpression").lstrip('"').rstrip('"'),
-            selectUsing=parametersMap.get("selectUsing")[1:-1],
+            customExpression=_expression(),
+            selectUsing=select_using[1:-1] if from_code else select_using,
             boolTypeChecked="Boolean" in targetTypesList,
             strTypeChecked="String" in targetTypesList,
             intTypeChecked="Integer" in targetTypesList,

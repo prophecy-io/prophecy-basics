@@ -11,7 +11,8 @@
     - keyColumns (list): Identifier columns repeated in each union branch.
     - dataColumns (list): Columns to unpivot; each becomes a row with literal name + CAST value AS STRING.
     - nameColumn, valueColumn: Output column names for the unpivoted pair.
-    - schema, customNames: Reserved for future use in default__ (customNames unused in default__).
+    - schema: Input column names, filled in by the gem; unused in default__.
+    - customNames: true when nameColumn/valueColumn are not 'Name'/'Value'; the gem's form reads it, default__ ignores it.
 
   Adapter Support:
     - default__ (backticks, CAST AS STRING), snowflake__, duckdb__ (CAST AS VARCHAR)
@@ -20,11 +21,11 @@
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.Transpose(['t'], ['id'], ['q1','q2'], 'metric', 'amount', [], false) }}
+    {{ prophecy_basics.Transpose(['t'], ['id'], ['q1','q2'], 'metric', 'amount', [], true) }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.Transpose(['t'], ['id'], ['q1','q2'], 'metric', 'amount', [], false) }}
+      {{ prophecy_basics.Transpose(['t'], ['id'], ['q1','q2'], 'metric', 'amount', [], true) }}
 
     Resolved query (default__):
       SELECT `id`, 'q1' AS `metric`, CAST(`q1` AS STRING) AS `amount` FROM t

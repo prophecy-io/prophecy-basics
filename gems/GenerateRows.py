@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import re
+from jinja2 import Environment, nodes
 from typing import List, Optional
 
 from pyspark.sql import SparkSession, DataFrame
@@ -177,7 +178,9 @@ class GenerateRows(MacroSpec):
     def onChange(self, context: SqlContext, oldState: Component, newState: Component) -> Component:
         # No input port: generator-only mode, the macro builds the sequence from scratch
         if not newState.ports.inputs:
-            return newState.bindProperties(dataclasses.replace(newState.properties, schema="", relation_name=[]))
+            return self._with_port_hints(
+                newState.bindProperties(dataclasses.replace(newState.properties, schema="", relation_name=[]))
+            )
         if self._is_empty_schema(newState.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
         schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
@@ -243,9 +246,11 @@ class GenerateRows(MacroSpec):
         arguments = [
             str(props.relation_name),
             safe_str(props.schema),
-            "'" + str(props.init_expr) + "'",
-            "'" + str(props.condition_expr) + "'",
-            "'" + str(props.loop_expr) + "'",
+            # the expressions are SQL, with their own quotes and backslashes: written as Jinja string literals
+            # (json.dumps) the macro receives them exactly
+            json.dumps(str(props.init_expr), ensure_ascii=False),
+            json.dumps(str(props.condition_expr), ensure_ascii=False),
+            json.dumps(str(props.loop_expr), ensure_ascii=False),
             "'" + str(props.column_name) + "'",
             "'" + str(max_rows_value) + "'",
             "'" + str(props.force_mode) + "'"
@@ -257,6 +262,27 @@ class GenerateRows(MacroSpec):
     # --- GenerateRows.loadProperties -----------------------------------------
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         p = self.convertToParameterMap(properties.parameters)
+
+        def _jinja_string(source):
+            # the value of a Jinja string token such as "a \\"b\\"", read without evaluating anything
+            node = Environment().parse("{{ " + source + " }}").body[0].nodes[0]
+            if not (isinstance(node, nodes.Const) and isinstance(node.value, str)):
+                raise ValueError(source)
+            return node.value
+
+        # code from apply() quotes force_mode; saved state (unloadProperties) holds every value raw
+        force_mode = (p.get('force_mode') or "").strip()
+        from_code = len(force_mode) >= 2 and force_mode[0] == force_mode[-1] == "'"
+
+        def _expr(name):
+            raw = p.get(name) or ""
+            if from_code and raw.strip().startswith('"'):
+                try:
+                    return _jinja_string(raw.strip())
+                except Exception:
+                    pass
+            # code written before the expressions were escaped ('...'), and saved state, load as before
+            return raw.lstrip("'").rstrip("'") if from_code else raw
 
         # --- turn the stored text "['seed1']" back into a real list -------------
         raw_rel = p.get('relation_name', '')
@@ -273,9 +299,9 @@ class GenerateRows(MacroSpec):
         return GenerateRows.GenerateRowsProperties(
             relation_name=relation_name_list,  # <-- now always a list
             schema=p.get("schema", "").lstrip("'").rstrip("'") if p.get("schema", "") else "",
-            init_expr=p.get('init_expr').lstrip("'").rstrip("'"),
-            condition_expr=p.get('condition_expr').lstrip("'").rstrip("'"),
-            loop_expr=p.get('loop_expr').lstrip("'").rstrip("'"),
+            init_expr=_expr('init_expr'),
+            condition_expr=_expr('condition_expr'),
+            loop_expr=_expr('loop_expr'),
             column_name=p.get('column_name').lstrip("'").rstrip("'"),
             max_rows=p.get('max_rows').lstrip("'").rstrip("'"),
             force_mode=p.get('force_mode').lstrip("'").rstrip("'"),
@@ -300,7 +326,9 @@ class GenerateRows(MacroSpec):
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
         if not component.ports.inputs:
-            return component.bindProperties(dataclasses.replace(component.properties, schema="", relation_name=[]))
+            return self._with_port_hints(
+                component.bindProperties(dataclasses.replace(component.properties, schema="", relation_name=[]))
+            )
         if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
         schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
