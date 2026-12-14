@@ -258,7 +258,9 @@
     {%- elif kind == 'boolean' -%}
         {{ return(t | upper if is_bool else prophecy_basics.pivot_string(d, raw)) }}
     {%- elif kind == 'date' -%}
-        {{ return('DATE ' ~ prophecy_basics.pivot_string(d, t)) }}
+        {#- Fetch values lists a date as a timestamp (2025-08-14T00:00:00Z); BigQuery rejects that in a DATE literal -#}
+        {%- set day = t[:10] if (t | length > 10 and t[4:5] == '-' and t[7:8] == '-' and t[10:11] in ['T', ' ']) else t -%}
+        {{ return('DATE ' ~ prophecy_basics.pivot_string(d, day)) }}
     {%- elif kind == 'datetime' and d == 'bigquery' -%}
         {{ return('DATETIME ' ~ prophecy_basics.pivot_string(d, t)) }}
     {%- elif kind in ['timestamp', 'datetime'] -%}
