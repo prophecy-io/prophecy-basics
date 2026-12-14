@@ -52,6 +52,10 @@ class RecordID(MacroSpec):
     # -------------------------------------------------------------------------
     # Utility methods
     # -------------------------------------------------------------------------
+    @staticmethod
+    def _is_empty_schema(schema) -> bool:
+        # A schema is None or "" until the upstream schema has been inferred
+        return schema is None or (isinstance(schema, str) and not schema.strip())
 
     # -------------------------------------------------------------------------
     # UI definition
@@ -278,11 +282,23 @@ class RecordID(MacroSpec):
             )
 
         # 3. Group-by column validation
-        field_names_upper = {
-            f["name"].upper() for f in component.ports.inputs[0].schema["fields"]
-        }
-
-        if props.groupByColumnNames:
+        input_schema = component.ports.inputs[0].schema
+        if self._is_empty_schema(input_schema):
+            if props.groupByColumnNames:
+                diagnostics.append(
+                    Diagnostic(
+                        "properties.groupByColumnNames",
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+        elif props.groupByColumnNames:
+            schema_fields = (
+                json.loads(input_schema)
+                if isinstance(input_schema, str)
+                else input_schema
+            )
+            field_names_upper = {f["name"].upper() for f in schema_fields["fields"]}
             missing = [
                 c
                 for c in props.groupByColumnNames

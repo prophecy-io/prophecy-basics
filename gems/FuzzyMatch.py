@@ -169,6 +169,11 @@ class FuzzyMatch(MacroSpec):
             .addColumn(tabs)
         )
 
+    @staticmethod
+    def _is_empty_schema(schema) -> bool:
+        # A schema is None or "" until the upstream schema has been inferred
+        return schema is None or (isinstance(schema, str) and not schema.strip())
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super(FuzzyMatch, self).validate(context, component)
@@ -229,10 +234,28 @@ class FuzzyMatch(MacroSpec):
                     )
                 )
 
+        # The column checks below need the input schema; it is None or "" until the upstream one is inferred
+        input_schema = component.ports.inputs[0].schema
+        if self._is_empty_schema(input_schema):
+            if (
+                component.properties.recordIdCol
+                or component.properties.sourceIdCol
+                or any(field.columnName for field in component.properties.matchFields)
+            ):
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.matchFields",
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+            return diagnostics
+
         # Extract all column names from the schema
-        field_names = [
-            field["name"] for field in component.ports.inputs[0].schema["fields"]
-        ]
+        schema_fields = (
+            json.loads(input_schema) if isinstance(input_schema, str) else input_schema
+        )
+        field_names = [field["name"] for field in schema_fields["fields"]]
 
         if len(component.properties.recordIdCol) > 0:
             if component.properties.recordIdCol not in field_names:

@@ -187,6 +187,11 @@ class JSONParse(MacroSpec):
         )
     )
 
+    @staticmethod
+    def _is_empty_schema(schema) -> bool:
+        # A schema is None or "" until the upstream schema has been inferred
+        return schema is None or (isinstance(schema, str) and not schema.strip())
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(JSONParse, self).validate(context, component)
 
@@ -201,11 +206,21 @@ class JSONParse(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
+        elif self._is_empty_schema(component.ports.inputs[0].schema):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.columnName",
+                    "Input schema is empty.",
+                    SeverityLevelEnum.Warning,
+                )
+            )
         else:
             # Extract all column names from the schema
-            field_names = [
-                field["name"] for field in component.ports.inputs[0].schema["fields"]
-            ]
+            input_schema = component.ports.inputs[0].schema
+            schema_fields = (
+                json.loads(input_schema) if isinstance(input_schema, str) else input_schema
+            )
+            field_names = [field["name"] for field in schema_fields["fields"]]
             if component.properties.columnName not in field_names:
                 diagnostics.append(
                     Diagnostic(

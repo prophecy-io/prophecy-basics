@@ -198,6 +198,11 @@ class TextToColumns(MacroSpec):
             )
         )
 
+    @staticmethod
+    def _is_empty_schema(schema) -> bool:
+        # A schema is None or "" until the upstream schema has been inferred
+        return schema is None or (isinstance(schema, str) and not schema.strip())
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(TextToColumns, self).validate(context, component)
         if len(component.properties.columnNames) == 0:
@@ -259,12 +264,22 @@ class TextToColumns(MacroSpec):
                     )
                 )
 
-        # Extract all column names from the schema
-        field_names = [
-            field["name"] for field in component.ports.inputs[0].schema["fields"]
-        ]
-
-        if len(component.properties.columnNames) > 0:
+        input_schema = component.ports.inputs[0].schema
+        if self._is_empty_schema(input_schema):
+            if len(component.properties.columnNames) > 0:
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.columnNames",
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+        elif len(component.properties.columnNames) > 0:
+            # Extract all column names from the schema
+            schema_fields = (
+                json.loads(input_schema) if isinstance(input_schema, str) else input_schema
+            )
+            field_names = [field["name"] for field in schema_fields["fields"]]
             schema_cols_lower = set(col.lower() for col in field_names)
 
             if component.properties.columnNames.lower() not in schema_cols_lower:
