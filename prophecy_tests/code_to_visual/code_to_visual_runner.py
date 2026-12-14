@@ -454,6 +454,10 @@ def value_satisfies(value: Any, ann, path: str, violations: List[str]) -> None:
 
     # List / Sequence
     if origin in (list, typing.List) or ann is list:
+        # A config reference ({{ var('x') }}) can replace a whole list: the form stores it as a
+        # string, and the backend gives it to the gem as a one-item list
+        if isinstance(value, str) and value.strip().startswith("{{") and value.strip().endswith("}}"):
+            return
         if not isinstance(value, list):
             violations.append(f"{path}: expected list, got {_type_name(type(value))}")
             return
