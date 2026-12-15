@@ -464,15 +464,16 @@ class Pivot(MacroSpec):
     def apply(self, props: PivotProperties) -> str:
         plain = self._plain(props)
         schema = self._schema_fields(props.schema)
+        # named, so the call reads on its own (code to visual maps `name=value` arguments by name)
         arguments = [
-            str(list(props.relation_name or [])),
-            str(schema),
-            str(plain["rows"]),
-            str(plain["pivotColumns"]),
-            str(plain["values"]),
-            str(plain["filters"]),
-            repr(props.separator if props.separator is not None else ", "),
-            str(plain["output"]),
+            "relation_name=" + str(list(props.relation_name or [])),
+            "schema=" + str(schema),
+            "rows=" + str(plain["rows"]),
+            "pivotColumns=" + str(plain["pivotColumns"]),
+            "values=" + str(plain["values"]),
+            "filters=" + str(plain["filters"]),
+            "separator=" + repr(props.separator if props.separator is not None else ", "),
+            "output=" + str(plain["output"]),
         ]
         # the planner's split inputs, as a keyword argument the unplanner can find; left out when nothing is split
         if props._inputRelations:

@@ -331,6 +331,7 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
                                  relation_name=["in0"], schema=__import__("json").dumps(pc.schema("duckdb")))
     props = dataclasses.replace(props, _inputRelations=["ref('pipeline__r1')", None])
     code = gem.apply(props)
+    assert code.startswith("{{ prophecy_basics.Pivot(relation_name=['in0'], schema="), code
     assert code.endswith("'emptyValue': ''}, input_relations=[ref('pipeline__r1'), none]) }}"), code
     # nothing split: the keyword is left out
     unsplit = gem.apply(dataclasses.replace(props, _inputRelations=[]))
