@@ -90,6 +90,59 @@ def test_dialog_is_the_frontend_spec(gem):
     assert _without_ids(gem.dialog().json()) == _without_ids(expected)
 
 
+_BOUND_KEY = {"Atoms.RadioGroup": "value", "Atoms.Switch": "checked", "Atoms.TextBox": "value"}
+
+
+def _bound_controls(node, out=None):
+    """{property: atom properties} for every RadioGroup, Switch and TextBox bound to a gem property."""
+    out = {} if out is None else out
+    if isinstance(node, dict):
+        key = _BOUND_KEY.get(node.get("kind"))
+        bound = (node.get("properties") or {}).get(key) if key else None
+        if isinstance(bound, str) and bound.startswith("${component.properties."):
+            out[bound[len("${component.properties."):-1]] = node["properties"]
+        for v in node.values():
+            _bound_controls(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _bound_controls(v, out)
+    return out
+
+
+def test_every_control_shows_the_new_gem_default(gem, mod):
+    """A new gem's settings are None; each control shows DEFAULTS through its defaultValue, the same value apply()
+    writes, so the dialog and the generated code agree before anything is touched."""
+    controls = _bound_controls(gem.dialog().json())
+    assert set(controls) == set(mod.DEFAULTS)
+    for prop, atom in controls.items():
+        assert atom["defaultValue"] == mod.DEFAULTS[prop], prop
+        if "options" in atom:
+            assert atom["defaultValue"] in [o["value"] for o in atom["options"]], prop
+
+
+@pytest.mark.parametrize("settings", [
+    {},  # a new gem: every setting absent
+    {"columnMatch": "name", "dynamicColumns": False, "preserveDuplicates": True},  # a migrated v1 Union
+    {"columnMatch": "name", "keepColumns": "all", "onMismatch": "error", "dynamicColumns": False},  # UnionByName
+])
+def test_opening_writes_nothing(gem, mod, settings):
+    """The defaults live in the dialog spec only: the dialog does not depend on the properties, and the onChange that
+    opening a gem runs (old state == new state) leaves every absent setting absent, so the saved JSON and the
+    generated SQL stay as they were."""
+    setting_names = ("columnMatch", "keepColumns", "onMismatch", "columnMapping", "stackOrder", "setStackOrder",
+                     "preserveDuplicates", "addSourceColumn", "sourceColumnName", "dynamicColumns")
+    comp, context = component(gem, mod, INPUTS, mod.Union.UnionProperties(**settings))
+    before = gem.apply(gem.onChange(context, comp, comp).properties)
+    out = gem.onChange(context, comp, comp).properties
+    assert {n: getattr(out, n) for n in setting_names} == \
+        {n: settings.get(n) for n in setting_names}
+    assert gem.apply(out) == before
+    # absent keys generate exactly what the defaults written out generate
+    if not settings:
+        explicit = dataclasses.replace(out, **{k: v for k, v in mod.DEFAULTS.items()})
+        assert gem.apply(explicit) == gem.apply(out)
+
+
 # ---------------------------------------------------------------------------------------------- rules
 
 def test_rules_json(gem):

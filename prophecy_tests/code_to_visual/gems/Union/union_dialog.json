@@ -107,7 +107,8 @@
                                 "value": "manual",
                                 "description": "Choose which column of each input fills each output column."
                               }
-                            ]
+                            ],
+                            "defaultValue": "name"
                           }
                         },
                         {
@@ -151,7 +152,8 @@
                                       "value": "common",
                                       "description": "Columns that some input lacks are dropped."
                                     }
-                                  ]
+                                  ],
+                                  "defaultValue": "all"
                                 }
                               }
                             ]
@@ -180,7 +182,8 @@
                                 "value": "error",
                                 "description": "The run stops with an error listing the missing columns."
                               }
-                            ]
+                            ],
+                            "defaultValue": "warn"
                           }
                         },
                         {
@@ -200,7 +203,8 @@
                                   "label": "Read columns when the pipeline runs",
                                   "checked": "${component.properties.dynamicColumns}",
                                   "hint": "Picks up columns added upstream without reopening this gem. Off: uses the columns shown in the input ports.",
-                                  "hintStyle": "icon"
+                                  "hintStyle": "icon",
+                                  "defaultValue": true
                                 }
                               }
                             ],
@@ -244,7 +248,8 @@
                                     "property": "component.properties.stackOrder",
                                     "value": []
                                   }
-                                ]
+                                ],
+                                "defaultValue": false
                               }
                             },
                             {
@@ -376,7 +381,8 @@
                                     "checked": "${component.properties.preserveDuplicates}",
                                     "inverted": true,
                                     "hint": "Keeps the first of any rows that are identical in every column.",
-                                    "hintStyle": "icon"
+                                    "hintStyle": "icon",
+                                    "defaultValue": true
                                   }
                                 }
                               ]
@@ -395,7 +401,8 @@
                                     "label": "Add a column naming the source",
                                     "checked": "${component.properties.addSourceColumn}",
                                     "hint": "Shows which input each row came from.",
-                                    "hintStyle": "icon"
+                                    "hintStyle": "icon",
+                                    "defaultValue": false
                                   }
                                 }
                               ]
@@ -433,7 +440,8 @@
                                         "properties": {
                                           "title": "Source column name",
                                           "placeholder": "source",
-                                          "value": "${component.properties.sourceColumnName}"
+                                          "value": "${component.properties.sourceColumnName}",
+                                          "defaultValue": "source"
                                         }
                                       }
                                     ]
