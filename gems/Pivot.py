@@ -25,7 +25,8 @@ except ImportError:  # older CBP
     _HAS_MIGRATE_API = False
 
 
-# Properties: the JSON shape native Pivot v2 stored (rows, pivotColumns, values, filters, separator, output), so the
+# Properties: the JSON shape native Pivot v2 stored (rows, pivotColumns, values, filters, separator, output), with
+# pivotColumns named columns as in the UI (the PivotBuilder's pivotColumns binding points at it), so the
 # frontend's PivotBuilder works unchanged. Each nested level is its own module-level dataclass: PythonCompiler parses
 # only X, X[Y] and X[Y[Z]] annotations, and the sandbox rebuilds only module-level dataclasses.
 
@@ -77,7 +78,7 @@ class PivotOutput:
 
 
 if _HAS_MIGRATE_API:
-    _ALL_VALUES_RULE = PropertyRule(path="pivotColumns[*].valuesMode", op="==", value="all")
+    _ALL_VALUES_RULE = PropertyRule(path="columns[*].valuesMode", op="==", value="all")
     _ALL_VALUES_INPUT = InputPortRule(ports=[0], kind="table", when=_ALL_VALUES_RULE)
     _REPLACES = [GemRef("Pivot"), GemRef("DbPivot"), GemRef("BQPivot"), GemRef("DuckDBPivot")]
 else:
@@ -183,7 +184,7 @@ class Pivot(MacroSpec):
         relation_name: List[str] = field(default_factory=list)
         schema: str = ""  # the input's columns with their types, kept by onChange
         rows: List[PExpr] = field(default_factory=list)
-        pivotColumns: List[PivotColumn] = field(default_factory=list)
+        columns: List[PivotColumn] = field(default_factory=list)
         values: List[PivotValue] = field(default_factory=list)
         filters: List[PivotFilter] = field(default_factory=list)
         separator: str = ", "
@@ -285,7 +286,7 @@ class Pivot(MacroSpec):
             raise RuntimeError(_NEEDS_CBP + " (the PivotBuilder atom).")
         # The builder leaves its output options to the collapsed "Advanced" card below it (outputOptions=False);
         # a frontend without Atoms.PivotOutputOptions ignores the flag and renders them in the builder as before.
-        builder = PivotBuilder(calculations=PIVOT_CALCULATIONS).withProperty("outputOptions", False)
+        builder = PivotBuilder(pivotColumns="columns", calculations=PIVOT_CALCULATIONS).withProperty("outputOptions", False)
         header = (
             StackLayout(direction="horizontal", gap="0.5rem", alignY="center")
             .addElement(_PivotText(_children=[NativeText("Advanced")], level=FontLevel.sm, weight=600))
@@ -330,11 +331,11 @@ class Pivot(MacroSpec):
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
 
-        columns = list(props.pivotColumns or [])
+        columns = list(props.columns or [])
         if not columns:
-            error("properties.pivotColumns", "Add at least one Columns field.")
+            error("properties.columns", "Add at least one Columns field.")
         for i, c in enumerate(columns):
-            path = f"properties.pivotColumns[{i}]"
+            path = f"properties.columns[{i}]"
             column = self._text(c.column).strip()
             if not column:
                 error(f"{path}.column", "Choose the column to pivot.")
@@ -452,9 +453,9 @@ class Pivot(MacroSpec):
             values.append(entry)
         return {
             "rows": [Pivot._expr_json(r) for r in props.rows or []],
-            "pivotColumns": [{"column": Pivot._expr_json(c.column), "valuesMode": c.valuesMode or VALUES_ALL,
-                              "values": [Pivot._expr_json(x) for x in c.values or []]}
-                             for c in props.pivotColumns or []],
+            "columns": [{"column": Pivot._expr_json(c.column), "valuesMode": c.valuesMode or VALUES_ALL,
+                         "values": [Pivot._expr_json(x) for x in c.values or []]}
+                        for c in props.columns or []],
             "values": values,
             "filters": [{"column": Pivot._expr_json(f.column), "values": [str(x) for x in f.values or []]}
                         for f in props.filters or []],
@@ -464,15 +465,16 @@ class Pivot(MacroSpec):
     def apply(self, props: PivotProperties) -> str:
         plain = self._plain(props)
         schema = self._schema_fields(props.schema)
+        # named, so the call reads on its own (code to visual maps `name=value` arguments by name)
         arguments = [
-            str(list(props.relation_name or [])),
-            str(schema),
-            str(plain["rows"]),
-            str(plain["pivotColumns"]),
-            str(plain["values"]),
-            str(plain["filters"]),
-            repr(props.separator if props.separator is not None else ", "),
-            str(plain["output"]),
+            "relation_name=" + str(list(props.relation_name or [])),
+            "schema=" + str(schema),
+            "rows=" + str(plain["rows"]),
+            "columns=" + str(plain["columns"]),
+            "values=" + str(plain["values"]),
+            "filters=" + str(plain["filters"]),
+            "separator=" + repr(props.separator if props.separator is not None else ", "),
+            "output=" + str(plain["output"]),
         ]
         # the planner's split inputs, as a keyword argument the unplanner can find; left out when nothing is split
         if props._inputRelations:
@@ -548,10 +550,12 @@ class Pivot(MacroSpec):
 
         return Pivot.PivotProperties(
             rows=[Pivot._pexpr(r) for r in as_list(plain.get("rows"))],
-            pivotColumns=[PivotColumn(column=Pivot._pexpr(c.get("column")) or PExpr(),
-                                      valuesMode=c.get("valuesMode") or VALUES_ALL,
-                                      values=[Pivot._pexpr(x) for x in as_list(c.get("values"))])
-                          for c in as_list(plain.get("pivotColumns")) if isinstance(c, dict)],
+            # columns; pivotColumns is what a native Pivot v2 gem and early package gems stored
+            columns=[PivotColumn(column=Pivot._pexpr(c.get("column")) or PExpr(),
+                                 valuesMode=c.get("valuesMode") or VALUES_ALL,
+                                 values=[Pivot._pexpr(x) for x in as_list(c.get("values"))])
+                     for c in as_list(plain["columns"] if plain.get("columns") is not None
+                                      else plain.get("pivotColumns")) if isinstance(c, dict)],
             values=[PivotValue(calculation=v.get("calculation") or "",
                                column=Pivot._pexpr(v.get("column")),
                                expression=Pivot._pexpr(v.get("expression")),
@@ -570,7 +574,7 @@ class Pivot(MacroSpec):
         schema = self._literal(p.get("schema"), [])
         plain = {
             "rows": self._literal(p.get("rows"), []),
-            "pivotColumns": self._literal(p.get("pivotColumns"), []),
+            "columns": self._literal(p.get("columns") if p.get("columns") is not None else p.get("pivotColumns"), []),
             "values": self._literal(p.get("values"), []),
             "filters": self._literal(p.get("filters"), []),
             "separator": self._literal(p.get("separator"), ", "),
@@ -593,7 +597,7 @@ class Pivot(MacroSpec):
                 MacroParameter("relation_name", str(list(properties.relation_name or []))),
                 MacroParameter("schema", str(self._schema_fields(properties.schema))),
                 MacroParameter("rows", str(plain["rows"])),
-                MacroParameter("pivotColumns", str(plain["pivotColumns"])),
+                MacroParameter("columns", str(plain["columns"])),
                 MacroParameter("values", str(plain["values"])),
                 MacroParameter("filters", str(plain["filters"])),
                 MacroParameter("separator", repr(properties.separator if properties.separator is not None else ", ")),
@@ -1004,7 +1008,7 @@ class PivotMigrateUp:
         has_concat = any(v.calculation == "concat" for v in values)
         return Pivot.PivotProperties(
             rows=self._rows_naming(self._group_rows()),
-            pivotColumns=self._pivot_columns(),
+            columns=self._pivot_columns(),
             values=values,
             filters=[],
             separator=self._separator() if has_concat else ", ",
@@ -1058,7 +1062,7 @@ class PivotMigrateUp:
         value, separator = self._snowflake_value(aggregate)
         return Pivot.PivotProperties(
             rows=[PExpr(expression=ExprText(ALL_COLUMNS))],
-            pivotColumns=self._pivot_columns(),
+            columns=self._pivot_columns(),
             values=[value],
             filters=[],
             separator=separator if separator is not None else ", ",

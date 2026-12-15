@@ -300,30 +300,30 @@ def calc(calculation, column=None, alias=None, expression=None):
     return out
 
 
-# Settings per macro form: rows, pivotColumns, values, filters, separator, output (macro arguments).
+# Settings per macro form: rows, columns, values, filters, separator, output (macro arguments).
 FORMS = [
-    dict(id="native_rows", rows=[x("region")], pivotColumns=[fixed("quarter", "Q1", "Q2")],
+    dict(id="native_rows", rows=[x("region")], columns=[fixed("quarter", "Q1", "Q2")],
          values=[calc("sum", "amount")], filters=[], separator=", ", output={"grandTotals": False}),
     dict(id="totals_escaping_two_calcs", rows=[x("region")],
-         pivotColumns=[fixed("quarter", "Q1", "Q'4", 'say "hi"', "Q\\6")],
+         columns=[fixed("quarter", "Q1", "Q'4", 'say "hi"', "Q\\6")],
          values=[calc("sum", "amount"), calc("count", "amount")], filters=[], separator=", ",
          output={"emptyCells": "zero"}),
     dict(id="names_filters_calcs", rows=[x("region"), x("product", "item")],
-         pivotColumns=[fixed("quarter", "Q1", x("Q2", "second"))],
+         columns=[fixed("quarter", "Q1", x("Q2", "second"))],
          values=[calc("pctRow", "amount", "share"), calc("distinctAll", "amount", "kinds"),
                  calc("custom", "amount", "doubled", "SUM(amount) * 2")],
          filters=[{"column": x("year"), "values": ["2023", "2024"]}], separator=", ",
          output={"grandTotals": False, "columnNames": "value_calc", "nameSeparator": " / "}),
-    dict(id="concat_safe_names_pct_col", rows=[x("region")], pivotColumns=[fixed("quarter", "Q1", "Q'4")],
+    dict(id="concat_safe_names_pct_col", rows=[x("region")], columns=[fixed("quarter", "Q1", "Q'4")],
          values=[calc("concat", "product"), calc("pctCol", "amount")], filters=[], separator="'; ",
          output={"safeNames": True, "emptyCells": "value", "emptyValue": "0"}),
-    dict(id="all_values", rows=[x("region")], pivotColumns=[all_values("quarter")],
+    dict(id="all_values", rows=[x("region")], columns=[all_values("quarter")],
          values=[calc("sum", "amount")], filters=[], separator=", ", output={"grandTotals": False}),
     dict(id="all_values_two_fields_totals", rows=[x("region")],
-         pivotColumns=[all_values("year"), fixed("quarter", "Q1", "Q2")],
+         columns=[all_values("year"), fixed("quarter", "Q1", "Q2")],
          values=[calc("max", "amount", "top")], filters=[{"column": x("product"), "values": ["a", "b"]}],
          separator=", ", output={}),
-    dict(id="all_values_none_left", rows=[x("region")], pivotColumns=[all_values("quarter")],
+    dict(id="all_values_none_left", rows=[x("region")], columns=[all_values("quarter")],
          values=[calc("sum", "amount")], filters=[{"column": x("product"), "values": ["zzz"]}], separator=", ",
          output={"grandTotals": False}),
 ]

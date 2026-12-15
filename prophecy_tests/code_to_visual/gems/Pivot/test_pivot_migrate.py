@@ -56,7 +56,7 @@ def test_upgraded_gem_writes_the_old_sql(gem, case):
     assert result.isOk, result
     props = result.properties
     assert props.output.grandTotals is False and props.output.columnNames is None
-    assert [c.valuesMode for c in props.pivotColumns] == ["fixed"]
+    assert [c.valuesMode for c in props.columns] == ["fixed"]
     sql = render_code(dialect, gem.apply(props))
     assert sql == case.get("upgraded_sql", case["sql"]).format(in0="in0")
 
@@ -70,7 +70,7 @@ def test_mapping_details(gem):
     assert p.relation_name == ["in0"] and '"amount"' in p.schema
 
     p = migrate_up(gem, "DbPivot", by_id["db_sum_value_alias"]["v1"]).properties
-    assert [(v.expression.expression, v.alias) for v in p.pivotColumns[0].values] == [("Q1", None), ("Q2", "second")]
+    assert [(v.expression.expression, v.alias) for v in p.columns[0].values] == [("Q1", None), ("Q2", "second")]
 
     p = migrate_up(gem, "DbPivot", by_id["db_concat_ws"]["v1"]).properties
     assert p.values[0].calculation == "concat" and p.separator == "|"
@@ -80,16 +80,16 @@ def test_mapping_details(gem):
 
     # DuckDB v1 dropped a value's name when it quoted the value: so does the upgrade
     p = migrate_up(gem, "DuckDBPivot", by_id["duck_string_flag_drops_alias"]["v1"]).properties
-    assert [v.alias for v in p.pivotColumns[0].values] == [None, None]
+    assert [v.alias for v in p.columns[0].values] == [None, None]
 
     p = migrate_up(gem, "DuckDBPivot", by_id["duck_quoted_values_string_agg"]["v1"]).properties
-    assert [(v.expression.expression, v.alias) for v in p.pivotColumns[0].values] == [("Q1", None), ("Q'4", "q4")]
+    assert [(v.expression.expression, v.alias) for v in p.columns[0].values] == [("Q1", None), ("Q'4", "q4")]
     assert p.separator == "; "
 
     p = migrate_up(gem, "Pivot", by_id["sf_alias_and_quote"]["v1"]).properties
     assert [r.expression.expression for r in p.rows] == ["*"]
     assert (p.values[0].calculation, p.values[0].alias) == ("max", "top")
-    assert [v.expression.expression for v in p.pivotColumns[0].values] == ["Q1", "Q'4"]
+    assert [v.expression.expression for v in p.columns[0].values] == ["Q1", "Q'4"]
 
 
 @pytest.mark.parametrize("aggregate,expected", [
@@ -143,7 +143,7 @@ def test_databricks_values_are_raw(gem, code, raw):
           "pivotColumnValues": [pc.e(code)], "groupAliases": [pc.e("region")]}
     result = migrate_up(gem, "DbPivot", v1)
     assert result.isOk, result
-    assert result.properties.pivotColumns[0].values[0].expression.expression == raw
+    assert result.properties.columns[0].values[0].expression.expression == raw
 
 
 @pytest.mark.parametrize("code", ["'it''s'", '"a""b"', r"Q\6", r"'a\qb'", "it's", "'a' 'b'", "Q\\"])
@@ -198,7 +198,7 @@ def test_value_and_pivot_columns_quoted_as_v1(gem, component, identifier, quoted
     assert result.isOk, result
     p = result.properties
     assert p.values[0].column.expression.expression == quoted
-    assert p.pivotColumns[0].column.expression.expression == quoted
+    assert p.columns[0].column.expression.expression == quoted
 
 
 def test_names_are_kept_as_names(gem):
@@ -257,7 +257,7 @@ def test_spec_version_2_is_copied(gem):
     result = migrate_up(gem, "BQPivot", v2)
     assert result.isOk, result
     p = result.properties
-    assert p.pivotColumns[0].valuesMode == "all"
+    assert p.columns[0].valuesMode == "all"
     assert (p.values[0].calculation, p.values[0].alias) == ("pctRow", "share")
     assert p.filters[0].values == ["2024"] and p.separator == " | "
     assert (p.output.grandTotals, p.output.columnNames, p.output.emptyCells) == (True, "calc_value", "zero")
@@ -326,11 +326,12 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
     import dataclasses
     duckdb = pytest.importorskip("duckdb")
     form = next(f for f in pc.FORMS if f["id"] == "all_values")
-    props = gem._properties_from({k: form[k] for k in ("rows", "pivotColumns", "values", "filters", "separator",
+    props = gem._properties_from({k: form[k] for k in ("rows", "columns", "values", "filters", "separator",
                                                        "output")},
                                  relation_name=["in0"], schema=__import__("json").dumps(pc.schema("duckdb")))
     props = dataclasses.replace(props, _inputRelations=["ref('pipeline__r1')", None])
     code = gem.apply(props)
+    assert code.startswith("{{ prophecy_basics.Pivot(relation_name=['in0'], schema="), code
     assert code.endswith("'emptyValue': ''}, input_relations=[ref('pipeline__r1'), none]) }}"), code
     # nothing split: the keyword is left out
     unsplit = gem.apply(dataclasses.replace(props, _inputRelations=[]))
@@ -363,7 +364,7 @@ def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
     for params in (with_kw, stripped, without):
         reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
                                                            parameters=params))
-        assert reopened._inputRelations == [] and reopened.pivotColumns == props.pivotColumns
+        assert reopened._inputRelations == [] and reopened.columns == props.columns
 
     # the macro takes the keyword and still runs without it (falls back to the gem's input as written)
     no_kw = render_code("duckdb", unsplit, run_query=lambda q: con.execute(
@@ -379,9 +380,9 @@ def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):
     monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
     form = next(f for f in pc.FORMS if f["id"] == "names_filters_calcs")
     props = gem._properties_from({**form, "rows": [pc.x("{{ var('r') }}")],
-                                  "pivotColumns": [pc.fixed("{{ var('pc') }}", "Q1")]})
+                                  "columns": [pc.fixed("{{ var('pc') }}", "Q1")]})
     paths = [d.path for d in gem.validate(None, types.SimpleNamespace(properties=props))]
-    assert "properties.rows[0]" in paths and "properties.pivotColumns[0].column" in paths
+    assert "properties.rows[0]" in paths and "properties.columns[0].column" in paths
     clean = gem._properties_from(form)
     assert gem.validate(None, types.SimpleNamespace(properties=clean)) == []
 
@@ -442,3 +443,23 @@ def test_migrated_duckdb_pivot_fed_by_a_gem_runs_on_duckdb(gem, slug, upstream_c
     new_sql = render_code("duckdb", gem.apply(props))
     assert run(new_sql) == run(v1_sql.format(in0=upstream_cte))
     assert run(new_sql)[0] == ["completed"]
+
+
+def test_columns_is_the_property_and_argument_name(gem):
+    """Columns fields are `columns` (as in the UI): the macro argument, the split rule's path and the dialog's binding.
+    A call or a gem saved with the earlier `pivotColumns` still reads back."""
+    import json
+    from prophecy.cb.sql.Component import BasicMacroProperties
+    form = next(f for f in pc.FORMS if f["id"] == "all_values")
+    props = gem._properties_from(form, relation_name=["in0"])
+    code = gem.apply(props)
+    assert ", columns=[{" in code and "pivotColumns" not in code, code
+    params = gem.unloadProperties(props).parameters
+    assert "columns" in [p.name for p in params] and "pivotColumns" not in [p.name for p in params]
+    old = [type(p)("pivotColumns" if p.name == "columns" else p.name, p.value) for p in params]
+    reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                       parameters=old))
+    assert reopened.columns == props.columns
+    assert "columns[*].valuesMode" in json.dumps(type(gem).materializedInputPorts.to_json())
+    dialog = json.dumps(gem.dialog().json())
+    assert '"pivotColumns": "${component.properties.columns}"' in dialog

@@ -20,6 +20,21 @@
     - removeRowNullAllCols (bool): WHERE col IS NOT NULL OR ... for all schema columns.
     - replaceNullDateFields, replaceNullDateWith, replaceNullTimeFields, replaceNullTimeWith: date/timestamp COALESCE.
 
+  Named form (gem version 1, ORB-1352): the gem writes every argument by name and adds escapeTextValue=true; a call
+  that uses none of the parameters below takes exactly the original path, so code written before is unchanged.
+    - escapeTextValue (bool): replaceNullTextWith is escaped for the SQL string literal (an apostrophe stays a value).
+    - textEmptyMode: 'leave' | 'nullToBlank' | 'blankToNull' | 'nullToCustom' (replaceNullTextWith); none = the flag.
+    - numberEmptyMode: 'leave' | 'nullToZero' | 'zeroToNull' | 'nullToCustom' (replaceNullNumericWith).
+    - dateEmptyMode, timeEmptyMode: 'leave' | 'nullToCustom' (replaceNullDateWith / replaceNullTimeWith).
+    - removeHtmlTags, removeInvisibleCharacters (bool): run right after the NULL replacement, before trimming.
+    - lettersToKeep, numbersToKeep, punctuationToKeep (string): characters Letters / Numbers / Punctuation keep.
+    - cleanNewColumns (bool), excludedColumns (list): clean every input column except excludedColumns.
+    - removeColumnNullAllRows (bool): leave out the columns that hold no value in any row (all input columns).
+    - input_relations (list): set by Prophecy's planner when cleanNewColumns or removeColumnNullAllRows is on: the
+      split input, read when the model runs (its columns; one COUNT query for the NULL columns). Before execute, or
+      without it, the schema argument is used and no column is removed.
+    Blank to NULL / 0 to NULL run last, so a value of only spaces becomes NULL when trimming is on.
+
   Adapter Support:
     - default__ (Databricks/Spark-style backticks; REGEXP_REPLACE patterns as implemented)
     - snowflake__, duckdb__, bigquery__ (see respective implementations for type names and regex).
@@ -75,7 +90,28 @@
         replaceNullDateFields=False,
         replaceNullDateWith="1970-01-01",
         replaceNullTimeFields=False,
-        replaceNullTimeWith="1970-01-01 00:00:00") -%}
+        replaceNullTimeWith="1970-01-01 00:00:00",
+        textEmptyMode=none,
+        numberEmptyMode=none,
+        dateEmptyMode=none,
+        timeEmptyMode=none,
+        removeInvisibleCharacters=False,
+        removeHtmlTags=False,
+        lettersToKeep='',
+        numbersToKeep='',
+        punctuationToKeep='',
+        escapeTextValue=False,
+        cleanNewColumns=False,
+        excludedColumns=[],
+        removeColumnNullAllRows=False,
+        input_relations=none) -%}
+    {#- The first 19 parameters are the gem's original positional call; a call that uses none of the parameters after
+        them (every call written before ORB-1352) takes exactly the original path below. -#}
+    {%- set v1 = escapeTextValue or textEmptyMode is not none or numberEmptyMode is not none
+        or dateEmptyMode is not none or timeEmptyMode is not none or removeInvisibleCharacters or removeHtmlTags
+        or (lettersToKeep or '') != '' or (numbersToKeep or '') != '' or (punctuationToKeep or '') != ''
+        or cleanNewColumns or removeColumnNullAllRows -%}
+    {%- if not v1 -%}
     {{ return(adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name,
         schema,
         modifyCase,
@@ -95,7 +131,314 @@
         replaceNullDateWith,
         replaceNullTimeFields,
         replaceNullTimeWith)) }}
+    {%- endif -%}
+
+    {#- Empty values: a mode, when given, decides; an absent mode keeps the original flag and value. -#}
+    {%- set textBlankToNull = false -%}
+    {%- if textEmptyMode == 'leave' -%}
+        {%- set replaceNullTextFields = false -%}
+    {%- elif textEmptyMode == 'nullToBlank' -%}
+        {%- set replaceNullTextFields = true -%}
+        {%- set replaceNullTextWith = '' -%}
+    {%- elif textEmptyMode == 'nullToCustom' -%}
+        {%- set replaceNullTextFields = true -%}
+    {%- elif textEmptyMode == 'blankToNull' -%}
+        {%- set replaceNullTextFields = false -%}
+        {%- set textBlankToNull = true -%}
+    {%- endif -%}
+    {%- set numberZeroToNull = false -%}
+    {%- if numberEmptyMode == 'leave' -%}
+        {%- set replaceNullForNumericFields = false -%}
+    {%- elif numberEmptyMode == 'nullToZero' -%}
+        {%- set replaceNullForNumericFields = true -%}
+        {%- set replaceNullNumericWith = 0 -%}
+    {%- elif numberEmptyMode == 'nullToCustom' -%}
+        {%- set replaceNullForNumericFields = true -%}
+    {%- elif numberEmptyMode == 'zeroToNull' -%}
+        {%- set replaceNullForNumericFields = false -%}
+        {%- set numberZeroToNull = true -%}
+    {%- endif -%}
+    {%- if dateEmptyMode == 'leave' -%}
+        {%- set replaceNullDateFields = false -%}
+    {%- elif dateEmptyMode == 'nullToCustom' -%}
+        {%- set replaceNullDateFields = true -%}
+    {%- endif -%}
+    {%- if timeEmptyMode == 'leave' -%}
+        {%- set replaceNullTimeFields = false -%}
+    {%- elif timeEmptyMode == 'nullToCustom' -%}
+        {%- set replaceNullTimeFields = true -%}
+    {%- endif -%}
+    {#- The text that replaces NULL is pasted into a SQL string literal by the adapters; escaped here so an apostrophe
+        or a backslash stays part of the value. -#}
+    {%- if escapeTextValue -%}
+        {%- set replaceNullTextWith = prophecy_basics.dc_escape_string_body(replaceNullTextWith ~ '') -%}
+    {%- endif -%}
+
+    {#- Columns: with a split input (input_relations[0], set by Prophecy's planner) the columns are read when the model
+        runs; "new input columns" cleans every column except excludedColumns; columns that are entirely NULL are left
+        out. Before execute, or without a split, the schema argument is used. -#}
+    {%- set schema = prophecy_basics.dc_schema_list(schema) -%}
+    {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
+    {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
+    {%- if (cleanNewColumns or removeColumnNullAllRows) and execute and input_relation is not none -%}
+        {%- set schema = prophecy_basics.dc_runtime_schema(input_relation) -%}
+    {%- endif -%}
+    {%- if cleanNewColumns -%}
+        {%- set excluded = [] -%}
+        {%- for c in (excludedColumns or []) -%}
+            {%- do excluded.append((c ~ '') | lower) -%}
+        {%- endfor -%}
+        {%- set picked = [] -%}
+        {%- for c in schema -%}
+            {%- if (c.name | lower) not in excluded -%}
+                {%- do picked.append(c.name) -%}
+            {%- endif -%}
+        {%- endfor -%}
+        {%- set columnNames = picked -%}
+    {%- endif -%}
+    {%- if removeColumnNullAllRows and execute and input_relation is not none -%}
+        {%- set null_columns = prophecy_basics.dc_null_columns(input_relation, schema) -%}
+        {#- every column entirely NULL (or no schema yet): nothing is removed, since a SELECT needs a column -#}
+        {%- if null_columns | length > 0 and null_columns | length < schema | length -%}
+            {%- set kept = [] -%}
+            {%- for c in schema -%}
+                {%- if (c.name | lower) not in null_columns -%}
+                    {%- do kept.append(c) -%}
+                {%- endif -%}
+            {%- endfor -%}
+            {%- set schema = kept -%}
+            {%- set kept_names = [] -%}
+            {%- for n in columnNames -%}
+                {%- if (n | lower) not in null_columns -%}
+                    {%- do kept_names.append(n) -%}
+                {%- endif -%}
+            {%- endfor -%}
+            {%- set columnNames = kept_names -%}
+        {%- endif -%}
+    {%- endif -%}
+
+    {{ return(adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name,
+        schema,
+        modifyCase,
+        columnNames,
+        replaceNullTextFields,
+        replaceNullTextWith,
+        replaceNullForNumericFields,
+        replaceNullNumericWith,
+        trimWhiteSpace,
+        removeTabsLineBreaksAndDuplicateWhitespace,
+        allWhiteSpace,
+        cleanLetters,
+        cleanPunctuations,
+        cleanNumbers,
+        removeRowNullAllCols,
+        replaceNullDateFields,
+        replaceNullDateWith,
+        replaceNullTimeFields,
+        replaceNullTimeWith,
+        textBlankToNull=textBlankToNull,
+        numberZeroToNull=numberZeroToNull,
+        removeInvisibleCharacters=removeInvisibleCharacters,
+        removeHtmlTags=removeHtmlTags,
+        lettersToKeep=lettersToKeep or '',
+        numbersToKeep=numbersToKeep or '',
+        punctuationToKeep=punctuationToKeep or '',
+        selectFromSchema=removeColumnNullAllRows and schema | length > 0)) }}
 {% endmacro %}
+
+
+{# ───────────── Helpers for the named (ORB-1352) form ───────────── #}
+
+{# The schema argument as a list of {name, dataType}: a list, or its JSON text. #}
+{% macro dc_schema_list(schema) -%}
+    {%- if schema is string -%}
+        {{ return(fromjson(schema) if schema | trim != '' else []) }}
+    {%- endif -%}
+    {{ return(schema or []) }}
+{%- endmacro %}
+
+{# The body of a SQL string literal holding `value` (the quotes are the caller's), per warehouse. #}
+{% macro dc_escape_string_body(value) -%}
+    {{ return(adapter.dispatch('dc_escape_string_body', 'prophecy_basics')(value)) }}
+{%- endmacro %}
+{% macro default__dc_escape_string_body(value) -%}
+    {#- Databricks, Snowflake, BigQuery: backslash escapes in string literals -#}
+    {{ return(value | replace('\\', '\\\\') | replace("'", "\\'")) }}
+{%- endmacro %}
+{% macro duckdb__dc_escape_string_body(value) -%}
+    {{ return(value | replace("'", "''")) }}
+{%- endmacro %}
+
+{# A regular expression as a complete SQL string literal, per warehouse. #}
+{% macro dc_regex_literal(pattern) -%}
+    {{ return(adapter.dispatch('dc_regex_literal', 'prophecy_basics')(pattern)) }}
+{%- endmacro %}
+{% macro default__dc_regex_literal(pattern) -%}
+    {{ return("'" ~ prophecy_basics.default__dc_escape_string_body(pattern) ~ "'") }}
+{%- endmacro %}
+{% macro duckdb__dc_regex_literal(pattern) -%}
+    {{ return("'" ~ (pattern | replace("'", "''")) ~ "'") }}
+{%- endmacro %}
+
+{# `chars` (ASCII letters or digits) without the ones in `keep`, as the inside of a regex character class. #}
+{% macro dc_class_without(chars, keep) -%}
+    {%- set out = [] -%}
+    {%- for ch in chars -%}
+        {%- if ch not in (keep or '') -%}
+            {%- do out.append(ch) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{ return(out | join('')) }}
+{%- endmacro %}
+
+{# `keep` with every character escaped for a regex character class. #}
+{% macro dc_class_escape(keep) -%}
+    {%- set out = [] -%}
+    {%- for ch in (keep or '') -%}
+        {#- ASCII punctuation and space are escaped (\& also stops Java's && class intersection); any other character,
+            such as a non-ASCII one, goes in as is: RE2 (DuckDB, BigQuery) rejects a backslash before it -#}
+        {%- if ch in ' !"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' -%}
+            {%- do out.append('\\' ~ ch) -%}
+        {%- else -%}
+            {%- do out.append(ch) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{ return(out | join('')) }}
+{%- endmacro %}
+
+{# The regex of the characters to remove for Letters / Numbers / Punctuation with characters to keep (ORB-1352).
+   `kind`: letters | numbers | punctuation; `space` is the dialect's whitespace class inside brackets. #}
+{% macro dc_keep_pattern(kind, keep, space) -%}
+    {%- if kind == 'letters' -%}
+        {%- set cls = prophecy_basics.dc_class_without('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', keep) -%}
+        {{ return('[' ~ cls ~ ']' if cls != '' else '') }}
+    {%- elif kind == 'numbers' -%}
+        {%- set cls = prophecy_basics.dc_class_without('0123456789', keep) -%}
+        {{ return('[' ~ cls ~ ']' if cls != '' else '') }}
+    {%- else -%}
+        {{ return('[^a-zA-Z0-9' ~ space ~ prophecy_basics.dc_class_escape(keep) ~ ']') }}
+    {%- endif -%}
+{%- endmacro %}
+
+{# REGEXP_REPLACE(expr, pattern, '') with a pattern written for this warehouse ('' when there is nothing to remove). #}
+{% macro dc_strip(expr, pattern) -%}
+    {%- if pattern == '' -%}
+        {{ return(expr) }}
+    {%- endif -%}
+    {{ return(adapter.dispatch('dc_strip', 'prophecy_basics')(expr, pattern)) }}
+{%- endmacro %}
+{% macro default__dc_strip(expr, pattern) -%}
+    {{ return("REGEXP_REPLACE(" ~ expr ~ ", " ~ prophecy_basics.dc_regex_literal(pattern) ~ ", '')") }}
+{%- endmacro %}
+{% macro duckdb__dc_strip(expr, pattern) -%}
+    {{ return("regexp_replace(" ~ expr ~ ", " ~ prophecy_basics.dc_regex_literal(pattern) ~ ", '', 'g')") }}
+{%- endmacro %}
+
+{# Removes HTML tags. #}
+{% macro dc_html(expr) -%}
+    {{ return(prophecy_basics.dc_strip(expr, '<[^>]*>')) }}
+{%- endmacro %}
+
+{# Removes zero-width spaces and joiners (U+200B-U+200D), soft hyphens (U+00AD) and byte-order marks (U+FEFF). #}
+{% macro dc_invisible(expr) -%}
+    {{ return(adapter.dispatch('dc_invisible', 'prophecy_basics')(expr)) }}
+{%- endmacro %}
+{% macro default__dc_invisible(expr) -%}
+    {#- Databricks (Java regex), BigQuery and DuckDB (RE2) all read \x{hhhh} -#}
+    {{ return(prophecy_basics.dc_strip(expr, '[\\x{200B}\\x{200C}\\x{200D}\\x{00AD}\\x{FEFF}]')) }}
+{%- endmacro %}
+{% macro snowflake__dc_invisible(expr) -%}
+    {#- a namespace: a plain set inside the loop would not outlive it -#}
+    {%- set acc = namespace(out=expr) -%}
+    {%- for code in [8203, 8204, 8205, 173, 65279] -%}
+        {%- set acc.out = "REPLACE(" ~ acc.out ~ ", CHR(" ~ code ~ "), '')" -%}
+    {%- endfor -%}
+    {{ return(acc.out) }}
+{%- endmacro %}
+
+{# The columns of a relation when the model runs, as {name, dataType} with the type names the static path uses. #}
+{% macro dc_runtime_schema(relation) -%}
+    {%- set out = [] -%}
+    {%- for c in adapter.get_columns_in_relation(relation) -%}
+        {%- do out.append({'name': c.name ~ '', 'dataType': prophecy_basics.dc_runtime_type(c.data_type ~ '')}) -%}
+    {%- endfor -%}
+    {{ return(out) }}
+{%- endmacro %}
+
+{% macro dc_runtime_type(dtype) -%}
+    {{ return(adapter.dispatch('dc_runtime_type', 'prophecy_basics')(dtype)) }}
+{%- endmacro %}
+{% macro default__dc_runtime_type(dtype) -%}
+    {#- Databricks: int -> integer (the schema's name for it); other names are already the schema's -#}
+    {%- set t = dtype | lower | trim -%}
+    {{ return({'int': 'integer', 'long': 'bigint', 'short': 'smallint', 'byte': 'tinyint', 'real': 'float'}.get(t, t)) }}
+{%- endmacro %}
+{% macro snowflake__dc_runtime_type(dtype) -%}
+    {%- set t = dtype | lower | trim -%}
+    {%- set base = t.split('(')[0] | trim -%}
+    {%- if base in ['varchar', 'text', 'string', 'char', 'character'] -%}
+        {{ return('string') }}
+    {%- elif base in ['double', 'double precision', 'real', 'float4', 'float8'] -%}
+        {{ return('float') }}
+    {%- elif base in ['decimal', 'numeric', 'int', 'integer', 'bigint', 'smallint', 'tinyint', 'byteint'] -%}
+        {{ return('number' ~ (t[base | length:] if base in ['decimal', 'numeric'] else '')) }}
+    {%- elif base.startswith('timestamp') -%}
+        {{ return('timestamp') }}
+    {%- endif -%}
+    {{ return(t) }}
+{%- endmacro %}
+{% macro bigquery__dc_runtime_type(dtype) -%}
+    {{ return(dtype | lower | trim) }}
+{%- endmacro %}
+{% macro duckdb__dc_runtime_type(dtype) -%}
+    {%- set t = dtype | lower | trim -%}
+    {%- if t in ['varchar', 'text', 'string'] or t.startswith('varchar(') -%}
+        {{ return('string') }}
+    {%- elif t in ['int', 'int4', 'int32'] -%}
+        {{ return('integer') }}
+    {%- elif t in ['real', 'float4'] -%}
+        {{ return('float') }}
+    {%- elif t.startswith('timestamp') and t != 'timestamp with time zone' -%}
+        {{ return('timestamp') }}
+    {%- endif -%}
+    {{ return(t) }}
+{%- endmacro %}
+
+{# The (lower-cased) names of the columns of `relation` that hold no value in any row; none when it has no rows. #}
+{% macro dc_null_columns(relation, schema) -%}
+    {%- if schema | length == 0 -%}
+        {{ return([]) }}
+    {%- endif -%}
+    {%- set counts = ['COUNT(*) AS dc_rows'] -%}
+    {%- for c in schema -%}
+        {%- do counts.append('COUNT(' ~ prophecy_basics.dc_quote(c.name) ~ ') AS dc_n' ~ loop.index0) -%}
+    {%- endfor -%}
+    {%- set result = run_query('SELECT ' ~ counts | join(', ') ~ ' FROM ' ~ relation) -%}
+    {%- set row = result.rows[0] -%}
+    {%- if (row[0] | int) == 0 -%}
+        {{ return([]) }}
+    {%- endif -%}
+    {%- set out = [] -%}
+    {%- for c in schema -%}
+        {%- if (row[loop.index] | int) == 0 -%}
+            {%- do out.append(c.name | lower) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{ return(out) }}
+{%- endmacro %}
+
+{% macro dc_quote(name) -%}
+    {{ return(adapter.dispatch('dc_quote', 'prophecy_basics')(name)) }}
+{%- endmacro %}
+{% macro default__dc_quote(name) -%}
+    {{ return('`' ~ name ~ '`') }}
+{%- endmacro %}
+{% macro snowflake__dc_quote(name) -%}
+    {{ return('"' ~ name ~ '"') }}
+{%- endmacro %}
+{% macro duckdb__dc_quote(name) -%}
+    {{ return(prophecy_basics.quote_identifier(name)) }}
+{%- endmacro %}
 
 {% macro default__DataCleansing(
         relation_name,
@@ -116,7 +459,15 @@
         replaceNullDateFields=False,
         replaceNullDateWith="1970-01-01",
         replaceNullTimeFields=False,
-        replaceNullTimeWith="1970-01-01 00:00:00"
+        replaceNullTimeWith="1970-01-01 00:00:00",
+        textBlankToNull=False,
+        numberZeroToNull=False,
+        removeInvisibleCharacters=False,
+        removeHtmlTags=False,
+        lettersToKeep='',
+        numbersToKeep='',
+        punctuationToKeep='',
+        selectFromSchema=False
 ) %}
 
     {% set bt = "`" %}
@@ -139,7 +490,7 @@
     {% endset %}
 
     {# Early return when no columns requested #}
-    {% if columnNames | length == 0 %}
+    {% if columnNames | length == 0 and not selectFromSchema %}
         {{ return(cleansed_cte ~ '\nSELECT * FROM cleansed_data') }}
     {% endif %}
 
@@ -177,6 +528,12 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
+            {% if removeHtmlTags %}
+                {% set col_expr = prophecy_basics.dc_html(col_expr) %}
+            {% endif %}
+            {% if removeInvisibleCharacters %}
+                {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
+            {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
@@ -186,13 +543,19 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" %}
             {% endif %}
-            {% if cleanLetters %}
+            {% if cleanLetters and lettersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) %}
+            {% elif cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" %}
             {% endif %}
-            {% if cleanPunctuations %}
+            {% if cleanPunctuations and punctuationToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) %}
+            {% elif cleanPunctuations %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" %}
             {% endif %}
-            {% if cleanNumbers %}
+            {% if cleanNumbers and numbersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) %}
+            {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" %}
             {% endif %}
 
@@ -203,6 +566,14 @@
             {% elif modifyCase == 'makeTitlecase' %}
                 {% set col_expr = "INITCAP(" ~ col_expr ~ ")" %}
             {% endif %}
+        {% endif %}
+
+        {# blank text / zero numbers to NULL (named form), after every other text rule #}
+        {% if base_type == "string" and textBlankToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
+        {% endif %}
+        {% if base_type in numeric_types and numberZeroToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date / timestamp null replacement #}
@@ -256,7 +627,15 @@
         replaceNullDateFields=False,
         replaceNullDateWith="1970-01-01",
         replaceNullTimeFields=False,
-        replaceNullTimeWith="1970-01-01 00:00:00"
+        replaceNullTimeWith="1970-01-01 00:00:00",
+        textBlankToNull=False,
+        numberZeroToNull=False,
+        removeInvisibleCharacters=False,
+        removeHtmlTags=False,
+        lettersToKeep='',
+        numbersToKeep='',
+        punctuationToKeep='',
+        selectFromSchema=False
 ) %}
 
     {{ log("Applying dataset-specific cleansing operations", info=True) }}
@@ -292,7 +671,7 @@
 
     {{ log("Applying column-specific cleansing operations", info=True) }}
     {# Check if columnNames is not empty #}
-    {%- if columnNames | length > 0 -%}
+    {%- if columnNames | length > 0 or selectFromSchema -%}
         {%- set columns_to_select = [] -%}
         {%- set col_type_map = {} -%}
         {%- set col_name_map = {} -%}
@@ -321,6 +700,12 @@
                 {%- if replaceNullTextFields -%}
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" -%}
                 {%- endif -%}
+            {%- if removeHtmlTags -%}
+                {%- set col_expr = prophecy_basics.dc_html(col_expr) -%}
+            {%- endif -%}
+            {%- if removeInvisibleCharacters -%}
+                {%- set col_expr = prophecy_basics.dc_invisible(col_expr) -%}
+            {%- endif -%}
 
                 {%- if trimWhiteSpace -%}
                     {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
@@ -334,15 +719,21 @@
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" -%}
                 {%- endif -%}
 
-                {%- if cleanLetters -%}
+                {%- if cleanLetters and lettersToKeep != '' -%}
+                {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) -%}
+            {%- elif cleanLetters -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" -%}
                 {%- endif -%}
 
-                {%- if cleanPunctuations -%}
+                {%- if cleanPunctuations and punctuationToKeep != '' -%}
+                {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) -%}
+            {%- elif cleanPunctuations -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" -%}
                 {%- endif -%}
 
-                {%- if cleanNumbers -%}
+                {%- if cleanNumbers and numbersToKeep != '' -%}
+                {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) -%}
+            {%- elif cleanNumbers -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" -%}
                 {%- endif -%}
 
@@ -358,6 +749,13 @@
                     {%- set col_expr = "INITCAP(" ~ col_expr ~ ")" -%}
                 {%- endif -%}
 
+            {%- endif -%}
+
+            {%- if base_type == "string" and textBlankToNull -%}
+                {%- set col_expr = "NULLIF(" ~ col_expr ~ ", '')" -%}
+            {%- endif -%}
+            {%- if base_type in numeric_types and numberZeroToNull -%}
+                {%- set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" -%}
             {%- endif -%}
 
             {%- if base_type == "date" -%}
@@ -404,7 +802,7 @@
         {{ log("Final Output Columns: " ~ final_output_columns, info=True) }}
 
         {%- set final_select -%}
-            {%- if columns_to_select -%}
+            {%- if columns_to_select or selectFromSchema -%}
                 SELECT {{ final_output_columns }} FROM cleansed_data
             {%- else -%}
                 SELECT * FROM cleansed_data
@@ -441,7 +839,15 @@
         replaceNullDateFields=False,
         replaceNullDateWith="1970-01-01",
         replaceNullTimeFields=False,
-        replaceNullTimeWith="1970-01-01 00:00:00"
+        replaceNullTimeWith="1970-01-01 00:00:00",
+        textBlankToNull=False,
+        numberZeroToNull=False,
+        removeInvisibleCharacters=False,
+        removeHtmlTags=False,
+        lettersToKeep='',
+        numbersToKeep='',
+        punctuationToKeep='',
+        selectFromSchema=False
 ) %}
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
@@ -463,7 +869,7 @@
     {% endset %}
 
     {# Early return when no columns requested #}
-    {% if columnNames | length == 0 %}
+    {% if columnNames | length == 0 and not selectFromSchema %}
         {{ return(cleansed_cte ~ '\nSELECT * FROM cleansed_data') }}
     {% endif %}
 
@@ -501,6 +907,12 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
+            {% if removeHtmlTags %}
+                {% set col_expr = prophecy_basics.dc_html(col_expr) %}
+            {% endif %}
+            {% if removeInvisibleCharacters %}
+                {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
+            {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
@@ -511,15 +923,21 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]', '', 'g')" %}
             {% endif %}
-            {% if cleanLetters %}
+            {% if cleanLetters and lettersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '[:space:]')) %}
+            {% elif cleanLetters %}
                 -- Remove ALL letters (a-z, A-Z)
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[A-Za-z]', '', 'g')" %}
             {% endif %}
-            {% if cleanPunctuations %}
+            {% if cleanPunctuations and punctuationToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '[:space:]')) %}
+            {% elif cleanPunctuations %}
                 -- Remove punctuation: keep only letters, numbers, and spaces
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[^A-Za-z0-9[:space:]]', '', 'g')" %}
             {% endif %}
-            {% if cleanNumbers %}
+            {% if cleanNumbers and numbersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '[:space:]')) %}
+            {% elif cleanNumbers %}
                 -- Remove ALL digits
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[0-9]', '', 'g')" %}
             {% endif %}
@@ -531,6 +949,14 @@
             {% elif modifyCase == "makeTitlecase" %}
                 {% set col_expr = "array_to_string([upper(substr(w, 1, 1)) || substr(w, 2) for w in regexp_split_to_array(LOWER(" ~ col_expr ~ "), '[[:space:]]+')], ' ')" %}
             {% endif %}
+        {% endif %}
+
+        {# blank text / zero numbers to NULL (named form), after every other text rule #}
+        {% if base_type == "string" and textBlankToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
+        {% endif %}
+        {% if base_type in numeric_types and numberZeroToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date / timestamp null replacement #}
@@ -584,7 +1010,15 @@
         replaceNullDateFields=False,
         replaceNullDateWith="1970-01-01",
         replaceNullTimeFields=False,
-        replaceNullTimeWith="1970-01-01 00:00:00"
+        replaceNullTimeWith="1970-01-01 00:00:00",
+        textBlankToNull=False,
+        numberZeroToNull=False,
+        removeInvisibleCharacters=False,
+        removeHtmlTags=False,
+        lettersToKeep='',
+        numbersToKeep='',
+        punctuationToKeep='',
+        selectFromSchema=False
 ) %}
 
     {% set bt = "`" %}
@@ -607,7 +1041,7 @@
     {% endset %}
 
     {# Early return when no columns requested #}
-    {% if columnNames | length == 0 %}
+    {% if columnNames | length == 0 and not selectFromSchema %}
         {{ return(cleansed_cte ~ '\nSELECT * FROM cleansed_data') }}
     {% endif %}
 
@@ -645,6 +1079,12 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
+            {% if removeHtmlTags %}
+                {% set col_expr = prophecy_basics.dc_html(col_expr) %}
+            {% endif %}
+            {% if removeInvisibleCharacters %}
+                {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
+            {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
             {% endif %}
@@ -654,13 +1094,19 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\s+', '')" %}
             {% endif %}
-            {% if cleanLetters %}
+            {% if cleanLetters and lettersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) %}
+            {% elif cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[A-Za-z]+', '')" %}
             {% endif %}
-            {% if cleanPunctuations %}
+            {% if cleanPunctuations and punctuationToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) %}
+            {% elif cleanPunctuations %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[^a-zA-Z0-9\\s]', '')" %}
             {% endif %}
-            {% if cleanNumbers %}
+            {% if cleanNumbers and numbersToKeep != '' %}
+                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) %}
+            {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\d+', '')" %}
             {% endif %}
 
@@ -671,6 +1117,14 @@
             {% elif modifyCase == 'makeTitlecase' %}
                 {% set col_expr = "INITCAP(" ~ col_expr ~ ")" %}
             {% endif %}
+        {% endif %}
+
+        {# blank text / zero numbers to NULL (named form), after every other text rule #}
+        {% if base_type == "string" and textBlankToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
+        {% endif %}
+        {% if base_type in numeric_types and numberZeroToNull %}
+            {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date null replacement #}

@@ -27,3 +27,35 @@ cases:
       modifyCase: makeTitlecase
   - name: remove_null_rows
     properties: { removeRowNullAllCols: true, columnNames: [name], modifyCase: makeUppercase }
+  # Named form (gem version 1, ORB-1352): any setting added with the version makes apply() write named arguments
+  # with escapeTextValue=true; the code must reopen as the same gem with the same settings.
+  - name: named_text_modes
+    properties:
+      _gemVersion: 1
+      columnNames: [name]
+      textEmptyMode: blankToNull
+      trimWhiteSpace: true
+      removeHtmlTags: true
+      removeInvisibleCharacters: true
+      cleanLetters: true
+      lettersToKeep: "ab"
+      cleanPunctuations: true
+      punctuationToKeep: "'-]"
+  - name: named_custom_text_with_apostrophe
+    properties:
+      _gemVersion: 1
+      columnNames: [name]
+      textEmptyMode: nullToCustom
+      replaceNullTextWith: "O'Neil"
+      numberEmptyMode: zeroToNull
+      dateEmptyMode: nullToCustom
+      replaceNullDateWith: "2000-01-01"
+      timeEmptyMode: nullToCustom
+      replaceNullTimeWith: "2000-01-01 00:00:00"
+  - name: named_new_and_null_columns
+    properties:
+      _gemVersion: 1
+      cleanNewColumns: true
+      excludedColumns: [age]
+      removeColumnNullAllRows: true
+      numberEmptyMode: nullToZero
