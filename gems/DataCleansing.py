@@ -21,10 +21,17 @@ try:
 except ImportError:  # older CBP
     CustomAtom = None
 
-# Gem version (ORB-1352). A gem saved before it has no version: apply() writes the original 19 positional arguments,
-# exactly as before. A gem with the version (new, or edited since) writes named arguments, always with
-# escapeTextValue=true, which is also how loadProperties recognises the named form when the code is read back.
-DC_VERSION = 1
+# Gem version (Ram's gem versions: a gem saved without one is at version 1). A version-1 gem (saved before the
+# redesign) gets the original 19 positional arguments from apply(), exactly as before. A version-2 gem (new, or
+# upgraded with migrateUp) writes named arguments, always with escapeTextValue=true, which is also how loadProperties
+# recognises the named form when the code is read back. The backend passes the process's version to the gem's code as
+# the transient `_gemVersion` property (absent for version 1).
+DC_VERSION = 2
+
+
+def dc_is_v2(props) -> bool:
+    """Whether the backend passed version 2 or later with these properties."""
+    return (getattr(props, "_gemVersion", None) or 1) >= DC_VERSION
 
 # Empty-value modes. None (an old gem, or a setting never picked) means: what the original flag and value say.
 TEXT_MODES = ["leave", "nullToBlank", "blankToNull", "nullToCustom"]
@@ -107,7 +114,8 @@ class DataCleansing(MacroSpec):
         ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = True
-    gemVersion = DC_VERSION
+    # The shape of the properties this code reads (Ram's gem versions); a version-1 gem keeps its positional call.
+    version: int = 2
     newGemProperties = DC_NEW_GEM_PROPERTIES
     isDynamicOutput = DC_DYNAMIC_RULE
     materializedInputPorts = DC_SPLIT_INPUT
@@ -179,6 +187,19 @@ class DataCleansing(MacroSpec):
     def _is_empty_schema(schema) -> bool:
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
+
+    # Version 1 -> 2 only adds optional settings: a version-1 gem's properties read as version 2 unchanged (an unset
+    # new setting means what the original flags say), so the upgrade keeps them; the gem then writes the named call,
+    # which returns the same rows. Down drops the settings version 1 doesn't have.
+    def migrateUp(self, properties: dict, fromVersion: int) -> dict:
+        return dict(properties)
+
+    def migrateDown(self, properties: dict, fromVersion: int) -> dict:
+        migrated = dict(properties)
+        if fromVersion == 2:
+            for name in DC_NEW_FIELDS:
+                migrated.pop(name, None)
+        return migrated
 
     def dialog(self) -> Dialog:
         if CustomAtom is None:
@@ -591,7 +612,7 @@ class DataCleansing(MacroSpec):
             )
 
         # checks of the redesigned dialog, for gems that carry the version
-        if getattr(props, "_gemVersion", None) is not None:
+        if dc_is_v2(props):
             if props.textEmptyMode == "nullToCustom" and (props.replaceNullTextWith or "") == "":
                 diagnostics.append(Diagnostic("component.properties.replaceNullTextWith",
                                               "Enter the value that replaces NULL in text columns.",
@@ -663,7 +684,7 @@ class DataCleansing(MacroSpec):
     @staticmethod
     def _uses_named_form(props) -> bool:
         """A gem with the version, or one that has any setting added with it, writes the named form."""
-        if getattr(props, "_gemVersion", None) is not None:
+        if dc_is_v2(props):
             return True
         for name in DC_NEW_FIELDS:
             if getattr(props, name, None) is not None:
@@ -1033,7 +1054,7 @@ class DataCleansing(MacroSpec):
 
         return result_df
 
-    def applyPythonV1(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
+    def applyPythonV2(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         # PySpark for a gem with the version (ORB-1352): applyPython above stays as it was for gems without one.
         # Self-contained on purpose: the generated PySpark carries this method alone.
         props = self.props

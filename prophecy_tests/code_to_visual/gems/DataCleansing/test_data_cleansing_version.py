@@ -1,5 +1,5 @@
-"""DataCleansing gem version (ORB-1352): a gem without the version writes exactly the original 19 positional
-arguments; a gem with it writes named arguments (escapeTextValue=true marks the named form); both shapes load back as
+"""DataCleansing gem version (Ram's gem versions; ORB-1352): a version-1 gem (no version saved) writes exactly the
+original 19 positional arguments; a version-2 gem writes named arguments (escapeTextValue=true marks the named form); both shapes load back as
 the same gem; opening a gem writes nothing; the dialog shows an old gem's settings as the redesigned choices.
 
 golden_positional_apply.json holds the apply() text of the gem before the version, for the saved properties listed
@@ -93,7 +93,7 @@ def test_unload_of_a_gem_without_version_is_the_original_parameter_list(gem, mod
 
 def test_gem_with_version_writes_named_arguments(gem, mod):
     code = gem.apply(props(mod, columnNames=["name"], replaceNullTextFields=True, replaceNullTextWith="O'Neil",
-                           _gemVersion=1))
+                           _gemVersion=2))
     assert code.startswith("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=")
     assert "escapeTextValue=true" in code
     assert "replaceNullTextWith='O\\'Neil'" in code
@@ -107,7 +107,7 @@ def test_a_new_setting_selects_the_named_form_even_without_version(gem, mod):
 
 
 def test_split_input_is_passed_as_input_relations(gem, mod):
-    code = gem.apply(props(mod, cleanNewColumns=True, excludedColumns=["id"], _gemVersion=1,
+    code = gem.apply(props(mod, cleanNewColumns=True, excludedColumns=["id"], _gemVersion=2,
                            _inputRelations=["ref('m__r1')"]))
     assert code.endswith("excludedColumns=['id'], input_relations=[ref('m__r1')]) }}")
 
@@ -123,16 +123,16 @@ def test_named_code_loads_back_as_the_same_gem_with_the_version(gem, mod):
     original = props(mod, columnNames=["name", "qty"], textEmptyMode="nullToCustom", replaceNullTextWith="a\\b'c",
                      numberEmptyMode="zeroToNull", removeInvisibleCharacters=True, cleanPunctuations=True,
                      punctuationToKeep="'-]", cleanNewColumns=True, excludedColumns=["id"],
-                     removeColumnNullAllRows=True, _gemVersion=1)
+                     removeColumnNullAllRows=True, _gemVersion=2)
     code = gem.apply(original)
     loaded = reload(gem, [p for p in named_params(code) if p[0] != "input_relations"])
-    assert loaded._gemVersion == 1
+    assert loaded._gemVersion == 2
     assert loaded == original
     assert gem.apply(loaded) == code
 
 
 def test_unload_of_a_gem_with_version_is_the_named_list(gem, mod):
-    unloaded = gem.unloadProperties(props(mod, columnNames=["name"], _gemVersion=1))
+    unloaded = gem.unloadProperties(props(mod, columnNames=["name"], _gemVersion=2))
     names = [p.name for p in unloaded.parameters]
     assert names[:19] == ORIGINAL_PARAMETERS and names[19] == "escapeTextValue"
 
@@ -141,7 +141,9 @@ def test_unload_of_a_gem_with_version_is_the_named_list(gem, mod):
 
 def test_static_attributes(gem, mod):
     attributes = gem.staticAttributesJson()
-    assert attributes["gemVersion"] == 1
+    # the version is the gem's `version` (read by the sandbox), not a static attribute
+    assert mod.DataCleansing.version == 2
+    assert "gemVersion" not in attributes
     fields = {f.name for f in dataclasses.fields(mod.DataCleansing.DataCleansingProperties)}
     assert set(attributes["newGemProperties"]) <= fields
     rule = gem.isDynamicOutput
@@ -232,7 +234,7 @@ def test_time_value_accepts_both_stored_forms(gem, mod, value, ok):
 @pytest.mark.parametrize("value, ok", [(-1, True), (0, True), (2.5, True), (None, False), ("abc", False)])
 def test_custom_number_must_be_numeric(gem, mod, value, ok):
     from prophecy.cb.sql.Component import Component as C
-    p = props(mod, columnNames=["qty"], numberEmptyMode="nullToCustom", replaceNullNumericWith=value, _gemVersion=1)
+    p = props(mod, columnNames=["qty"], numberEmptyMode="nullToCustom", replaceNullNumericWith=value, _gemVersion=2)
     comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"), properties=p,
              ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
     context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
@@ -240,3 +242,23 @@ def test_custom_number_must_be_numeric(gem, mod, value, ok):
     diagnostics = gem.validate(context, comp)
     number_errors = [d for d in diagnostics if "replaceNullNumericWith" in str(getattr(d, "property", d))]
     assert (not number_errors) == ok
+
+
+# ------------------------------------------------------------------------------------------ version steps
+
+def test_migrate_up_keeps_a_version_1_gems_properties(gem):
+    saved = {"columnNames": ["name"], "replaceNullTextFields": True, "replaceNullTextWith": "NA", "schema": SCHEMA}
+    assert gem.migrateUp(saved, 1) == saved
+
+
+def test_migrate_down_drops_the_version_2_settings(gem, mod):
+    saved = {"columnNames": ["name"], "textEmptyMode": "nullToBlank", "removeHtmlTags": True, "trimWhiteSpace": True}
+    down = gem.migrateDown(saved, 2)
+    assert down == {"columnNames": ["name"], "trimWhiteSpace": True}
+    assert not set(down) & set(mod.DC_NEW_FIELDS)
+
+
+def test_version_1_passed_explicitly_is_still_positional(gem, mod):
+    old = props(mod, columnNames=["name"], replaceNullTextFields=True)
+    assert gem.apply(dataclasses.replace(old, _gemVersion=1)) == gem.apply(old)
+    assert "escapeTextValue" in gem.apply(dataclasses.replace(old, _gemVersion=2))
