@@ -426,6 +426,62 @@ class Finance(MacroSpec):
         "Rate": [("nperCol", "Number of Periods"), ("pmtCol", "Payment"), ("pvCol", "Present Value"), ("fvCol", "Future Value")],
     }
 
+    # The IRR / XIRR / Rate input checks of finance_solver_inputs in macros/Finance.sql,
+    # so that validate() and applyPython() refuse what the macro refuses, with the same
+    # messages.
+    SOLVER_LABELS = {"irr": "IRR", "xirr": "XIRR", "rate": "Rate"}
+
+    @staticmethod
+    def _is_literal_zero(text) -> bool:
+        """The macro's rule: drop spaces and parentheses, then a number equal to 0
+        (0, 0.0, -0, (0), +.0, 0e0) is zero; anything else, such as a column, is not."""
+        s = str(text).replace(" ", "").replace("(", "").replace(")", "")
+        try:
+            return float(s) == 0
+        except ValueError:
+            return False
+
+    @staticmethod
+    def _literal_n_iter(text):
+        """n_iter as the macro's int filter reads a literal: int(), else int(float()),
+        so 1500.0 and 1e4 are numbers too. None for a blank or non-numeric value."""
+        s = (text or "").strip()
+        try:
+            return int(s)
+        except ValueError:
+            try:
+                return int(float(s))
+            except (ValueError, OverflowError):
+                return None
+
+    @classmethod
+    def _solver_input_errors(cls, fn, value_columns, pmt, pv, fv, n_iter):
+        """(property, message) pairs for the IRR / XIRR / Rate inputs the macro refuses."""
+        fn = (fn or "").strip().lower()
+        label = cls.SOLVER_LABELS.get(fn)
+        if label is None:
+            return []
+        errors = []
+        if fn == "rate":
+            entries = [str(v or "").replace(" ", "") for v in (pmt, pv, fv)]
+            if all([e == "" or cls._is_literal_zero(e) for e in entries]):
+                errors.append(("pmtCol", "Finance Rate: pmt, pv and fv are all blank or zero, "
+                                         "so every rate solves it; set at least one of them."))
+        else:
+            joined = ",".join([str(c) for c in (value_columns or [])])
+            entries = [e for e in [c.replace(" ", "") for c in joined.split(",")] if e != ""]
+            if not entries:
+                errors.append(("valueColumns", f"Finance {label}: select at least one cash-flow "
+                                               f"column (value_list); got none."))
+            elif all([cls._is_literal_zero(e) for e in entries]):
+                errors.append(("valueColumns", f"Finance {label}: every cash-flow entry in value_list "
+                                               f"is a literal zero, so there is no rate to solve for."))
+        n = cls._literal_n_iter(n_iter)
+        if n is not None and n > 1000:
+            errors.append(("nIterCol", f"Finance {label}: n_iter must be at most 1000; "
+                                       f"got {(n_iter or '').strip()}."))
+        return errors
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super().validate(context, component)
@@ -455,6 +511,16 @@ class Finance(MacroSpec):
         for prop, label in self.REQUIRED_FIELDS_BY_FUNCTION.get(ft, []):
             if not (getattr(p, prop) or "").strip():
                 err(prop, f"Select a column for {label}.")
+
+        # What the macro refuses at compile time. A blank value list and blank Rate
+        # inputs already have their own messages above.
+        for prop, msg in self._solver_input_errors(ft, p.valueColumns, p.pmtCol, p.pvCol,
+                                                   p.fvCol, p.nIterCol):
+            if prop == "valueColumns" and len(p.valueColumns) == 0:
+                continue
+            if prop == "pmtCol" and not any([(v or "").strip() for v in (p.pmtCol, p.pvCol, p.fvCol)]):
+                continue
+            err(prop, msg)
 
         return diagnostics
 
@@ -680,7 +746,9 @@ class Finance(MacroSpec):
         date_text = [str(c).strip() for c in (props.dateColumns or []) if str(c).strip()]
         values = [F.expr(c).cast("double") for c in value_text]
         first_date = date_text[0] if date_text else "0"
-        gap_text = [f"(datediff(cast({d} as date), cast({first_date} as date)))"
+        # Whole days as a double, so that days / 365.0 is a full-precision fraction
+        # (an integer over a decimal literal would be a decimal rounded to 6 places).
+        gap_text = [f"cast(datediff(cast({d} as date), cast({first_date} as date)) as double)"
                     for d in date_text]
         gaps = [F.expr(g).cast("double") for g in gap_text]
 
@@ -690,16 +758,28 @@ class Finance(MacroSpec):
         lo_text = "cast(" + ((props.loBoundCol or "").strip() or "-0.99") + " as double)"
         hi_text = "cast(" + ((props.hiBoundCol or "").strip() or "10") + " as double)"
         n_text = (props.nIterCol or "").strip() or "60"
-        rounds_text = f"if(cast({n_text} as int) > 0, cast({n_text} as int), 60)"
-        mid_text = "((acc.lo + acc.hi) / 2.0)"
+        # Same checks as the macro: nothing to solve, or a literal n_iter above 1000,
+        # is an error. Blank or <= 0 means 60 rounds.
+        errors = self._solver_input_errors(fn, props.valueColumns, props.pmtCol, props.pvCol,
+                                           props.fvCol, props.nIterCol)
+        if errors:
+            raise ValueError(errors[0][1])
+        n_literal = self._literal_n_iter(n_text)
+        if n_literal is not None:
+            rounds_text = str(n_literal if n_literal > 0 else 60)
+        else:
+            rounds_text = f"if(cast({n_text} as int) > 0, cast({n_text} as int), 60)"
+        # Lambda variables carry the _fin_ prefix so a source column named acc or i
+        # cannot shadow them.
+        mid_text = "((_fin_acc.lo + _fin_acc.hi) / 2.0)"
         bisect_text = "".join([
             "aggregate(sequence(1, {rounds}),",
             " named_struct('lo', {lo}, 'hi', {hi}, 'flo', {f_lo}),",
-            " (acc, i) -> named_struct(",
-            "'lo', if(sign({f_mid}) = sign(acc.flo), {mid}, acc.lo),",
-            " 'hi', if(sign({f_mid}) = sign(acc.flo), acc.hi, {mid}),",
-            " 'flo', if(sign({f_mid}) = sign(acc.flo), {f_mid}, acc.flo)),",
-            " acc -> (acc.lo + acc.hi) / 2.0)",
+            " (_fin_acc, _fin_i) -> named_struct(",
+            "'lo', if(sign({f_mid}) = sign(_fin_acc.flo), {mid}, _fin_acc.lo),",
+            " 'hi', if(sign({f_mid}) = sign(_fin_acc.flo), _fin_acc.hi, {mid}),",
+            " 'flo', if(sign({f_mid}) = sign(_fin_acc.flo), {f_mid}, _fin_acc.flo)),",
+            " _fin_acc -> (_fin_acc.lo + _fin_acc.hi) / 2.0)",
         ])
 
         if fn == "cagr":

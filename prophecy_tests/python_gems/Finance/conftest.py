@@ -5,6 +5,9 @@ one of them was also produced by running macros/Finance.sql on DuckDB. A failure
 therefore means applyPython drifted away from either Excel or the SQL macro.
 """
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 from pyspark.sql import Row
 from Finance import Finance
@@ -41,4 +44,25 @@ def many_rows(spark, create_gem):
         df = spark.createDataFrame([Row(**r) for r in rows])
         gem = create_gem(outputColumn="finance_result", **props)
         return [r["finance_result"] for r in gem.applyPython(spark, df).collect()]
+    return _run
+
+
+@pytest.fixture
+def validate(monkeypatch):
+    """Run the gem's validate() and hand back a (property path, message) pair per diagnostic.
+
+    The shared conftest stands in for Prophecy's base classes, so the base validate()
+    (no diagnostics of its own here), Diagnostic and SeverityLevelEnum are stubbed for
+    the call.
+    """
+    gem_module = sys.modules[Finance.__module__]
+    monkeypatch.setattr(Finance.__mro__[1], "validate",
+                        lambda self, context, component: [], raising=False)
+    monkeypatch.setattr(gem_module, "Diagnostic", lambda path, message, severity: (path, message))
+    monkeypatch.setattr(gem_module, "SeverityLevelEnum", SimpleNamespace(Error="Error"))
+
+    def _run(**props):
+        component = SimpleNamespace(
+            properties=Finance.FinanceProperties(outputColumn="finance_result", **props))
+        return Finance().validate(None, component)
     return _run

@@ -1,7 +1,7 @@
 # Finance Macro Tests (Snowflake)
 
 dbt tests for the `Finance` macro (`macros/Finance.sql`), covering the 12
-closed-form finance functions on Snowflake.
+closed-form finance functions and the IRR, XIRR and Rate solvers on Snowflake.
 
 Runs on Snowflake; the snowflake__ adapter emits datediff('day', ...) and SELECT * EXCLUDE.
 
@@ -10,16 +10,16 @@ Runs on Snowflake; the snowflake__ adapter emits datediff('day', ...) and SELECT
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
+4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate
 
-IRR, XIRR and Rate are not covered here. They are solved by bisection, which emits
-one CTE per iteration, and Snowflake expands every one of those non-recursive CTEs
-rather than materialising them. The resulting expression grows about 12.5x per
-iteration, so the query hangs in planning before it executes. Those three functions
-are covered by the Spark tests in `prophecy_tests/python_gems/Finance/`. The gem's
-`applyPython` runs the same bisection through Spark's `aggregate()` higher-order
-function, which builds the step once and applies it per round at runtime, so its plan
-stays one size however many rounds are asked for. Bringing that shape back to the
-macro is what would let these tests return.
+IRR, XIRR and Rate are solved by bisection. The macro folds every round into one
+expression (list_reduce on DuckDB, aggregate() on Databricks, REDUCE on Snowflake),
+so the query stays the same size whatever `n_iter` is. `test_iterative_solvers.sql`
+checks them against Excel and against the exact values the macro returns on DuckDB,
+which are the same constants as
+`prophecy_tests/python_gems/Finance/test_solvers_match_sql.py`. It also covers
+`n_iter`, custom bounds, a NULL cash flow (NULL result) and source columns named
+like the fold's state (`acc`, `i`, `lo`, `hi`, `flo`).
 
 ## How These Tests Work
 
@@ -59,4 +59,4 @@ See parent README (`../README.md`) for full setup instructions.
 
 ## Status
 
-✅ All 3 tests passing
+✅ All 4 tests passing
