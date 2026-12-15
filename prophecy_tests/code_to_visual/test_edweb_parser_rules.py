@@ -13,6 +13,9 @@ that fails takes the whole package out of the palette. The shapes it rejects:
    "Expecting assignment with type annotation". Give the class no __init__ and read self.args instead.
 4. A dataclass field typed with a generic other than Optional/List (Dict[str, str] has no property kind), or, in the
    MacroProperties class, a default_factory other than list or a lambda ("Missing required default value").
+5. A dataclass field typed with an Optional nested inside an Optional (Optional[List[Optional[str]]]): the field gets
+   no property kind and the parser fails with "None.get" (PyPropertiesSpecParser), so the gem is left out of the
+   palette ("Gem not found"). Use Optional[List[str]], or List[Optional[str]] = field(default_factory=list).
 
 Rule 1 is stricter than edweb, which only fails when the line is long enough to be split.
 """
@@ -140,6 +143,12 @@ def _unsupported_dataclass_fields(path):
                 if isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and \
                         sub.value.id not in ("Optional", "List", "list"):
                     bad.append((item.lineno, item.target.id, sub.value.id))
+            for sub in ast.walk(item.annotation):
+                if isinstance(sub, ast.Subscript) and getattr(sub.value, "id", None) == "Optional" and any(
+                        isinstance(inner, ast.Subscript) and getattr(inner.value, "id", None) == "Optional"
+                        for inner in ast.walk(sub.slice)):
+                    bad.append((item.lineno, item.target.id, "Optional in Optional"))
+                    break
             value = item.value
             main_properties = any(getattr(base, "id", None) == "MacroProperties" for base in node.bases)
             if main_properties and isinstance(value, ast.Call) and getattr(value.func, "id", None) == "field":
@@ -186,7 +195,10 @@ def test_rules_catch_the_shapes_that_broke_union_and_pivot(tmp_path):
         "@dataclass\n"
         "class Row(MacroProperties):\n"
         "    sources: Optional[Dict[str, str]] = None\n"
-        "    out: Row = field(default_factory=Row)\n")
+        "    out: Row = field(default_factory=Row)\n"
+        "    _inputRelations: Optional[List[Optional[str]]] = None\n"
+        "    fine: List[Optional[str]] = field(default_factory=list)\n"
+        "    alsoFine: Optional[List[str]] = None\n")
     assert _init_with_other_statements(str(tmp_path / "Bad2.py")) == [(3, "Refused")]
     assert _unsupported_dataclass_fields(str(tmp_path / "Bad2.py")) == [
-        (8, "sources", "Dict"), (9, "out", "default_factory")]
+        (8, "sources", "Dict"), (9, "out", "default_factory"), (10, "_inputRelations", "Optional in Optional")]

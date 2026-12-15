@@ -154,7 +154,11 @@ class DataCleansing(MacroSpec):
         excludedColumns: Optional[List[str]] = None
         removeColumnNullAllRows: Optional[bool] = None
         _gemVersion: Optional[int] = None  # the gem's version, passed by the backend; never saved
-        _inputRelations: Optional[List[Optional[str]]] = None  # set by Prophecy's planner when the input is split
+        # Set by Prophecy's planner when the input is split: one relation per input port. Data Cleansing has one port and
+        # the planner sets the list only when a port has a relation, so the entry is always a string. Not
+        # Optional[List[Optional[str]]]: edweb's property parser can't type an Optional nested in an Optional (None.get)
+        # and drops the whole gem from the palette.
+        _inputRelations: Optional[List[str]] = None
 
     def get_relation_names(self, component: Component, context: SqlContext):
         relation_name = []
