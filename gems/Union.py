@@ -11,7 +11,7 @@ from prophecy.cb.ui.uispec import *
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import col, lit
 
-# The custom atoms (CustomAtom, PortColumnMapping) and the rules / migrate API arrived in ComponentBuilderPython 1.8.88.
+# The custom atom (CustomAtom) and the rules / migrate API arrived in ComponentBuilderPython 1.8.88.
 # On an older CBP the module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what
 # they need.
 _NEEDS_CBP = "The Union gem needs ComponentBuilderPython 1.8.88 or later"
@@ -19,10 +19,6 @@ try:
     from prophecy.cb.ui.uispec import CustomAtom
 except ImportError:  # older CBP
     CustomAtom = None
-try:
-    from prophecy.cb.ui.uispec import PortColumnMapping
-except ImportError:  # older CBP
-    PortColumnMapping = None
 try:
     from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
                                                   PropertyRule, all_of, any_of)
@@ -335,34 +331,44 @@ class Union(MacroSpec):
             return CustomAtom("Atoms.Switch", bindings={"checked": prop},
                               properties={"label": label, **extra, "defaultValue": DEFAULTS[prop]})
 
-        if PortColumnMapping is not None:
-            mapping = PortColumnMapping()
-        else:
-            mapping = CustomAtom("Atoms.PortColumnMapping", bindings={
-                "columnMapping": "columnMapping", "stackOrder": "stackOrder", "ports": "component.ports.inputs"},
-                properties={"title": "Column mapping",
-                            "hint": "One row per output column. Leave an input empty to fill it with NULL."})
+        # Gaps are theme space variables: the gem panel rewrites rem and px gaps to smaller values.
+        def space(n):
+            return f"var(--var-spaces-x{n})"
+
+        # Side by side on a wide panel, one per line under 900px
+        def fluid(element):
+            return StackLayout(gap="0", style={"flex": "0 1 calc((900px - 100%) * 999)", "minWidth": "fit-content",
+                                               "maxWidth": "100%"}).addElement(element)
+
+        # The input columns are headed by the upstream gem's label (labels), not the port slug
+        mapping = CustomAtom("Atoms.PortColumnMapping", bindings={
+            "columnMapping": "columnMapping", "stackOrder": "stackOrder", "ports": "component.ports.inputs",
+            "labels": "labels"},
+            properties={"title": "Column mapping",
+                        "hint": "One row per output column. Leave an input empty to fill it with NULL."})
 
         column_match = PropExpr("component.properties.columnMatch")
-        lineup = (StackLayout(gap="1rem")
-                  .addElement(title("Line up columns", "sm15", "semiBold"))
-                  .addElement(toggle_group("Match columns", "columnMatch", [
-                      ("By name", MATCH_NAME, "Columns with the same name go together."),
-                      ("By position", MATCH_POSITION,
-                       "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
-                      ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")]))
-                  .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
-                              .then(mapping)
-                              .otherwise(toggle_group("Columns to keep", "keepColumns", [
-                                  ("All columns", KEEP_ALL,
-                                   "A column missing from an input is left empty for its rows."),
-                                  ("Only columns in every input", KEEP_COMMON,
-                                   "Columns that some input lacks are dropped.")])))
-                  .addElement(toggle_group("If the inputs have different columns", "onMismatch", [
-                      ("Warn and continue", MISMATCH_WARN,
-                       "The run continues and a warning lists the columns that are missing somewhere."),
-                      ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
-                      ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")]))
+        choices = (StackLayout(gap=space(12), direction="horizontal", alignY="start", style={"flexWrap": "wrap"})
+                   .addElement(fluid(toggle_group("Match columns", "columnMatch", [
+                       ("By name", MATCH_NAME, "Columns with the same name go together."),
+                       ("By position", MATCH_POSITION,
+                        "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
+                       ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")])))
+                   .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
+                               .then(StackLayout(gap="0", width="100%").addElement(mapping))
+                               .otherwise(fluid(toggle_group("Columns to keep", "keepColumns", [
+                                   ("All columns", KEEP_ALL,
+                                    "A column missing from an input is left empty for its rows."),
+                                   ("Only columns in every input", KEEP_COMMON,
+                                    "Columns that some input lacks are dropped.")]))))
+                   .addElement(fluid(toggle_group("If the inputs have different columns", "onMismatch", [
+                       ("Warn and continue", MISMATCH_WARN,
+                        "The run continues and a warning lists the columns that are missing somewhere."),
+                       ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
+                       ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")]))))
+        lineup = (StackLayout(gap=space(12))
+                  .addElement(title("Line up columns", "sm", "semiBold"))
+                  .addElement(choices)
                   .addElement(Condition().ifNotEqual(column_match, StringExpr(MATCH_MANUAL))
                               .then(switch("Read columns when the pipeline runs", "dynamicColumns",
                                            hint="Picks up columns added upstream without reopening this gem. "
@@ -373,44 +379,61 @@ class Union(MacroSpec):
             "title": "", "newDesign": True, "selectMode": "always", "rowActions": [], "allowAddRow": False,
             "placeholderRows": 0, "newRowLabel": "Input", "newRowData": None, "footer": [],
             "rowDetailsTemplate": [], "tableToolbar": {"search": False, "rowNoun": "input"},
-            "columns": [{"key": "port", "label": "Dataset", "width": "1fr"}]})
-        stacking = (StackLayout(gap="0.5rem")
-                    .addElement(StackLayout(gap="0.375rem", direction="horizontal", alignY="baseline")
+            # each row shows as "upstream gem label (in0)"; the entry stays {port}
+            "columns": [{"key": "port", "label": "Dataset", "width": "1fr", "component": {
+                "kind": "Atoms.PortDatasetLabel",
+                "properties": {"ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}}]})
+        stacking = (StackLayout(gap=space(8))
+                    .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="baseline")
                                 .addElement(title("Stacking order", "xs", "semiBold", "var(--var-colors-gray700)"))
                                 .addElement(title("Select a row and move it up or down.", "xs", "normal",
                                                   "var(--var-colors-gray500)")))
                     .addElement(order_table))
 
-        rows = (StackLayout(gap="1rem")
-                .addElement(title("Rows", "sm15", "semiBold"))
-                .addElement(StackLayout(gap="0.25rem")
-                            .addElement(switch("Set the stacking order", "setStackOrder", resetProperties=[
-                                {"property": "component.properties.stackOrder", "value": []}]))
-                            .addElement(StackLayout(gap="0", padding="0 0 0 2.25rem")
-                                        .addElement(title("Otherwise rows are stacked top port first.", "xs",
-                                                          "normal", "var(--var-colors-gray500)"))))
+        # Each branch builds its own controls, so no element appears twice in the spec
+        order_help = "Otherwise rows are stacked top port first."
+        reset_order = [{"property": "component.properties.stackOrder", "value": []}]
+
+        def dedupe():
+            return switch("Remove duplicate rows", "preserveDuplicates", inverted=True,
+                          hint="Keeps the first of any rows that are identical in every column.", hintStyle="icon")
+
+        def source():
+            return switch("Add a column naming the source", "addSourceColumn",
+                          hint="Shows which input each row came from.", hintStyle="icon")
+
+        def source_name():
+            return (Condition().ifEqual(PropExpr("component.properties.addSourceColumn"), BooleanExpr(True))
+                    .then(StackLayout(gap="0", width="200px")
+                          .addElement(CustomAtom("Atoms.TextBox", bindings={"value": "sourceColumnName"},
+                                                 properties={"title": "Source column name",
+                                                             "placeholder": "source",
+                                                             "defaultValue": DEFAULTS["sourceColumnName"]}))))
+
+        order_on = (StackLayout(gap=space(12))
+                    .addElement(switch("Set the stacking order", "setStackOrder", helpText=order_help,
+                                       resetProperties=reset_order))
+                    .addElement(stacking)
+                    .addElement(ColumnsLayout(gap=space(12)).addColumn(dedupe(), "1fr").addColumn(source(), "1fr"))
+                    .addElement(source_name()))
+        order_off = (ColumnsLayout(gap=space(12))
+                     .addColumn(StackLayout(gap=space(12))
+                                .addElement(switch("Set the stacking order", "setStackOrder", hint=order_help,
+                                                   hintStyle="icon", resetProperties=reset_order))
+                                .addElement(source())
+                                .addElement(source_name()), "1fr")
+                     .addColumn(dedupe(), "1fr"))
+
+        rows = (StackLayout(gap=space(16))
+                .addElement(title("Rows", "sm", "semiBold"))
                 .addElement(Condition().ifEqual(PropExpr("component.properties.setStackOrder"), BooleanExpr(True))
-                            .then(stacking))
-                .addElement(ColumnsLayout(gap="1.5rem")
-                            .addColumn(switch("Remove duplicate rows", "preserveDuplicates", inverted=True,
-                                              hint="Keeps the first of any rows that are identical in every column.",
-                                              hintStyle="icon"), "1fr")
-                            .addColumn(switch("Add a column naming the source", "addSourceColumn",
-                                              hint="Shows which input each row came from.", hintStyle="icon"),
-                                       "1fr"))
-                .addElement(Condition().ifEqual(PropExpr("component.properties.addSourceColumn"), BooleanExpr(True))
-                            .then(ColumnsLayout(gap="1.5rem")
-                                  .addColumn(CustomAtom("Atoms.TextBox", bindings={"value": "sourceColumnName"},
-                                                        properties={"title": "Source column name",
-                                                                    "placeholder": "source",
-                                                                    "defaultValue": DEFAULTS["sourceColumnName"]}),
-                                             "1fr")
-                                  .addColumn(None, "1fr"))))
+                            .then(order_on)
+                            .otherwise(order_off)))
 
         return Dialog("Union").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(minInputPorts=2, allowInputAddOrDelete=True, allowInputRename=True), "content")
-            .addColumn(StackLayout(gap="2rem").addElement(lineup).addElement(rows), "5fr")
+            .addColumn(StackLayout(gap=space(20)).addElement(lineup).addElement(rows), "5fr")
         )
 
     # ------------------------------------------------------------------------------------------ helpers

@@ -87,8 +87,8 @@ def _without_ids(node):
 
 
 def test_dialog_is_the_frontend_spec(gem):
-    """files/union-dialog.json (the frontend's uiSpec) plus the "Read columns when the pipeline runs" switch,
-    ignoring element ids (CBP numbers them itself)."""
+    """union_dialog.json: the dialog after the spacing review against the Canvas v5 prototype, ignoring element ids
+    (CBP numbers them itself)."""
     expected = json.load(open(os.path.join(HERE, "union_dialog.json")))
     assert _without_ids(gem.dialog().json()) == _without_ids(expected)
 
@@ -110,6 +110,47 @@ def _bound_controls(node, out=None):
         for v in node:
             _bound_controls(v, out)
     return out
+
+
+def _nodes(node, out=None):
+    out = [] if out is None else out
+    if isinstance(node, dict):
+        if "kind" in node:
+            out.append(node)
+        for v in node.values():
+            _nodes(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _nodes(v, out)
+    return out
+
+
+def test_dialog_layout_follows_the_spacing_review(gem):
+    """Sudhanshu's spacing review: theme space variables for every gap, sm section titles, the three choices in one
+    wrapping row, the stacking-order switch's help in the switch, labelled mapping and stacking-order rows."""
+    nodes = _nodes(gem.dialog().json())
+    stacks = [n["properties"] for n in nodes if n["kind"] == "Layouts.Stack"]
+    gaps = {p["gap"] for p in stacks} | {n["properties"]["gap"] for n in nodes if n["kind"] == "Layouts.Columns"}
+    assert gaps - {"0", "1rem"} <= {"var(--var-spaces-x%d)" % i for i in (6, 8, 12, 16, 20)}, gaps
+    titles = {n["properties"]["title"]: n["properties"] for n in nodes if n["kind"] == "Atoms.Title"}
+    assert titles["Line up columns"]["level"] == titles["Rows"]["level"] == "sm"
+    assert "Otherwise rows are stacked top port first." not in titles
+    row = next(p for p in stacks if p.get("style") == {"flexWrap": "wrap"})
+    assert (row["direction"], row["alignY"], row["gap"]) == ("horizontal", "start", "var(--var-spaces-x12)")
+    fluid = [p for p in stacks if p.get("style", {}).get("flex") == "0 1 calc((900px - 100%) * 999)"]
+    assert len(fluid) == 3
+    order_switches = [n["properties"] for n in nodes
+                      if n["kind"] == "Atoms.Switch" and n["properties"]["label"] == "Set the stacking order"]
+    assert [s.get("helpText") for s in order_switches] == ["Otherwise rows are stacked top port first.", None]
+    assert order_switches[1]["hint"] == "Otherwise rows are stacked top port first."
+    assert all(s["resetProperties"] == [{"property": "component.properties.stackOrder", "value": []}]
+               for s in order_switches)
+    mapping = next(n["properties"] for n in nodes if n["kind"] == "Atoms.PortColumnMapping")
+    assert mapping["labels"] == "${component.properties.labels}"
+    table = next(n["properties"] for n in nodes if n["kind"] == "Atoms.CodeTable")
+    assert table["columns"][0]["component"] == {"kind": "Atoms.PortDatasetLabel", "properties": {
+        "ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}
+    assert any(p.get("width") == "200px" for p in stacks)
 
 
 def test_every_control_shows_the_new_gem_default(gem, mod):
