@@ -21,17 +21,10 @@ try:
 except ImportError:  # older CBP
     CustomAtom = None
 
-# Gem version (Ram's gem versions: a gem saved without one is at version 1). A version-1 gem (saved before the
-# redesign) gets the original 19 positional arguments from apply(), exactly as before. A version-2 gem (new, or
-# upgraded with migrateUp) writes named arguments, always with escapeTextValue=true, which is also how loadProperties
-# recognises the named form when the code is read back. The backend passes the process's version to the gem's code as
-# the transient `_gemVersion` property (absent for version 1).
-DC_VERSION = 2
-
-
-def dc_is_v2(props) -> bool:
-    """Whether the backend passed version 2 or later with these properties."""
-    return (getattr(props, "_gemVersion", None) or 1) >= DC_VERSION
+# No gem version (the gem stays at version 1, no migration, no banner): an old gem, saved before the redesign, has
+# none of DC_NEW_FIELDS set and gets the original 19 positional arguments from apply(), exactly as before. A gem with
+# any of them set (a new gem starts with newGemProperties) writes named arguments, always with escapeTextValue=true,
+# which is also how loadProperties recognises the named form when the code is read back.
 
 # Empty-value modes. None (an old gem, or a setting never picked) means: what the original flag and value say.
 TEXT_MODES = ["leave", "nullToBlank", "blankToNull", "nullToCustom"]
@@ -50,7 +43,7 @@ DC_NEW_GEM_PROPERTIES = {
     "trimWhiteSpace": True,
 }
 
-# The properties added with the version; set on a gem only once it carries the version.
+# The properties added with the redesign; any of them set means the gem writes the named form.
 DC_NEW_FIELDS = ["textEmptyMode", "numberEmptyMode", "dateEmptyMode", "timeEmptyMode", "removeInvisibleCharacters",
                  "removeHtmlTags", "lettersToKeep", "numbersToKeep", "punctuationToKeep", "cleanNewColumns",
                  "excludedColumns", "removeColumnNullAllRows"]
@@ -114,8 +107,6 @@ class DataCleansing(MacroSpec):
         ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = True
-    # The shape of the properties this code reads (Ram's gem versions); a version-1 gem keeps its positional call.
-    version: int = 2
     newGemProperties = DC_NEW_GEM_PROPERTIES
     isDynamicOutput = DC_DYNAMIC_RULE
     materializedInputPorts = DC_SPLIT_INPUT
@@ -161,7 +152,6 @@ class DataCleansing(MacroSpec):
         cleanNewColumns: Optional[bool] = None  # clean every input column except excludedColumns, new ones too
         excludedColumns: Optional[List[str]] = None
         removeColumnNullAllRows: Optional[bool] = None
-        _gemVersion: Optional[int] = None  # the gem's version, passed by the backend; never saved
         # Set by Prophecy's planner when the input is split: one relation per input port. Data Cleansing has one port and
         # the planner sets the list only when a port has a relation, so the entry is always a string. Not
         # Optional[List[Optional[str]]]: edweb's property parser can't type an Optional nested in an Optional (None.get)
@@ -187,19 +177,6 @@ class DataCleansing(MacroSpec):
     def _is_empty_schema(schema) -> bool:
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
-
-    # Version 1 -> 2 only adds optional settings: a version-1 gem's properties read as version 2 unchanged (an unset
-    # new setting means what the original flags say), so the upgrade keeps them; the gem then writes the named call,
-    # which returns the same rows. Down drops the settings version 1 doesn't have.
-    def migrateUp(self, properties: dict, fromVersion: int) -> dict:
-        return dict(properties)
-
-    def migrateDown(self, properties: dict, fromVersion: int) -> dict:
-        migrated = dict(properties)
-        if fromVersion == 2:
-            for name in DC_NEW_FIELDS:
-                migrated.pop(name, None)
-        return migrated
 
     def dialog(self) -> Dialog:
         if CustomAtom is None:
@@ -611,8 +588,8 @@ class DataCleansing(MacroSpec):
                 )
             )
 
-        # checks of the redesigned dialog, for gems that carry the version
-        if dc_is_v2(props):
+        # checks of the redesigned dialog, for gems that use its settings
+        if self._uses_named_form(props):
             if props.textEmptyMode == "nullToCustom" and (props.replaceNullTextWith or "") == "":
                 diagnostics.append(Diagnostic("component.properties.replaceNullTextWith",
                                               "Enter the value that replaces NULL in text columns.",
@@ -683,9 +660,7 @@ class DataCleansing(MacroSpec):
 
     @staticmethod
     def _uses_named_form(props) -> bool:
-        """A gem with the version, or one that has any setting added with it, writes the named form."""
-        if dc_is_v2(props):
-            return True
+        """A gem with any setting added with the redesign writes the named form."""
         for name in DC_NEW_FIELDS:
             if getattr(props, name, None) is not None:
                 return True
@@ -884,7 +859,6 @@ class DataCleansing(MacroSpec):
         for name in ["removeInvisibleCharacters", "removeHtmlTags", "cleanNewColumns", "removeColumnNullAllRows"]:
             settings[name] = flag(name)
         settings["excludedColumns"] = names("excludedColumns")
-        settings["_gemVersion"] = DC_VERSION if flag("escapeTextValue") else None
         return settings
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
