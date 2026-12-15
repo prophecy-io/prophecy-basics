@@ -225,9 +225,9 @@ def _relation_text(relation) -> str:
 
 
 def _argument_text(name, value) -> str:
-    if name == "input_relations":
-        return f"{name}={value}"
-    return value
+    """Every argument as name=value, so the call reads on its own; code to visual maps name=value arguments by name
+    (and still maps bare ones by position, as calls saved before were written)."""
+    return f"{name}={value}"
 
 
 def _row_sources(row) -> Dict[str, str]:

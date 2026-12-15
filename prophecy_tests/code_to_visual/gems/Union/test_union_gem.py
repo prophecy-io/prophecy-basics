@@ -2,11 +2,14 @@
 loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate, migrateUp and
 applyPython. Needs ComponentBuilderPython 1.8.88 (custom atoms, rules, migrate API); skipped on an older CBP.
 """
+import ast
 import dataclasses
 import importlib.util
 import json
 import os
 import sys
+
+import re
 
 import pytest
 
@@ -187,8 +190,10 @@ def test_a_new_gem_writes_the_defaults(gem, mod):
     props = mod.Union.UnionProperties(relation_name=["a", "b"], labels=["A", "B"], slugs=["in0", "in1"],
                                       schemas=[json.dumps(fields("id")), json.dumps(fields("id"))])
     code = gem.apply(props)
-    assert code.endswith("['in0', 'in1'], 'name', 'all', 'warn', [], [], true, '', true) }}"), code
-    assert "input_relations" not in code
+    assert code == ("{{ prophecy_basics.Union(relation_name=['a', 'b'], labels=['A', 'B'], schemas=%s, "
+                    "slugs=['in0', 'in1'], columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], "
+                    "stackOrder=[], preserveDuplicates=true, sourceColumnName='', dynamicColumns=true) }}"
+                    % [json.dumps(fields("id")), json.dumps(fields("id"))]), code
     reopened = _reload(gem, props)
     assert (reopened.columnMatch, reopened.keepColumns, reopened.onMismatch, reopened.preserveDuplicates,
             reopened.addSourceColumn, reopened.dynamicColumns, reopened.setStackOrder) == \
@@ -206,7 +211,7 @@ def test_apply_load_round_trip_every_setting(gem, mod):
         preserveDuplicates=False, addSourceColumn=True, sourceColumnName="src", dynamicColumns=False,
         _inputRelations=["ref('m__a')", None, "source('s', 't')"])
     code = gem.apply(props)
-    assert code.endswith(", false, input_relations=[ref('m__a'), none, source('s', 't')]) }}"), code
+    assert code.endswith(", dynamicColumns=false, input_relations=[ref('m__a'), none, source('s', 't')]) }}"), code
     assert gem.unloadProperties(props).parameters[-1].name == "input_relations"
     reopened = _reload(gem, props)
     assert reopened._inputRelations == []
@@ -225,7 +230,72 @@ def test_the_mapping_is_written_only_for_manual(gem, mod):
     props = mod.Union.UnionProperties(relation_name=["a", "b"], slugs=["in0", "in1"], columnMatch="name",
                                       columnMapping=[mod.ColumnMappingRow(output="x", sources={"in0": "x"})],
                                       setStackOrder=False, stackOrder=[mod.StackOrderEntry(port="in1")])
-    assert "'name', 'all', 'warn', [], [], true" in gem.apply(props)
+    assert "columnMatch='name', keepColumns='all', onMismatch='warn', columnMapping=[], stackOrder=[], " \
+           "preserveDuplicates=true" in gem.apply(props)
+
+
+# --------------------------------------------------------------------------- the call as code to visual reads it
+
+_UNION_SQL = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "macros", "Union.sql")
+
+
+def _signature():
+    args = re.search(r"\{% macro Union\((.*?)\)\s*-?%\}", open(_UNION_SQL).read(), re.S).group(1)
+    return [a.split("=")[0].strip() for a in args.split(",")]
+
+
+def _code_to_visual(code):
+    """The parameters the backend reads from a saved call (Macro.scala, loading a macro call): a name=value argument
+    by its name, a bare one by the name at its position in the macro's signature."""
+    call = ast.parse(code.strip()[2:-2].strip(), mode="eval").body
+    names = _signature()
+    params = [MacroParameter(names[i], ast.get_source_segment(code.strip()[2:-2].strip(), a))
+              for i, a in enumerate(call.args)]
+    params += [MacroParameter(k.arg, ast.get_source_segment(code.strip()[2:-2].strip(), k.value))
+               for k in call.keywords]
+    return BasicMacroProperties(macroName="Union", projectName="prophecy_basics", parameters=params)
+
+
+def _every_setting(mod):
+    return mod.Union.UnionProperties(
+        relation_name=["a", "b", "c"], labels=["A", "B's", "C"], slugs=["in0", "x", "in2"],
+        schemas=[json.dumps(fields("id")), json.dumps(fields("ID", "v")), ""],
+        columnMatch="manual", keepColumns="common", onMismatch="ignore",
+        columnMapping=[mod.ColumnMappingRow(output="id", sources={"in0": "id", "x": "ID", "in2": ""})],
+        setStackOrder=True, stackOrder=[mod.StackOrderEntry(port="in2"), mod.StackOrderEntry(port="in0")],
+        preserveDuplicates=False, addSourceColumn=True, sourceColumnName="src", dynamicColumns=False)
+
+
+def test_every_argument_is_named_in_the_macros_order(gem, mod):
+    """apply() and unloadProperties() name every argument, in the order of macros/Union.sql's signature."""
+    # input_relations, the signature's last name, is written only when the planner split an input
+    for props, names in ((mod.Union.UnionProperties(relation_name=["a", "b"]), _signature()[:-1]),
+                         (dataclasses.replace(_every_setting(mod), _inputRelations=["ref('m__a')", None, None]),
+                          _signature())):
+        call = ast.parse(gem.apply(props)[2:-2].strip(), mode="eval").body
+        assert call.args == []
+        assert [k.arg for k in call.keywords] == names
+        assert [p.name for p in gem.unloadProperties(props).parameters] == names
+
+
+def test_a_named_call_loads_back(gem, mod):
+    props = _every_setting(mod)
+    code = gem.apply(props)
+    assert gem.loadProperties(_code_to_visual(code)) == _reload(gem, props)
+    assert gem.apply(gem.loadProperties(_code_to_visual(code))) == code
+
+
+def test_a_positional_call_saved_before_still_loads(gem, mod):
+    """Calls written before every argument was named (all positional, input_relations as a keyword) read back as the
+    same settings, and are written named from then on."""
+    props = _every_setting(mod)
+    named = gem.apply(props)
+    values = [p.value for p in gem.unloadProperties(props).parameters]
+    positional = "{{ prophecy_basics.Union(" + ", ".join(values) + ") }}"
+    split = "{{ prophecy_basics.Union(" + ", ".join(values) + ", input_relations=[ref('m__a'), none, none]) }}"
+    assert gem.loadProperties(_code_to_visual(positional)) == gem.loadProperties(_code_to_visual(named))
+    assert gem.loadProperties(_code_to_visual(split)) == gem.loadProperties(_code_to_visual(named))
+    assert gem.apply(gem.loadProperties(_code_to_visual(positional))) == named
 
 
 # ---------------------------------------------------------------------------------------------- onChange
