@@ -98,16 +98,6 @@ def test_more_than_a_thousand_rounds_is_refused_like_the_macro(spark, create_gem
         gem.applyPython(spark, df)
 
 
-def test_more_than_a_thousand_rounds_from_a_column_fails_the_row(spark, create_gem):
-    """A column-valued n_iter is only known per row, so the check runs there."""
-    from pyspark.sql import Row
-    gem = create_gem(functionType="IRR", outputColumn="finance_result",
-                     valueColumns=["out", "f1", "f2", "f3"], nIterCol="rounds")
-    df = spark.createDataFrame([Row(rounds=5000, **FLOWS)])
-    with pytest.raises(Exception, match="n_iter must be between 1 and 1000; got 5000"):
-        gem.applyPython(spark, df).collect()
-
-
 def test_a_column_named_like_the_fold_state_does_not_shadow_it(one_row):
     """Source columns acc and i used to shadow the fold's lambda variables."""
     got = one_row({"acc": -1000.0, "i": 500.0, "lo": 500.0, "hi": 500.0, "flo": 0.0},

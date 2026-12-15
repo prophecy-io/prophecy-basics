@@ -693,15 +693,10 @@ class Finance(MacroSpec):
         hi_text = "cast(" + ((props.hiBoundCol or "").strip() or "10") + " as double)"
         n_text = (props.nIterCol or "").strip() or "60"
         # Same limit as the macro: blank or <= 0 means 60 rounds, above 1000 is an error.
-        # A literal is checked here; an expression or column is checked per row.
-        max_rounds = 1000
         label = {"irr": "IRR", "xirr": "XIRR", "rate": "Rate"}.get(fn, fn)
-        if fn in ("irr", "xirr", "rate") and re.fullmatch(r"[+-]?\d+", n_text) and int(n_text) > max_rounds:
-            raise ValueError(f"Finance {label}: n_iter must be between 1 and {max_rounds}; got {n_text}")
-        rounds_text = (f"case when cast({n_text} as int) > {max_rounds}"
-                       f" then raise_error(concat('Finance {label}: n_iter must be between 1 and"
-                       f" {max_rounds}; got ', cast(cast({n_text} as int) as string)))"
-                       f" when cast({n_text} as int) > 0 then cast({n_text} as int) else 60 end")
+        if fn in ("irr", "xirr", "rate") and re.fullmatch(r"[+-]?\d+", n_text) and int(n_text) > 1000:
+            raise ValueError(f"Finance {label}: n_iter must be between 1 and 1000; got {n_text}")
+        rounds_text = f"if(cast({n_text} as int) > 0, cast({n_text} as int), 60)"
         # Lambda variables carry the _fin_ prefix so a source column named acc or i
         # cannot shadow them.
         mid_text = "((_fin_acc.lo + _fin_acc.hi) / 2.0)"

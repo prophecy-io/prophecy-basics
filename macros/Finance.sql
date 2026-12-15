@@ -39,7 +39,8 @@
   Adapter Support:
     - default__ (Databricks), snowflake__, bigquery__, duckdb__
 
-    Each adapter is self-contained. They differ in how many days lie between two
+    The adapters share the IRR / XIRR / Rate input checks (finance_solver_inputs, below)
+    and are otherwise self-contained. They differ in how many days lie between two
     dates, which keyword drops a column from SELECT *, and how IRR / XIRR / Rate fold
     the bisection (see above).
 
@@ -117,6 +118,46 @@
     n_iter)) }}
 {% endmacro %}
 
+{#- Input checks shared by every adapter's IRR / XIRR / Rate. Internal to Finance.
+
+    Raises a compile error when there is nothing to solve (a blank value_list, every
+    value_list entry a literal zero, or Rate with pmt, pv and fv all blank or zero) or
+    when n_iter is above 1000. Column values are not known here, so only literal
+    arguments are checked; 0, 0.0, -0 and (0) count as zero.
+
+    Returns {'n': rounds (blank or <= 0 means 60), 'null_guard': a SQL condition that is
+    true when an input is NULL, so the result can be NULL as in the gem's Spark code}. -#}
+{%- macro finance_solver_inputs(fn, cols, nper, pmt, pv, fv, pay_type, n_iter) -%}
+{%- set label = {'irr': 'IRR', 'rate': 'Rate', 'xirr': 'XIRR'}[fn] -%}
+{%- set given = [] -%}
+{%- set nonzero = [] -%}
+{%- for a in (cols if fn != 'rate' else [pmt, pv, fv]) -%}
+    {%- set s = a | default('', true) | string | replace(' ', '') -%}
+    {%- if s != '' -%}
+        {%- do given.append(s) -%}
+        {%- if (s | replace('(', '') | replace(')', '') | float(1)) != 0 -%}{%- do nonzero.append(s) -%}{%- endif -%}
+    {%- endif -%}
+{%- endfor -%}
+{%- if fn != 'rate' and given | length == 0 -%}
+    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": select at least one cash-flow column (value_list); got none.") }}
+{%- elif fn != 'rate' and nonzero | length == 0 -%}
+    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": every cash-flow entry in value_list is a literal zero, so there is no rate to solve for.") }}
+{%- elif fn == 'rate' and nonzero | length == 0 -%}
+    {{ exceptions.raise_compiler_error("Finance Rate: pmt, pv and fv are all blank or zero, so every rate solves it; set at least one of them.") }}
+{%- endif -%}
+{%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
+{%- if n_req > 1000 -%}
+    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": n_iter must be between 1 and 1000; got " ~ (n_iter | trim) ~ ".") }}
+{%- endif -%}
+{%- set null_checks = [] -%}
+{%- for a in (cols if fn != 'rate' else [nper, pmt, pv, fv, pay_type]) -%}
+    {%- set a = a | default('', true) | string | trim -%}
+    {%- if a != '' -%}{%- do null_checks.append('(' ~ a ~ ') is null') -%}{%- endif -%}
+{%- endfor -%}
+{{ return({'n': n_req if n_req > 0 else 60, 'null_guard': null_checks | join(' or ')}) }}
+{%- endmacro -%}
+
+
 
 {%- macro default__Finance(
     relation_name,
@@ -177,49 +218,9 @@
 
 {%- if fn in ['irr', 'rate', 'xirr'] -%}
 
-{%- set label = {'irr': 'IRR', 'rate': 'Rate', 'xirr': 'XIRR'}[fn] -%}
-
-{# Refuse inputs that leave nothing to solve. The objective would be zero for every
-   rate and the bisection would walk to the upper bound. A literal zero is an argument
-   that, without spaces and surrounding parentheses, is an optional sign followed by
-   zeros and at most one decimal point: 0, 0.0, -0, (0). Column values are not known
-   here, so only the literal arguments are checked. #}
-{%- set given = [] -%}
-{%- set nonzero = [] -%}
-{%- for a in (cols if fn != 'rate' else [pmt, pv, fv]) -%}
-    {%- set ns = namespace(s=((a | default('', true) | string) | replace(' ', '') | trim)) -%}
-    {%- if ns.s != '' -%}
-        {%- do given.append(a | trim) -%}
-        {%- for _ in range(ns.s | length) -%}
-            {%- if ns.s[:1] == '(' and ns.s[-1:] == ')' -%}{%- set ns.s = ns.s[1:-1] -%}{%- endif -%}
-        {%- endfor -%}
-        {%- set digits = ns.s[1:] if ns.s[:1] in ['+', '-'] else ns.s -%}
-        {%- if not ('0' in digits and (digits | replace('0', '')) in ['', '.']) -%}
-            {%- do nonzero.append(a | trim) -%}
-        {%- endif -%}
-    {%- endif -%}
-{%- endfor -%}
-{%- if fn != 'rate' and given | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": select at least one cash-flow column (value_list); got none.") }}
-{%- elif fn != 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": every cash-flow entry in value_list is a literal zero, so there is no rate to solve for.") }}
-{%- elif fn == 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance Rate: pmt, pv and fv are all blank or zero, so every rate solves it; set at least one of them.") }}
-{%- endif -%}
-
-{%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
-{%- if n_req > 1000 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": n_iter must be between 1 and 1000; got " ~ (n_iter | trim) ~ ".") }}
-{%- endif -%}
-{%- set N = n_req if n_req > 0 else 60 -%}
-
-{# A NULL input gives a NULL result, as in the gem's Spark code, rather than a bound. #}
-{%- set null_checks = [] -%}
-{%- for a in (cols if fn != 'rate' else [nper, pmt, pv, fv, pay_type]) -%}
-    {%- set a = a | default('', true) | string | trim -%}
-    {%- if a != '' -%}{%- do null_checks.append('(' ~ a ~ ') is null') -%}{%- endif -%}
-{%- endfor -%}
-{%- set null_guard = null_checks | join(' or ') -%}
+{%- set solver = prophecy_basics.finance_solver_inputs(fn, cols, nper, pmt, pv, fv, pay_type, n_iter) -%}
+{%- set N = solver.n -%}
+{%- set null_guard = solver.null_guard -%}
 
 {%- set lo_val = 'cast((' ~ (lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99') ~ ') as double)' -%}
 {%- set hi_val = 'cast((' ~ (hi_bound if (hi_bound and hi_bound | trim != '') else '10') ~ ') as double)' -%}
@@ -397,49 +398,9 @@ from {{ src }}
 
 {%- if fn in ['irr', 'rate', 'xirr'] -%}
 
-{%- set label = {'irr': 'IRR', 'rate': 'Rate', 'xirr': 'XIRR'}[fn] -%}
-
-{# Refuse inputs that leave nothing to solve. The objective would be zero for every
-   rate and the bisection would walk to the upper bound. A literal zero is an argument
-   that, without spaces and surrounding parentheses, is an optional sign followed by
-   zeros and at most one decimal point: 0, 0.0, -0, (0). Column values are not known
-   here, so only the literal arguments are checked. #}
-{%- set given = [] -%}
-{%- set nonzero = [] -%}
-{%- for a in (cols if fn != 'rate' else [pmt, pv, fv]) -%}
-    {%- set ns = namespace(s=((a | default('', true) | string) | replace(' ', '') | trim)) -%}
-    {%- if ns.s != '' -%}
-        {%- do given.append(a | trim) -%}
-        {%- for _ in range(ns.s | length) -%}
-            {%- if ns.s[:1] == '(' and ns.s[-1:] == ')' -%}{%- set ns.s = ns.s[1:-1] -%}{%- endif -%}
-        {%- endfor -%}
-        {%- set digits = ns.s[1:] if ns.s[:1] in ['+', '-'] else ns.s -%}
-        {%- if not ('0' in digits and (digits | replace('0', '')) in ['', '.']) -%}
-            {%- do nonzero.append(a | trim) -%}
-        {%- endif -%}
-    {%- endif -%}
-{%- endfor -%}
-{%- if fn != 'rate' and given | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": select at least one cash-flow column (value_list); got none.") }}
-{%- elif fn != 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": every cash-flow entry in value_list is a literal zero, so there is no rate to solve for.") }}
-{%- elif fn == 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance Rate: pmt, pv and fv are all blank or zero, so every rate solves it; set at least one of them.") }}
-{%- endif -%}
-
-{%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
-{%- if n_req > 1000 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": n_iter must be between 1 and 1000; got " ~ (n_iter | trim) ~ ".") }}
-{%- endif -%}
-{%- set N = n_req if n_req > 0 else 60 -%}
-
-{# A NULL input gives a NULL result, as in the gem's Spark code, rather than a bound. #}
-{%- set null_checks = [] -%}
-{%- for a in (cols if fn != 'rate' else [nper, pmt, pv, fv, pay_type]) -%}
-    {%- set a = a | default('', true) | string | trim -%}
-    {%- if a != '' -%}{%- do null_checks.append('(' ~ a ~ ') is null') -%}{%- endif -%}
-{%- endfor -%}
-{%- set null_guard = null_checks | join(' or ') -%}
+{%- set solver = prophecy_basics.finance_solver_inputs(fn, cols, nper, pmt, pv, fv, pay_type, n_iter) -%}
+{%- set N = solver.n -%}
+{%- set null_guard = solver.null_guard -%}
 
 {%- set lo_val = 'cast((' ~ (lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99') ~ ') as double)' -%}
 {%- set hi_val = 'cast((' ~ (hi_bound if (hi_bound and hi_bound | trim != '') else '10') ~ ') as double)' -%}
@@ -619,49 +580,9 @@ from {{ src }}
 
 {%- if fn in ['irr', 'rate', 'xirr'] -%}
 
-{%- set label = {'irr': 'IRR', 'rate': 'Rate', 'xirr': 'XIRR'}[fn] -%}
-
-{# Refuse inputs that leave nothing to solve. The objective would be zero for every
-   rate and the bisection would walk to the upper bound. A literal zero is an argument
-   that, without spaces and surrounding parentheses, is an optional sign followed by
-   zeros and at most one decimal point: 0, 0.0, -0, (0). Column values are not known
-   here, so only the literal arguments are checked. #}
-{%- set given = [] -%}
-{%- set nonzero = [] -%}
-{%- for a in (cols if fn != 'rate' else [pmt, pv, fv]) -%}
-    {%- set ns = namespace(s=((a | default('', true) | string) | replace(' ', '') | trim)) -%}
-    {%- if ns.s != '' -%}
-        {%- do given.append(a | trim) -%}
-        {%- for _ in range(ns.s | length) -%}
-            {%- if ns.s[:1] == '(' and ns.s[-1:] == ')' -%}{%- set ns.s = ns.s[1:-1] -%}{%- endif -%}
-        {%- endfor -%}
-        {%- set digits = ns.s[1:] if ns.s[:1] in ['+', '-'] else ns.s -%}
-        {%- if not ('0' in digits and (digits | replace('0', '')) in ['', '.']) -%}
-            {%- do nonzero.append(a | trim) -%}
-        {%- endif -%}
-    {%- endif -%}
-{%- endfor -%}
-{%- if fn != 'rate' and given | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": select at least one cash-flow column (value_list); got none.") }}
-{%- elif fn != 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": every cash-flow entry in value_list is a literal zero, so there is no rate to solve for.") }}
-{%- elif fn == 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance Rate: pmt, pv and fv are all blank or zero, so every rate solves it; set at least one of them.") }}
-{%- endif -%}
-
-{%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
-{%- if n_req > 1000 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": n_iter must be between 1 and 1000; got " ~ (n_iter | trim) ~ ".") }}
-{%- endif -%}
-{%- set N = n_req if n_req > 0 else 60 -%}
-
-{# A NULL input gives a NULL result, as in the gem's Spark code, rather than a bound. #}
-{%- set null_checks = [] -%}
-{%- for a in (cols if fn != 'rate' else [nper, pmt, pv, fv, pay_type]) -%}
-    {%- set a = a | default('', true) | string | trim -%}
-    {%- if a != '' -%}{%- do null_checks.append('(' ~ a ~ ') is null') -%}{%- endif -%}
-{%- endfor -%}
-{%- set null_guard = null_checks | join(' or ') -%}
+{%- set solver = prophecy_basics.finance_solver_inputs(fn, cols, nper, pmt, pv, fv, pay_type, n_iter) -%}
+{%- set N = solver.n -%}
+{%- set null_guard = solver.null_guard -%}
 
 {# The objective the solver drives to zero, rendered once per bracket variable. #}
 {%- set obj = {} -%}
@@ -854,49 +775,9 @@ from {{ src }}
 
 {%- if fn in ['irr', 'rate', 'xirr'] -%}
 
-{%- set label = {'irr': 'IRR', 'rate': 'Rate', 'xirr': 'XIRR'}[fn] -%}
-
-{# Refuse inputs that leave nothing to solve. The objective would be zero for every
-   rate and the bisection would walk to the upper bound. A literal zero is an argument
-   that, without spaces and surrounding parentheses, is an optional sign followed by
-   zeros and at most one decimal point: 0, 0.0, -0, (0). Column values are not known
-   here, so only the literal arguments are checked. #}
-{%- set given = [] -%}
-{%- set nonzero = [] -%}
-{%- for a in (cols if fn != 'rate' else [pmt, pv, fv]) -%}
-    {%- set ns = namespace(s=((a | default('', true) | string) | replace(' ', '') | trim)) -%}
-    {%- if ns.s != '' -%}
-        {%- do given.append(a | trim) -%}
-        {%- for _ in range(ns.s | length) -%}
-            {%- if ns.s[:1] == '(' and ns.s[-1:] == ')' -%}{%- set ns.s = ns.s[1:-1] -%}{%- endif -%}
-        {%- endfor -%}
-        {%- set digits = ns.s[1:] if ns.s[:1] in ['+', '-'] else ns.s -%}
-        {%- if not ('0' in digits and (digits | replace('0', '')) in ['', '.']) -%}
-            {%- do nonzero.append(a | trim) -%}
-        {%- endif -%}
-    {%- endif -%}
-{%- endfor -%}
-{%- if fn != 'rate' and given | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": select at least one cash-flow column (value_list); got none.") }}
-{%- elif fn != 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": every cash-flow entry in value_list is a literal zero, so there is no rate to solve for.") }}
-{%- elif fn == 'rate' and nonzero | length == 0 -%}
-    {{ exceptions.raise_compiler_error("Finance Rate: pmt, pv and fv are all blank or zero, so every rate solves it; set at least one of them.") }}
-{%- endif -%}
-
-{%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
-{%- if n_req > 1000 -%}
-    {{ exceptions.raise_compiler_error("Finance " ~ label ~ ": n_iter must be between 1 and 1000; got " ~ (n_iter | trim) ~ ".") }}
-{%- endif -%}
-{%- set N = n_req if n_req > 0 else 60 -%}
-
-{# A NULL input gives a NULL result, as in the gem's Spark code, rather than a bound. #}
-{%- set null_checks = [] -%}
-{%- for a in (cols if fn != 'rate' else [nper, pmt, pv, fv, pay_type]) -%}
-    {%- set a = a | default('', true) | string | trim -%}
-    {%- if a != '' -%}{%- do null_checks.append('(' ~ a ~ ') is null') -%}{%- endif -%}
-{%- endfor -%}
-{%- set null_guard = null_checks | join(' or ') -%}
+{%- set solver = prophecy_basics.finance_solver_inputs(fn, cols, nper, pmt, pv, fv, pay_type, n_iter) -%}
+{%- set N = solver.n -%}
+{%- set null_guard = solver.null_guard -%}
 
 {%- set lo_val = 'cast((' ~ (lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99') ~ ') as double)' -%}
 {%- set hi_val = 'cast((' ~ (hi_bound if (hi_bound and hi_bound | trim != '') else '10') ~ ') as double)' -%}
