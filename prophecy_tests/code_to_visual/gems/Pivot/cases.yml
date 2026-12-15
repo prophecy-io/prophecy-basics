@@ -5,7 +5,7 @@ cases:
   - name: fixed_values_v1_shape
     properties:
       rows: [{ expression: { expression: region } }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: quarter } }
           valuesMode: fixed
           values: [{ expression: { expression: Q1 } }, { expression: { expression: Q2 }, alias: second }]
@@ -14,14 +14,14 @@ cases:
   - name: all_values
     properties:
       rows: [{ expression: { expression: region } }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: quarter } }
           valuesMode: all
       values: [{ calculation: sum, column: { expression: { expression: amount } } }]
   - name: several_columns_fields
     properties:
       rows: [{ expression: { expression: region }, alias: area }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: year } }
           valuesMode: all
         - column: { expression: { expression: quarter } }
@@ -33,7 +33,7 @@ cases:
   - name: custom_and_concat
     properties:
       rows: [{ expression: { expression: "*" } }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: quarter } }
           valuesMode: fixed
           values: [{ expression: { expression: Q1 } }]
@@ -47,7 +47,7 @@ cases:
   - name: totals_fill_names_filters
     properties:
       rows: [{ expression: { expression: region } }, { expression: { expression: product } }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: quarter } }
           valuesMode: fixed
           values: [{ expression: { expression: Q1 } }, { expression: { expression: Q2 } }]
@@ -67,7 +67,7 @@ cases:
   - name: quotes_and_backslashes
     properties:
       rows: [{ expression: { expression: region } }]
-      pivotColumns:
+      columns:
         - column: { expression: { expression: quarter } }
           valuesMode: fixed
           values:

@@ -86,11 +86,10 @@
                         },
                         {
                           "id": "u-match",
-                          "kind": "Atoms.RadioGroup",
+                          "kind": "Atoms.ToggleGroup",
                           "properties": {
                             "title": "Match columns",
                             "value": "${component.properties.columnMatch}",
-                            "optionType": "inline",
                             "options": [
                               {
                                 "label": "By name",
@@ -136,11 +135,10 @@
                             "alternate": [
                               {
                                 "id": "u-keep",
-                                "kind": "Atoms.RadioGroup",
+                                "kind": "Atoms.ToggleGroup",
                                 "properties": {
                                   "title": "Columns to keep",
                                   "value": "${component.properties.keepColumns}",
-                                  "optionType": "inline",
                                   "options": [
                                     {
                                       "label": "All columns",
@@ -161,11 +159,10 @@
                         },
                         {
                           "id": "u-mismatch",
-                          "kind": "Atoms.RadioGroup",
+                          "kind": "Atoms.ToggleGroup",
                           "properties": {
                             "title": "If the inputs have different columns",
                             "value": "${component.properties.onMismatch}",
-                            "optionType": "inline",
                             "options": [
                               {
                                 "label": "Warn and continue",

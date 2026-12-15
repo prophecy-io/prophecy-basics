@@ -11,7 +11,7 @@
     - schema (list): the input's columns, [{'name': .., 'dataType': ..}], filled in by the gem from its input port.
       It gives the type of each pivot / filter column (how values are written) and the columns of Rows `*`.
     - rows (list): Rows, [{'expression': {'expression': '<sql>'}, 'alias': ..}]; [`*`] = every other input column.
-    - pivotColumns (list): Columns fields, [{'column': <expr>, 'valuesMode': 'all' | 'fixed', 'values': [<expr>]}].
+    - columns (list): Columns fields, [{'column': <expr>, 'valuesMode': 'all' | 'fixed', 'values': [<expr>]}].
       Values are raw ('Q1', not "'Q1'"); a value's alias is its output name.
     - values (list): calculations, [{'calculation': 'sum', 'column': <expr>, 'expression': <expr, custom>, 'alias': ..}].
     - filters (list): [{'column': <expr>, 'values': ['raw', ..]}]: keep rows whose column is one of the values.
@@ -51,30 +51,30 @@
 {% macro Pivot(relation_name,
         schema=[],
         rows=[],
-        pivotColumns=[],
+        columns=[],
         values=[],
         filters=[],
         separator=', ',
         output={},
         input_relations=none) -%}
-    {{ return(adapter.dispatch('Pivot', 'prophecy_basics')(relation_name, schema, rows, pivotColumns, values,
+    {{ return(adapter.dispatch('Pivot', 'prophecy_basics')(relation_name, schema, rows, columns, values,
         filters, separator, output, input_relations=input_relations)) }}
 {%- endmacro %}
 
-{% macro default__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
-    {{ return(prophecy_basics.pivot_render('databricks', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
+{% macro default__Pivot(relation_name, schema=[], rows=[], columns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('databricks', relation_name, schema, rows, columns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro bigquery__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
-    {{ return(prophecy_basics.pivot_render('bigquery', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
+{% macro bigquery__Pivot(relation_name, schema=[], rows=[], columns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('bigquery', relation_name, schema, rows, columns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro snowflake__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
-    {{ return(prophecy_basics.pivot_render('snowflake', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
+{% macro snowflake__Pivot(relation_name, schema=[], rows=[], columns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('snowflake', relation_name, schema, rows, columns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
-{% macro duckdb__Pivot(relation_name, schema=[], rows=[], pivotColumns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
-    {{ return(prophecy_basics.pivot_render('duckdb', relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations)) }}
+{% macro duckdb__Pivot(relation_name, schema=[], rows=[], columns=[], values=[], filters=[], separator=', ', output={}, input_relations=none) -%}
+    {{ return(prophecy_basics.pivot_render('duckdb', relation_name, schema, rows, columns, values, filters, separator, output, input_relations)) }}
 {%- endmacro %}
 
 
@@ -507,13 +507,13 @@
 {%- endmacro %}
 
 {# Native PIVOT ... IN (...) when the settings are those the old Pivot gem had, else none. #}
-{% macro pivot_native(d, from_sql, schema, rows, rows_all, pivotColumns, values, filters, separator, output) -%}
+{% macro pivot_native(d, from_sql, schema, rows, rows_all, columns, values, filters, separator, output) -%}
     {%- if filters | length > 0 or output.get('grandTotals') != false or (output.get('columnNames') or '') != ''
             or (output.get('emptyCells') or '') != '' or output.get('safeNames') == true
-            or pivotColumns | length != 1 or values | length == 0 -%}
+            or columns | length != 1 or values | length == 0 -%}
         {{ return(none) }}
     {%- endif -%}
-    {%- set pc = pivotColumns[0] -%}
+    {%- set pc = columns[0] -%}
     {%- if (pc.get('valuesMode') or 'all') != 'fixed' or (pc.get('values') or []) | length == 0 -%}
         {{ return(none) }}
     {%- endif -%}
@@ -628,14 +628,14 @@
 
 {# ------------------------------------------------------------------------------------------- the query #}
 
-{% macro pivot_render(d, relation_name, schema, rows, pivotColumns, values, filters, separator, output, input_relations) -%}
+{% macro pivot_render(d, relation_name, schema, rows, columns, values, filters, separator, output, input_relations) -%}
     {%- set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] -%}
     {%- set from_sql = relation_list | join(', ') -%}
     {%- if schema is string -%}
         {%- set schema = fromjson(schema) if schema | trim != '' else [] -%}
     {%- endif -%}
     {%- set rows = rows or [] -%}
-    {%- set pivotColumns = pivotColumns or [] -%}
+    {%- set columns = columns or [] -%}
     {%- set values = values or [] -%}
     {%- set filters = filters or [] -%}
     {%- set output = output or {} -%}
@@ -643,7 +643,7 @@
     {#- one entry per input port: the split input as a relation (ref / source), or none when it isn't split -#}
     {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
-    {%- if pivotColumns | length == 0 -%}
+    {%- if columns | length == 0 -%}
         {%- do exceptions.raise_compiler_error('Pivot: add at least one Columns field.') -%}
     {%- endif -%}
     {%- if values | length == 0 -%}
@@ -652,7 +652,7 @@
     {%- set rows_all = rows | length == 1 and prophecy_basics.pivot_txt(rows[0]) == '*' -%}
 
     {#- native PIVOT for the settings the old Pivot gem had: same SQL, same column names -#}
-    {%- set native = prophecy_basics.pivot_native(d, from_sql, schema, rows, rows_all, pivotColumns, values, filters, separator, output) -%}
+    {%- set native = prophecy_basics.pivot_native(d, from_sql, schema, rows, rows_all, columns, values, filters, separator, output) -%}
     {%- if native is not none and native != '' -%}
         {{ return(native) }}
     {%- endif -%}
@@ -664,7 +664,7 @@
             {%- do exceptions.raise_compiler_error('Pivot: all columns in Rows needs the input columns (schema).') -%}
         {%- endif -%}
         {%- set used = [] -%}
-        {%- for c in pivotColumns -%}
+        {%- for c in columns -%}
             {%- set f = prophecy_basics.pivot_field(schema, prophecy_basics.pivot_txt(c.get('column'))) -%}
             {%- if f is not none -%}{%- do used.append((f.get('name') ~ '') | lower) -%}{%- endif -%}
         {%- endfor -%}
@@ -709,14 +709,14 @@
 
     {#- the values of each Columns field: fixed, or read when the model runs ("All values" fields loop outermost) -#}
     {%- set dynamic = [] -%}
-    {%- for c in pivotColumns -%}
+    {%- for c in columns -%}
         {%- if (c.get('valuesMode') or 'all') != 'fixed' -%}{%- do dynamic.append(loop.index0) -%}{%- endif -%}
     {%- endfor -%}
-    {%- set order = dynamic + (range(pivotColumns | length) | reject('in', dynamic) | list) -%}
+    {%- set order = dynamic + (range(columns | length) | reject('in', dynamic) | list) -%}
     {%- set codes = [] -%}
     {%- set kinds = [] -%}
-    {%- for i in range(pivotColumns | length) -%}
-        {%- set code = prophecy_basics.pivot_txt(pivotColumns[i].get('column')) -%}
+    {%- for i in range(columns | length) -%}
+        {%- set code = prophecy_basics.pivot_txt(columns[i].get('column')) -%}
         {%- do codes.append(code) -%}
         {%- do kinds.append(prophecy_basics.pivot_kind(schema, code)) -%}
     {%- endfor -%}
@@ -753,7 +753,7 @@
         {%- endfor -%}
     {%- endif -%}
     {%- for i in order[dynamic | length:] -%}
-        {%- set pc = pivotColumns[i] -%}
+        {%- set pc = columns[i] -%}
         {%- if (pc.get('values') or []) | length == 0 -%}
             {%- do exceptions.raise_compiler_error('Pivot: add at least one value to ' ~ codes[i] ~ ', or use all values.') -%}
         {%- endif -%}
@@ -800,7 +800,7 @@
                 {%- do parts.append(prophecy_basics.pivot_target(codes[i]) ~ ' IS NOT NULL') -%}
             {%- else -%}
                 {%- set lits = [] -%}
-                {%- for pv in pivotColumns[i].get('values') -%}
+                {%- for pv in columns[i].get('values') -%}
                     {%- do lits.append(prophecy_basics.pivot_literal(d, kinds[i], prophecy_basics.pivot_txt(pv))) -%}
                 {%- endfor -%}
                 {%- do parts.append(prophecy_basics.pivot_target(codes[i]) ~ ' IN (' ~ lits | join(', ') ~ ')') -%}
@@ -823,7 +823,7 @@
         {%- set by_field = {} -%}
         {%- for item in combo -%}{%- do by_field.update({order[loop.index0]: item}) -%}{%- endfor -%}
         {%- set ordered = [] -%}
-        {%- for i in range(pivotColumns | length) -%}{%- do ordered.append(by_field[i]) -%}{%- endfor -%}
+        {%- for i in range(columns | length) -%}{%- do ordered.append(by_field[i]) -%}{%- endfor -%}
         {%- set value_names = [] -%}
         {%- set labels = [] -%}
         {%- set aliases = [] -%}
