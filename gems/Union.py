@@ -324,9 +324,10 @@ class Union(MacroSpec):
 
         # Every control shows the new gem's setting (DEFAULTS) while its property is still None; nothing is written
         # into the properties until the user changes it.
-        def radio(text, prop, options):
-            return CustomAtom("Atoms.RadioGroup", bindings={"value": prop}, properties={
-                "title": text, "optionType": "inline",
+        # A segmented control (ui-v3 ToggleGroups); each option's description shows as its tooltip.
+        def toggle_group(text, prop, options):
+            return CustomAtom("Atoms.ToggleGroup", bindings={"value": prop}, properties={
+                "title": text,
                 "options": [{"label": l, "value": v, "description": d} for l, v, d in options],
                 "defaultValue": DEFAULTS[prop]})
 
@@ -345,19 +346,19 @@ class Union(MacroSpec):
         column_match = PropExpr("component.properties.columnMatch")
         lineup = (StackLayout(gap="1rem")
                   .addElement(title("Line up columns", "sm15", "semiBold"))
-                  .addElement(radio("Match columns", "columnMatch", [
+                  .addElement(toggle_group("Match columns", "columnMatch", [
                       ("By name", MATCH_NAME, "Columns with the same name go together."),
                       ("By position", MATCH_POSITION,
                        "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
                       ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")]))
                   .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
                               .then(mapping)
-                              .otherwise(radio("Columns to keep", "keepColumns", [
+                              .otherwise(toggle_group("Columns to keep", "keepColumns", [
                                   ("All columns", KEEP_ALL,
                                    "A column missing from an input is left empty for its rows."),
                                   ("Only columns in every input", KEEP_COMMON,
                                    "Columns that some input lacks are dropped.")])))
-                  .addElement(radio("If the inputs have different columns", "onMismatch", [
+                  .addElement(toggle_group("If the inputs have different columns", "onMismatch", [
                       ("Warn and continue", MISMATCH_WARN,
                        "The run continues and a warning lists the columns that are missing somewhere."),
                       ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),

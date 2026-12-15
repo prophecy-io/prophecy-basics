@@ -93,11 +93,11 @@ def test_dialog_is_the_frontend_spec(gem):
     assert _without_ids(gem.dialog().json()) == _without_ids(expected)
 
 
-_BOUND_KEY = {"Atoms.RadioGroup": "value", "Atoms.Switch": "checked", "Atoms.TextBox": "value"}
+_BOUND_KEY = {"Atoms.ToggleGroup": "value", "Atoms.Switch": "checked", "Atoms.TextBox": "value"}
 
 
 def _bound_controls(node, out=None):
-    """{property: atom properties} for every RadioGroup, Switch and TextBox bound to a gem property."""
+    """{property: atom properties} for every ToggleGroup, Switch and TextBox bound to a gem property."""
     out = {} if out is None else out
     if isinstance(node, dict):
         key = _BOUND_KEY.get(node.get("kind"))
