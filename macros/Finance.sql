@@ -39,8 +39,9 @@
   Adapter Support:
     - default__ (Databricks), snowflake__, bigquery__, duckdb__
 
-    Each adapter is self-contained. They differ in exactly two places: how many days
-    lie between two dates, and which keyword drops a column from SELECT *.
+    Each adapter is self-contained. They differ in how many days lie between two
+    dates, which keyword drops a column from SELECT *, and how IRR / XIRR / Rate fold
+    the bisection (see above).
 
       Adapter      Day difference                              Drop column
       -----------  ------------------------------------------  -----------
