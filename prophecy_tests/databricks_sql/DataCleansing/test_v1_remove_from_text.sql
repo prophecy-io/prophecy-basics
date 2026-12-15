@@ -20,6 +20,7 @@ WITH in0 AS (
     SELECT 1 AS id, '<b>Bold</b> <i>text</i>' AS a
     UNION ALL SELECT 2 AS id, CONCAT('ab', {{ zw }}, 'c', {{ shy }}, 'd', {{ bom }}) AS a
     UNION ALL SELECT 3 AS id, CONCAT('O', {{ q }}, 'Neil-Smith [x]^ 42\\') AS a
+    UNION ALL SELECT 4 AS id, 'a€b,c & d' AS a
 ),
 
 r_html AS (
@@ -30,6 +31,9 @@ r_invisible AS (
 ),
 r_punct_keep AS (
     {{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=schema, modifyCase='keepOriginal', columnNames=[A], cleanPunctuations=true, escapeTextValue=true, punctuationToKeep='\'-]') }}
+),
+r_punct_non_ascii AS (
+    {{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=schema, modifyCase='keepOriginal', columnNames=[A], cleanPunctuations=true, escapeTextValue=true, punctuationToKeep='€&') }}
 ),
 r_letters_keep AS (
     {{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=schema, modifyCase='keepOriginal', columnNames=[A], cleanLetters=true, escapeTextValue=true, lettersToKeep='xS') }}
@@ -42,6 +46,7 @@ actual AS (
     SELECT 'html' AS k, id, a FROM r_html
     UNION ALL SELECT 'invisible' AS k, id, a FROM r_invisible
     UNION ALL SELECT 'punct' AS k, id, a FROM r_punct_keep
+    UNION ALL SELECT 'punct_non_ascii' AS k, id, a FROM r_punct_non_ascii
     UNION ALL SELECT 'letters' AS k, id, a FROM r_letters_keep
     UNION ALL SELECT 'numbers' AS k, id, a FROM r_numbers_keep
 ),
@@ -50,6 +55,7 @@ expected AS (
     SELECT 'html' AS k, 1 AS id, 'Bold text' AS a
     UNION ALL SELECT 'invisible', 2, 'abcd'
     UNION ALL SELECT 'punct', 3, CONCAT('O', {{ q }}, 'Neil-Smith x] 42')
+    UNION ALL SELECT 'punct_non_ascii', 4, 'a€bc & d'
     UNION ALL SELECT 'letters', 1, '<></> <>x</>'
     UNION ALL SELECT 'letters', 3, CONCAT({{ q }}, '-S [x]^ 42\\')
     UNION ALL SELECT 'numbers', 3, CONCAT('O', {{ q }}, 'Neil-Smith [x]^ 4\\')

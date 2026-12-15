@@ -198,7 +198,8 @@
     {%- endif -%}
     {%- if removeColumnNullAllRows and execute and input_relation is not none -%}
         {%- set null_columns = prophecy_basics.dc_null_columns(input_relation, schema) -%}
-        {%- if null_columns | length > 0 -%}
+        {#- every column entirely NULL (or no schema yet): nothing is removed, since a SELECT needs a column -#}
+        {%- if null_columns | length > 0 and null_columns | length < schema | length -%}
             {%- set kept = [] -%}
             {%- for c in schema -%}
                 {%- if (c.name | lower) not in null_columns -%}
@@ -242,7 +243,7 @@
         lettersToKeep=lettersToKeep or '',
         numbersToKeep=numbersToKeep or '',
         punctuationToKeep=punctuationToKeep or '',
-        selectFromSchema=removeColumnNullAllRows)) }}
+        selectFromSchema=removeColumnNullAllRows and schema | length > 0)) }}
 {% endmacro %}
 
 
@@ -294,10 +295,12 @@
 {% macro dc_class_escape(keep) -%}
     {%- set out = [] -%}
     {%- for ch in (keep or '') -%}
-        {%- if ch in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' -%}
-            {%- do out.append(ch) -%}
-        {%- else -%}
+        {#- ASCII punctuation and space are escaped (\& also stops Java's && class intersection); any other character,
+            such as a non-ASCII one, goes in as is: RE2 (DuckDB, BigQuery) rejects a backslash before it -#}
+        {%- if ch in ' !"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~' -%}
             {%- do out.append('\\' ~ ch) -%}
+        {%- else -%}
+            {%- do out.append(ch) -%}
         {%- endif -%}
     {%- endfor -%}
     {{ return(out | join('')) }}

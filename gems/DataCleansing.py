@@ -516,6 +516,16 @@ class DataCleansing(MacroSpec):
         except ValueError:
             return False
 
+    @staticmethod
+    def _is_number(value) -> bool:
+        if value is None or isinstance(value, bool):
+            return False
+        text = str(value).strip()
+        if text.startswith("-"):
+            text = text[1:]
+        parts = text.split(".")
+        return len(parts) <= 2 and all(p.isdigit() for p in parts)
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(DataCleansing, self).validate(context, component)
 
@@ -567,6 +577,10 @@ class DataCleansing(MacroSpec):
             if props.textEmptyMode == "nullToCustom" and (props.replaceNullTextWith or "") == "":
                 diagnostics.append(Diagnostic("component.properties.replaceNullTextWith",
                                               "Enter the value that replaces NULL in text columns.",
+                                              SeverityLevelEnum.Error))
+            if dc_effective_number_mode(props) == "nullToCustom" and not self._is_number(props.replaceNullNumericWith):
+                diagnostics.append(Diagnostic("component.properties.replaceNullNumericWith",
+                                              "Enter the number that replaces NULL in number columns.",
                                               SeverityLevelEnum.Error))
             if not (props.columnNames or props.cleanNewColumns or props.removeRowNullAllCols
                     or props.removeColumnNullAllRows):

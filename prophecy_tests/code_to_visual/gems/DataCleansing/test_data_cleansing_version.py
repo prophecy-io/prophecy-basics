@@ -218,3 +218,16 @@ def test_time_value_accepts_both_stored_forms(gem, mod, value, ok):
     diagnostics = gem.validate(context, comp)
     time_errors = [d for d in diagnostics if "replaceNullTimeFields" in str(getattr(d, "property", d))]
     assert (not time_errors) == ok
+
+
+@pytest.mark.parametrize("value, ok", [(-1, True), (0, True), (2.5, True), (None, False), ("abc", False)])
+def test_custom_number_must_be_numeric(gem, mod, value, ok):
+    from prophecy.cb.sql.Component import Component as C
+    p = props(mod, columnNames=["qty"], numberEmptyMode="nullToCustom", replaceNullNumericWith=value, _gemVersion=1)
+    comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"), properties=p,
+             ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
+    context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
+                         dependencyProjectMacros={})
+    diagnostics = gem.validate(context, comp)
+    number_errors = [d for d in diagnostics if "replaceNullNumericWith" in str(getattr(d, "property", d))]
+    assert (not number_errors) == ok
