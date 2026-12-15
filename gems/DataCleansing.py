@@ -182,8 +182,9 @@ class DataCleansing(MacroSpec):
         return self._redesigned_dialog()
 
     # ------------------------------------------------------------------------------------------ dialog (ORB-1352)
-    # Existing atoms only: RadioGroup (button style) for each choice, Switch, TextBox / NumberBox in a Condition,
-    # SchemaColumnsDropdown. Nothing is written into the properties until the user changes a control.
+    # Generic atoms: ToggleGroup (segmented control, the Alteryx-parity gems' single choice) for each choice, Switch,
+    # TextBox / NumberBox in a Condition, SchemaColumnsDropdown. Nothing is written into the properties until the
+    # user changes a control: a ToggleGroup shows its defaultValue while the property is unset.
 
     @staticmethod
     def _prop(name):
@@ -191,10 +192,12 @@ class DataCleansing(MacroSpec):
 
     @staticmethod
     def _choice(title, prop, options, default):
-        return CustomAtom("Atoms.RadioGroup", bindings={"value": prop}, properties={
-            "title": title, "optionType": "button", "orientation": "horizontal",
-            "options": [{"label": label, "value": value} for label, value in options],
-            "defaultValue": default})
+        """options: (label, value, tooltip) per segment."""
+        segments = []
+        for label, value, tooltip in options:
+            segments.append({"label": label, "value": value, "tooltip": tooltip})
+        return CustomAtom("Atoms.ToggleGroup", bindings={"value": prop}, properties={
+            "title": title, "options": segments, "defaultValue": default})
 
     @staticmethod
     def _switch(label, prop, hint=None):
@@ -253,20 +256,28 @@ class DataCleansing(MacroSpec):
                                         "Spaces at the start and end is on, since trimming runs first."))
                  .addElement(self._empty_values(
                      "Text columns", "textEmptyMode",
-                     [("Leave as is", "leave"), ("NULL to blank", "nullToBlank"), ("Blank to NULL", "blankToNull"),
-                      ("NULL to custom", "nullToCustom")],
+                     [("Leave as is", "leave", "NULL and blank values stay as they are."),
+                      ("NULL to blank", "nullToBlank", "NULL becomes an empty string."),
+                      ("Blank to NULL", "blankToNull", "An empty string becomes NULL."),
+                      ("NULL to custom", "nullToCustom", "NULL becomes the text you enter.")],
                      "replaceNullTextFields", "replaceNullTextWith", StringExpr(""), text_box))
                  .addElement(self._empty_values(
                      "Number columns", "numberEmptyMode",
-                     [("Leave as is", "leave"), ("NULL to 0", "nullToZero"), ("0 to NULL", "zeroToNull"),
-                      ("NULL to custom", "nullToCustom")],
+                     [("Leave as is", "leave", "NULL and 0 stay as they are."),
+                      ("NULL to 0", "nullToZero", "NULL becomes 0."),
+                      ("0 to NULL", "zeroToNull", "0 becomes NULL."),
+                      ("NULL to custom", "nullToCustom", "NULL becomes the number you enter.")],
                      # a number compared with the stored number (StringExpr writes its value as given)
                      "replaceNullForNumericFields", "replaceNullNumericWith", StringExpr(0), number_box))
                  .addElement(self._empty_values(
-                     "Date columns", "dateEmptyMode", [("Leave as is", "leave"), ("NULL to custom", "nullToCustom")],
+                     "Date columns", "dateEmptyMode",
+                     [("Leave as is", "leave", "NULL dates stay NULL."),
+                      ("NULL to custom", "nullToCustom", "NULL becomes the date you enter.")],
                      "replaceNullDateFields", "replaceNullDateWith", None, date_box))
                  .addElement(self._empty_values(
-                     "Time columns", "timeEmptyMode", [("Leave as is", "leave"), ("NULL to custom", "nullToCustom")],
+                     "Time columns", "timeEmptyMode",
+                     [("Leave as is", "leave", "NULL timestamps stay NULL."),
+                      ("NULL to custom", "nullToCustom", "NULL becomes the timestamp you enter.")],
                      "replaceNullTimeFields", "replaceNullTimeWith", None, time_box))
                  .addElement(self._switch("Remove rows that are entirely NULL", "removeRowNullAllCols"))
                  .addElement(self._switch("Remove columns that are entirely NULL", "removeColumnNullAllRows",
@@ -300,8 +311,11 @@ class DataCleansing(MacroSpec):
         case = (StackLayout(gap="0.75rem")
                 .addElement(TitleElement("Text case"))
                 .addElement(self._choice("Change case to", "modifyCase",
-                                         [("Leave as is", "keepOriginal"), ("UPPER CASE", "makeUppercase"),
-                                          ("lower case", "makeLowercase"), ("Title Case", "makeTitlecase")],
+                                         [("Leave as is", "keepOriginal", "Text keeps its case."),
+                                          ("UPPER CASE", "makeUppercase", "Every letter in upper case."),
+                                          ("lower case", "makeLowercase", "Every letter in lower case."),
+                                          ("Title Case", "makeTitlecase", "The first letter of each word in upper "
+                                                                          "case.")],
                                          "keepOriginal")))
 
         return Dialog("DataCleansing").addElement(

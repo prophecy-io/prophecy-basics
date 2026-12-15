@@ -186,24 +186,33 @@ def test_old_settings_read_as_the_redesigned_choices(mod, kw, text, number):
     assert mod.dc_effective_number_mode(p) == number
 
 
-def test_dialog_builds_with_existing_atoms_only(gem):
+def test_dialog_builds_with_generic_atoms_only(gem):
     text = json.dumps(gem.dialog().json())
     kinds = set()
+    toggles = []
 
     def walk(node):
         if isinstance(node, dict):
             if "kind" in node:
                 kinds.add(node["kind"])
+                if node["kind"] == "Atoms.ToggleGroup":
+                    toggles.append(node)
             for v in node.values():
                 walk(v)
         elif isinstance(node, list):
             for v in node:
                 walk(v)
     walk(json.loads(text))
-    assert {"Atoms.RadioGroup", "Atoms.Switch"} <= kinds
+    assert {"Atoms.ToggleGroup", "Atoms.Switch"} <= kinds
     assert not [k for k in kinds if k.startswith("Atoms.") and k not in {
-        "Atoms.RadioGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.NumberBox", "Atoms.SchemaColumnsDropdown",
+        "Atoms.ToggleGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.NumberBox", "Atoms.SchemaColumnsDropdown",
         "Atoms.Title", "Atoms.NativeText"}], kinds
+    # each single choice: a string binding, a default shown while unset, a tooltip on every segment
+    for t in toggles:
+        props = t["properties"]
+        assert t["properties"].get("defaultValue") and props.get("title"), props
+        assert "value" in json.dumps(t), t
+        assert all(o["label"] and o["value"] and o["tooltip"] for o in props["options"]), props
 
 
 @pytest.mark.parametrize("value, ok", [("1970-01-01 00:00:00", True), ("1970-01-01 00:00:00.0", True),
