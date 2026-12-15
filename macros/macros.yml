@@ -259,6 +259,15 @@ macros:
         type: "any"
         description: "{\"ProphecyType\": \"value\"}"
     macroType: "query"
+  - name: "RefKeywordCleanse"
+    arguments:
+      - name: "columns"
+        type: "any"
+        description: "{\"ProphecyType\": \"value\"}"
+      - name: "whitespace"
+        type: "any"
+        description: "{\"ProphecyType\": \"value\"}"
+    macroType: "query"
   - name: "RefOldCleanse"
     arguments:
       - name: "columnsToClean"
