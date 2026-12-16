@@ -442,17 +442,17 @@
     {%- elif calc == 'custom' -%}
         {%- set e = prophecy_basics.pivot_txt(v.get('expression')) -%}
         {%- if e == '' -%}
-            {%- do exceptions.raise_compiler_error('Pivot: write the custom calculation.') -%}
+            {{- return(prophecy_basics.gem_config_error('Pivot: write the custom calculation.')) -}}
         {%- elif x == '' -%}
-            {%- do exceptions.raise_compiler_error('Pivot: choose the column the custom calculation uses, so it can be split by column.') -%}
+            {{- return(prophecy_basics.gem_config_error('Pivot: choose the column the custom calculation uses, so it can be split by column.')) -}}
         {%- endif -%}
         {%- set split = prophecy_basics.pivot_substitute(d, e, x, condition) -%}
         {%- if split == e -%}
-            {%- do exceptions.raise_compiler_error('Pivot: use ' ~ x ~ ' in the custom calculation, so it can be split by column.') -%}
+            {{- return(prophecy_basics.gem_config_error('Pivot: use ' ~ x ~ ' in the custom calculation, so it can be split by column.')) -}}
         {%- endif -%}
         {{ return(split) }}
     {%- endif -%}
-    {%- do exceptions.raise_compiler_error("Pivot: the calculation '" ~ calc ~ "' isn't available for this warehouse.") -%}
+    {{- return(prophecy_basics.gem_config_error("Pivot: the calculation '" ~ calc ~ "' isn't available for this warehouse.")) -}}
 {%- endmacro %}
 
 {% macro pivot_empty_cell(d, output, v, code, text) -%}
@@ -644,10 +644,10 @@
     {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
     {%- if columns | length == 0 -%}
-        {%- do exceptions.raise_compiler_error('Pivot: add at least one Columns field.') -%}
+        {{- return(prophecy_basics.gem_config_error('Pivot: add at least one Columns field.')) -}}
     {%- endif -%}
     {%- if values | length == 0 -%}
-        {%- do exceptions.raise_compiler_error('Pivot: add at least one value.') -%}
+        {{- return(prophecy_basics.gem_config_error('Pivot: add at least one value.')) -}}
     {%- endif -%}
     {%- set rows_all = rows | length == 1 and prophecy_basics.pivot_txt(rows[0]) == '*' -%}
 
@@ -661,7 +661,7 @@
     {%- set row_items = [] -%}
     {%- if rows_all -%}
         {%- if schema | length == 0 -%}
-            {%- do exceptions.raise_compiler_error('Pivot: all columns in Rows needs the input columns (schema).') -%}
+            {{- return(prophecy_basics.gem_config_error('Pivot: all columns in Rows needs the input columns (schema).')) -}}
         {%- endif -%}
         {%- set used = [] -%}
         {%- for c in columns -%}
@@ -755,7 +755,7 @@
     {%- for i in order[dynamic | length:] -%}
         {%- set pc = columns[i] -%}
         {%- if (pc.get('values') or []) | length == 0 -%}
-            {%- do exceptions.raise_compiler_error('Pivot: add at least one value to ' ~ codes[i] ~ ', or use all values.') -%}
+            {{- return(prophecy_basics.gem_config_error('Pivot: add at least one value to ' ~ codes[i] ~ ', or use all values.')) -}}
         {%- endif -%}
         {%- set expanded = [] -%}
         {%- for combo in ns.combos -%}

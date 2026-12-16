@@ -210,7 +210,7 @@
     {%- set source = (sourceColumnName or '') ~ '' -%}
     {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- if relations | length < 2 -%}
-        {%- do exceptions.raise_compiler_error('Union: connect at least two inputs.') -%}
+        {{- return(prophecy_basics.gem_config_error('Union: connect at least two inputs.')) -}}
     {%- endif -%}
 
     {#- each input: its relation, label and slug; then the stacking order -#}
@@ -238,7 +238,7 @@
     {#- Manually: one projection per input from the mapping -#}
     {%- if columnMatch == 'manual' -%}
         {%- if columnMapping | length == 0 -%}
-            {%- do exceptions.raise_compiler_error('Union: add at least one output column to the mapping.') -%}
+            {{- return(prophecy_basics.gem_config_error('Union: add at least one output column to the mapping.')) -}}
         {%- endif -%}
         {%- set branches = [] -%}
         {%- for x in ordered -%}
@@ -309,7 +309,7 @@
         {%- endif -%}
     {%- endif -%}
     {%- if check and problems -%}
-        {%- do exceptions.raise_compiler_error('Union: ' ~ problems | join('; ')) -%}
+        {{- return(prophecy_basics.gem_config_error('Union: ' ~ problems | join('; '))) -}}
     {%- endif -%}
     {%- if onMismatch == 'warn' and problems and execute -%}
         {%- do log('Union: the inputs have different columns: ' ~ problems | join('; '), info=true) -%}
@@ -336,7 +336,7 @@
     {#- projections -#}
     {%- set outputs = prophecy_basics.union_by_name(columns, keepColumns) if by_name else prophecy_basics.union_by_position(columns, keepColumns) -%}
     {%- if outputs | length == 0 -%}
-        {%- do exceptions.raise_compiler_error('Union: the inputs have no column in common.') -%}
+        {{- return(prophecy_basics.gem_config_error('Union: the inputs have no column in common.')) -}}
     {%- endif -%}
     {%- set branches = [] -%}
     {%- for x in ordered -%}
