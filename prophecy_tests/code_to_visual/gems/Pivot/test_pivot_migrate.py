@@ -445,7 +445,7 @@ def test_migrated_duckdb_pivot_fed_by_a_gem_runs_on_duckdb(gem, slug, upstream_c
     assert run(new_sql)[0] == ["completed"]
 
 
-def test_columns_is_the_property_and_argument_name(gem):
+def test_columns_is_the_property_and_argument_name(gem, gem_module):
     """Columns fields are `columns` (as in the UI): the macro argument, the split rule's path and the dialog's binding.
     A call or a gem saved with the earlier `pivotColumns` still reads back."""
     import json
@@ -461,5 +461,7 @@ def test_columns_is_the_property_and_argument_name(gem):
                                                        parameters=old))
     assert reopened.columns == props.columns
     assert "columns[*].valuesMode" in json.dumps(type(gem).materializedInputPorts.to_json())
+    if gem_module.PivotBuilder is None:  # the dialog needs ComponentBuilderPython 1.8.88.dev4
+        return
     dialog = json.dumps(gem.dialog().json())
     assert '"pivotColumns": "${component.properties.columns}"' in dialog

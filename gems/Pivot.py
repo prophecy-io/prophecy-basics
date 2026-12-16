@@ -9,12 +9,14 @@ from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 
-# The Pivot builder atom and the migrate / rules API arrived in ComponentBuilderPython 1.8.88. On an older CBP the
-# module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what they need.
-_NEEDS_CBP = "The Pivot gem needs ComponentBuilderPython 1.8.88 or later"
+# The PivotBuilder atom under its plain kind "PivotBuilder" arrived in ComponentBuilderPython 1.8.88.dev4 (1.8.88.dev3
+# names it Atoms.PivotBuilder), the migrate / rules API in 1.8.88. ColumnSelector is new in 1.8.88.dev4 as well, so it
+# tells dev4 from dev3. On an older CBP the module still imports (so the rest of prophecy_basics loads); the dialog and
+# the migration say what they need.
+_NEEDS_CBP = "The Pivot gem needs ComponentBuilderPython 1.8.88.dev4 or later"
 try:
-    from prophecy.cb.ui.uispec import PivotBuilder
-except ImportError:  # older CBP
+    from prophecy.cb.ui.uispec import ColumnSelector as _Dev4Marker, PivotBuilder  # noqa: F401
+except ImportError:  # CBP older than 1.8.88.dev4
     PivotBuilder = None
 try:
     from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
@@ -269,12 +271,8 @@ class Pivot(MacroSpec):
             raise RuntimeError(_NEEDS_CBP + " (the PivotBuilder atom).")
         # The builder draws its own collapsed "Advanced · Column names and empty cells" card from values, separator
         # and output. Its kind is plain PivotBuilder (a Pivot-only component; the Atoms. prefix marks reusable base
-        # atoms): CBP's PivotBuilder builds the properties, which are emitted under that kind, so this works on CBP
-        # releases that still name the class's kind Atoms.PivotBuilder.
-        builder = CustomAtom(
-            "PivotBuilder",
-            properties=PivotBuilder(pivotColumns="columns", calculations=PIVOT_CALCULATIONS).jsonProperties(),
-        )
+        # atoms).
+        builder = PivotBuilder(pivotColumns="columns", calculations=PIVOT_CALCULATIONS)
         return Dialog("Pivot").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(allowInputAddOrDelete=False), "content")

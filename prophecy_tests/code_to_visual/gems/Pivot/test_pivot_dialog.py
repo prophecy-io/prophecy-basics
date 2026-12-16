@@ -9,9 +9,10 @@ import pytest
 
 pytest.importorskip("prophecy")
 try:
-    from prophecy.cb.ui.uispec import PivotBuilder  # noqa: F401
+    # ColumnSelector is new in 1.8.88.dev4, which names PivotBuilder's kind PivotBuilder (dev3: Atoms.PivotBuilder)
+    from prophecy.cb.ui.uispec import ColumnSelector, PivotBuilder  # noqa: F401
 except ImportError:
-    pytest.skip("needs ComponentBuilderPython 1.8.88 (PivotBuilder)", allow_module_level=True)
+    pytest.skip("needs ComponentBuilderPython 1.8.88.dev4 (PivotBuilder of kind PivotBuilder)", allow_module_level=True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEM_FILE = os.path.join(HERE, "..", "..", "..", "..", "gems", "Pivot.py")

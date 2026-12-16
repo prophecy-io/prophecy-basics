@@ -10,16 +10,18 @@ from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import *
 from pyspark.sql.types import *
 
-# The rules API and the custom atoms arrived in ComponentBuilderPython 1.8.88. On an older CBP the gem still loads: it is
-# never split or dynamic, and the dialog is the one from before the redesign.
+# The rules API arrived in ComponentBuilderPython 1.8.88, the atoms of the redesigned dialog (ColumnSelector,
+# CleanEmptyValues, Hint, ...) in 1.8.88.dev4. On an older CBP the gem still loads: it is never split or dynamic, and
+# the dialog is the one from before the redesign.
 try:
     from prophecy.cb.sql.MacroBuilderBase import InputPortRule, PropertyRule, any_of
 except ImportError:  # older CBP
     InputPortRule = PropertyRule = any_of = None
 try:
-    from prophecy.cb.ui.uispec import CustomAtom
-except ImportError:  # older CBP
-    CustomAtom = None
+    from prophecy.cb.ui.uispec import CleanEmptyValues, ColumnSelector, Hint, ToggleGroup, ToggleOption
+    _HAS_REDESIGN_ATOMS = True
+except ImportError:  # CBP older than 1.8.88.dev4
+    _HAS_REDESIGN_ATOMS = False
 
 # No gem version (the gem stays at version 1, no migration, no banner): an old gem, saved before the redesign, has
 # none of DC_NEW_FIELDS set and gets the original 19 positional arguments from apply(), exactly as before. A gem with
@@ -179,7 +181,7 @@ class DataCleansing(MacroSpec):
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
     def dialog(self) -> Dialog:
-        if CustomAtom is None:
+        if not _HAS_REDESIGN_ATOMS:
             return self._legacy_dialog()
         return self._redesigned_dialog()
 
@@ -195,19 +197,14 @@ class DataCleansing(MacroSpec):
     @staticmethod
     def _choice(title, prop, options, default):
         """options: (label, value, tooltip) per segment."""
-        segments = []
-        for label, value, tooltip in options:
-            segments.append({"label": label, "value": value, "tooltip": tooltip})
-        return CustomAtom("Atoms.ToggleGroup", bindings={"value": prop}, properties={
-            "title": title, "options": segments, "defaultValue": default})
+        segments = [ToggleOption(label, value, tooltip=tooltip) for label, value, tooltip in options]
+        return ToggleGroup(title, prop, segments, defaultValue=default)
 
     @staticmethod
     def _switch(label, prop, hint=None):
-        properties = {"label": label, "defaultValue": False}
         if hint:
-            properties["hint"] = hint
-            properties["hintStyle"] = "icon"
-        return CustomAtom("Atoms.Switch", bindings={"checked": prop}, properties=properties)
+            return Switch(label, prop, hint=hint, hintStyle="icon", defaultValue=False)
+        return Switch(label, prop, defaultValue=False)
 
     @staticmethod
     def _space(n):
@@ -216,41 +213,38 @@ class DataCleansing(MacroSpec):
 
     @staticmethod
     def _heading(text):
-        return CustomAtom("Atoms.Title", properties={"title": text, "weight": "semiBold", "compact": True})
+        return TitleElement(text).setWeight("semiBold").withCompact()
 
     def _redesigned_dialog(self) -> Dialog:
         space = self._space
         # One reusable base atom for the columns: it reads the first input port's schema itself. A list in
         # excludedColumns (even []) cleans every input column but those, new ones too, and columnNames is then None;
         # excludedColumns None cleans exactly columnNames.
-        selection = {"selectedColumns": "columnNames", "excludedColumns": "excludedColumns"}
-        columns = CustomAtom("Atoms.ColumnSelector", bindings=selection, properties={
-            "title": "Columns to clean",
-            "description": "Each option only touches the column types it fits.",
-            "allowUnknownColumns": True,
-            "unknownColumnLabel": "New input columns",
-            "unknownColumnDescription": "Columns that appear in the input later are cleaned too.",
-            "typeGroups": ["text", "number", "date", "time"]})
+        columns = ColumnSelector(
+            "Columns to clean", selectedColumns="columnNames", excludedColumns="excludedColumns",
+            description="Each option only touches the column types it fits.",
+            allowUnknownColumns=True,
+            unknownColumnLabel="New input columns",
+            unknownColumnDescription="Columns that appear in the input later are cleaned too.",
+            typeGroups=["text", "number", "date", "time"])
 
         # Data Cleansing's own component: a block per column type that has a picked column, each with the mode and,
         # for NULL to custom, the value. A gem saved before the modes shows the mode its flag and value mean (flag off:
         # Leave as is; text '' or number 0: NULL to blank / NULL to 0; else NULL to custom); only a pick writes a mode.
-        empty_values = CustomAtom("CleanEmptyValues", bindings={
-            **selection,
-            "textMode": "textEmptyMode", "textValue": "replaceNullTextWith", "replaceNullText": "replaceNullTextFields",
-            "numberMode": "numberEmptyMode", "numberValue": "replaceNullNumericWith",
-            "replaceNullNumber": "replaceNullForNumericFields",
-            "dateMode": "dateEmptyMode", "dateValue": "replaceNullDateWith", "replaceNullDate": "replaceNullDateFields",
-            "timeMode": "timeEmptyMode", "timeValue": "replaceNullTimeWith", "replaceNullTime": "replaceNullTimeFields"},
-            properties={})
+        empty_values = CleanEmptyValues(
+            selectedColumns="columnNames", excludedColumns="excludedColumns",
+            textMode="textEmptyMode", textValue="replaceNullTextWith", replaceNullText="replaceNullTextFields",
+            numberMode="numberEmptyMode", numberValue="replaceNullNumericWith",
+            replaceNullNumber="replaceNullForNumericFields",
+            dateMode="dateEmptyMode", dateValue="replaceNullDateWith", replaceNullDate="replaceNullDateFields",
+            timeMode="timeEmptyMode", timeValue="replaceNullTimeWith", replaceNullTime="replaceNullTimeFields")
         empty_hint = ("Options for text, number, date and time columns show once columns of that type are selected "
                       "above. Blank means an empty string: a value with no characters at all. A value of only spaces "
                       "is blank too when Spaces at the start and end is on, since trimming runs first.")
         empty = (StackLayout(gap=space(12))
                  .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="center")
                              .addElement(self._heading("Empty values"))
-                             .addElement(CustomAtom("Atoms.Hint", properties={
-                                 "title": empty_hint, "color": "var(--var-colors-gray500)"})))
+                             .addElement(Hint(empty_hint, color="var(--var-colors-gray500)")))
                  .addElement(StackLayout(gap=space(16))
                              .addElement(empty_values)
                              .addElement(ColumnsLayout(gap=space(16))
@@ -261,8 +255,7 @@ class DataCleansing(MacroSpec):
 
         # a short monospace value box
         def keep_box(flag, title, prop, placeholder):
-            box = CustomAtom("Atoms.TextBox", bindings={"value": prop},
-                             properties={"title": title, "placeholder": placeholder, "mono": True})
+            box = TextBox(title, prop, placeholder=placeholder).withMono()
             return Condition().ifEqual(self._prop(flag), BooleanExpr(True)).then(
                 StackLayout(gap="0", width="13rem").addElement(box))
 

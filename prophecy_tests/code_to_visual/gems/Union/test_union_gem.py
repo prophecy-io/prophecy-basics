@@ -1,6 +1,6 @@
 """Union gem (gems/Union.py): the dialog against the frontend's uiSpec, the rules the backend reads, apply /
 loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate, migrateUp and
-applyPython. Needs ComponentBuilderPython 1.8.88 (custom atoms, rules, migrate API); skipped on an older CBP.
+applyPython. Needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules, migrate API); skipped on an older CBP.
 """
 import ast
 import dataclasses
@@ -16,10 +16,10 @@ import pytest
 pytest.importorskip("prophecy")
 try:
     from prophecy.cb.sql.MacroBuilderBase import MigrateContext, MigrateResult, OldGem
-    from prophecy.cb.ui.uispec import CustomAtom  # noqa: F401
+    from prophecy.cb.ui.uispec import PortDatasetLabel  # noqa: F401  (new in 1.8.88.dev4)
     from prophecy.cb.sql.providerTypes import ProviderTypeEnum
 except ImportError:
-    pytest.skip("needs ComponentBuilderPython 1.8.88 (custom atoms, rules, migrate API)", allow_module_level=True)
+    pytest.skip("needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules, migrate API)", allow_module_level=True)
 
 from prophecy.cb.sql.Component import (BasicMacroProperties, Component, MacroParameter, NodePort, NodePorts,
                                        SqlNodeMetadata)
@@ -132,7 +132,8 @@ def test_dialog_layout_follows_the_spacing_review(gem):
     stacks = [n["properties"] for n in nodes if n["kind"] == "Layouts.Stack"]
     gaps = {p["gap"] for p in stacks} | {n["properties"]["gap"] for n in nodes if n["kind"] == "Layouts.Columns"}
     assert gaps - {"0", "1rem"} <= {"var(--var-spaces-x%d)" % i for i in (6, 8, 12, 16, 20)}, gaps
-    titles = {n["properties"]["title"]: n["properties"] for n in nodes if n["kind"] == "Atoms.Title"}
+    # a TitleElement holds its text in a NativeText child
+    titles = {n["contains"][0]["properties"]["value"]: n["properties"] for n in nodes if n["kind"] == "Atoms.Title"}
     assert titles["Line up columns"]["level"] == titles["Rows"]["level"] == "sm"
     assert "Otherwise rows are stacked top port first." not in titles
     row = next(p for p in stacks if p.get("style") == {"flexWrap": "wrap"})
@@ -147,17 +148,19 @@ def test_dialog_layout_follows_the_spacing_review(gem):
     waits = [n["properties"] for n in nodes if n["kind"] == "Condition" and n["properties"]["operator"] == "Unary"]
     assert [w["test"] for w in waits] == ["${component.properties.stackOrder.0}"]
     groups = {n["properties"]["title"]: n["properties"] for n in nodes if n["kind"] == "Atoms.ToggleGroup"}
-    assert {t: g["showSelectedDescription"] for t, g in groups.items()} == {
+    assert {t: g.get("showSelectedDescription", False) for t, g in groups.items()} == {
         "Match columns": True, "Columns to keep": True, "If the inputs have different columns": False}
-    assert all(s["resetProperties"] == [{"property": "component.properties.stackOrder", "value": []}]
+    assert all(s["resetProperties"] == [{"property": "${component.properties.stackOrder}", "value": []}]
                for s in order_switches)
     # a Union-only component: no Atoms. prefix
     mapping = next(n["properties"] for n in nodes if n["kind"] == "PortColumnMapping")
     assert mapping["labels"] == "${component.properties.labels}"
     assert any(p.get("style") == {"paddingBottom": "var(--var-spaces-x8)"} and p.get("width") == "100%" for p in stacks)
     table = next(n["properties"] for n in nodes if n["kind"] == "Atoms.CodeTable")
-    assert table["columns"][0]["component"] == {"kind": "Atoms.PortDatasetLabel", "properties": {
+    assert _without_ids(table["columns"][0]["component"]) == {"kind": "Atoms.PortDatasetLabel", "properties": {
         "ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}
+    # a fixed list of rows: no empty last row
+    assert table["appendNewRow"] is False and table["allowAddRow"] is False
     assert any(p.get("width") == "200px" for p in stacks)
 
 

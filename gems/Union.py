@@ -11,14 +11,16 @@ from prophecy.cb.ui.uispec import *
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import col, lit
 
-# The custom atom (CustomAtom) and the rules / migrate API arrived in ComponentBuilderPython 1.8.88.
-# On an older CBP the module still imports (so the rest of prophecy_basics loads); the dialog and the migration say what
-# they need.
-_NEEDS_CBP = "The Union gem needs ComponentBuilderPython 1.8.88 or later"
+# The dialog's atoms (PortColumnMapping with labels, PortDatasetLabel, ToggleGroup, ...) arrived in
+# ComponentBuilderPython 1.8.88.dev4, the rules / migrate API in 1.8.88. On an older CBP the module still imports (so
+# the rest of prophecy_basics loads); the dialog and the migration say what they need.
+_NEEDS_CBP = "The Union gem needs ComponentBuilderPython 1.8.88.dev4 or later"
 try:
-    from prophecy.cb.ui.uispec import CustomAtom
-except ImportError:  # older CBP
-    CustomAtom = None
+    from prophecy.cb.ui.uispec import (ConditionTableToolbar, PortColumnMapping, PortDatasetLabel, ResetProperty,
+                                       ToggleGroup, ToggleOption)
+    _HAS_DIALOG_ATOMS = True
+except ImportError:  # CBP older than 1.8.88.dev4
+    _HAS_DIALOG_ATOMS = False
 try:
     from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
                                                   PropertyRule, all_of, any_of)
@@ -308,30 +310,23 @@ class Union(MacroSpec):
     # ------------------------------------------------------------------------------------------ dialog
 
     def dialog(self) -> Dialog:
-        if CustomAtom is None:
-            raise RuntimeError(_NEEDS_CBP + " (CustomAtom).")
+        if not _HAS_DIALOG_ATOMS:
+            raise RuntimeError(_NEEDS_CBP + " (PortDatasetLabel and the typed dialog atoms).")
 
         def title(text, level, weight, tone=None):
-            props = {"title": text, "level": level, "weight": weight}
-            if tone is not None:
-                props["tone"] = tone
-            props["compact"] = True
-            return CustomAtom("Atoms.Title", properties=props)
+            element = TitleElement(text).setLevel(level).setWeight(weight).withCompact()
+            return element if tone is None else element.withTone(tone)
 
         # Every control shows the new gem's setting (DEFAULTS) while its property is still None; nothing is written
         # into the properties until the user changes it.
         # A segmented control (ui-v3 ToggleGroups); each option's description shows as its tooltip.
         # showSelectedDescription: the picked option's description shows under the control as well
         def toggle_group(text, prop, options, show_selected_description=True):
-            return CustomAtom("Atoms.ToggleGroup", bindings={"value": prop}, properties={
-                "title": text,
-                "options": [{"label": l, "value": v, "description": d} for l, v, d in options],
-                "defaultValue": DEFAULTS[prop],
-                "showSelectedDescription": show_selected_description})
+            return ToggleGroup(text, prop, [ToggleOption(l, v, description=d) for l, v, d in options],
+                               defaultValue=DEFAULTS[prop], showSelectedDescription=show_selected_description)
 
-        def switch(label, prop, **extra):
-            return CustomAtom("Atoms.Switch", bindings={"checked": prop},
-                              properties={"label": label, **extra, "defaultValue": DEFAULTS[prop]})
+        def switch(label, prop, **options):
+            return Switch(label, prop, defaultValue=DEFAULTS[prop], **options)
 
         # Gaps are theme space variables: the gem panel rewrites rem and px gaps to smaller values.
         def space(n):
@@ -344,11 +339,10 @@ class Union(MacroSpec):
 
         # The input columns are headed by the upstream gem's label (labels), not the port slug. A Union-only component,
         # so its kind has no Atoms. prefix (that marks reusable base atoms).
-        mapping = CustomAtom("PortColumnMapping", bindings={
-            "columnMapping": "columnMapping", "stackOrder": "stackOrder", "ports": "component.ports.inputs",
-            "labels": "labels"},
-            properties={"title": "Column mapping",
-                        "hint": "One row per output column. Leave an input empty to fill it with NULL."})
+        mapping = PortColumnMapping(columnMapping="columnMapping", stackOrder="stackOrder", ports="component.ports.inputs",
+                                    title="Column mapping",
+                                    hint="One row per output column. Leave an input empty to fill it with NULL.",
+                                    labels="labels")
 
         column_match = PropExpr("component.properties.columnMatch")
         choices = (StackLayout(gap=space(12), direction="horizontal", alignY="start", style={"flexWrap": "wrap"})
@@ -380,14 +374,12 @@ class Union(MacroSpec):
                                                 "Off: uses the columns shown in the input ports.",
                                            hintStyle="icon"))))
 
-        order_table = CustomAtom("Atoms.CodeTable", bindings={"data": "stackOrder"}, properties={
-            "title": "", "newDesign": True, "selectMode": "always", "rowActions": [], "allowAddRow": False,
-            "placeholderRows": 0, "newRowLabel": "Input", "newRowData": None, "footer": [],
-            "rowDetailsTemplate": [], "tableToolbar": {"search": False, "rowNoun": "input"},
-            # each row shows as "upstream gem label (in0)"; the entry stays {port}
-            "columns": [{"key": "port", "label": "Dataset", "width": "1fr", "component": {
-                "kind": "Atoms.PortDatasetLabel",
-                "properties": {"ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}}]})
+        # A fixed list of rows (no add-row button, no empty last row: appendNewRow False keeps the row list as it
+        # is). Each row shows as "upstream gem label (in0)"; the entry stays {port}.
+        order_table = CodeTable(
+            "", customColumns=[Column("Dataset", "port", PortDatasetLabel("record.port", "component.ports.inputs"))],
+            appendNewRow=False, placeholderRows=0, newRowLabelText="Input", newDesign=True, rowActions=[],
+            allowAddRow=False, tableToolbar=ConditionTableToolbar("input")).bindProperty("stackOrder")
         stacking = (StackLayout(gap=space(8))
                     .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="baseline")
                                 .addElement(title("Stacking order", "xs", "semiBold", "var(--var-colors-gray700)"))
@@ -397,7 +389,7 @@ class Union(MacroSpec):
 
         # Each branch builds its own controls, so no element appears twice in the spec
         order_help = "Otherwise rows are stacked top port first."
-        reset_order = [{"property": "component.properties.stackOrder", "value": []}]
+        reset_order = [ResetProperty("stackOrder", [])]
 
         def dedupe():
             return switch("Remove duplicate rows", "preserveDuplicates", inverted=True,
@@ -410,10 +402,8 @@ class Union(MacroSpec):
         def source_name():
             return (Condition().ifEqual(PropExpr("component.properties.addSourceColumn"), BooleanExpr(True))
                     .then(StackLayout(gap="0", width="200px")
-                          .addElement(CustomAtom("Atoms.TextBox", bindings={"value": "sourceColumnName"},
-                                                 properties={"title": "Source column name",
-                                                             "placeholder": "source",
-                                                             "defaultValue": DEFAULTS["sourceColumnName"]}))))
+                          .addElement(TextBox("Source column name", "sourceColumnName", placeholder="source")
+                                      .withDefaultValue(DEFAULTS["sourceColumnName"]))))
 
         order_on = (StackLayout(gap=space(12))
                     .addElement(switch("Set the stacking order", "setStackOrder", helpText=order_help,

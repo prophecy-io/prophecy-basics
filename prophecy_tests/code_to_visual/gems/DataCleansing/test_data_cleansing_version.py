@@ -19,14 +19,14 @@ from prophecy.cb.sql.Component import BasicMacroProperties, Component, MacroPara
 from prophecy.cb.sql.SqlContext import SqlContext, SqlGraph
 
 try:
-    from prophecy.cb.ui.uispec import CustomAtom  # noqa: F401
-    HAS_CUSTOM_ATOMS = True
+    from prophecy.cb.ui.uispec import CleanEmptyValues, ColumnSelector, Hint  # noqa: F401
+    HAS_REDESIGN_ATOMS = True
 except ImportError:
-    HAS_CUSTOM_ATOMS = False
-# The redesigned dialog and the static attributes need ComponentBuilderPython 1.8.88; older versions get the legacy
-# dialog (the gem must still load there).
-needs_cbp_1_8_88 = pytest.mark.skipif(not HAS_CUSTOM_ATOMS,
-                                      reason="needs ComponentBuilderPython 1.8.88 (custom atoms, static attributes)")
+    HAS_REDESIGN_ATOMS = False
+# The redesigned dialog needs ComponentBuilderPython 1.8.88.dev4 (its atoms; the static attributes arrived in 1.8.88);
+# older versions get the legacy dialog (the gem must still load there).
+needs_cbp_1_8_88 = pytest.mark.skipif(not HAS_REDESIGN_ATOMS,
+                                      reason="needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, static attributes)")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEM_FILE = os.path.join(HERE, "..", "..", "..", "..", "gems", "DataCleansing.py")
@@ -223,7 +223,7 @@ def test_old_settings_read_as_the_redesigned_choices(mod, kw, text, number):
     assert mod.dc_effective_number_mode(p) == number
 
 
-@pytest.mark.skipif(HAS_CUSTOM_ATOMS, reason="the legacy dialog is for ComponentBuilderPython before 1.8.88")
+@pytest.mark.skipif(HAS_REDESIGN_ATOMS, reason="the legacy dialog is for ComponentBuilderPython before 1.8.88.dev4")
 def test_older_sdk_gets_the_legacy_dialog(gem):
     text = json.dumps(gem.dialog().json())
     assert "Atoms.ColumnSelector" not in text and "CleanEmptyValues" not in text
@@ -264,7 +264,8 @@ def test_dialog_builds_with_generic_atoms_only(gem):
     walk(json.loads(text))
     assert {"Atoms.ToggleGroup", "Atoms.Switch", "Atoms.ColumnSelector", "CleanEmptyValues"} <= kinds
     assert not [k for k in kinds if k.startswith("Atoms.") and k not in {
-        "Atoms.ToggleGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.Title", "Atoms.Hint", "Atoms.ColumnSelector"}], \
+        "Atoms.ToggleGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.Title", "Atoms.NativeText", "Atoms.Hint",
+        "Atoms.ColumnSelector"}], \
         kinds
     assert "Atoms.SchemaColumnsDropdown" not in kinds and "cleanNewColumns" not in text
     # each single choice: a string binding, a default shown while unset, a tooltip on every segment
