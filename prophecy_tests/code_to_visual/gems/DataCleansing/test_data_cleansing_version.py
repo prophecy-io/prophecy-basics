@@ -18,6 +18,16 @@ from prophecy.cb.sql.Component import BasicMacroProperties, Component, MacroPara
     SqlNodeMetadata
 from prophecy.cb.sql.SqlContext import SqlContext, SqlGraph
 
+try:
+    from prophecy.cb.ui.uispec import CustomAtom  # noqa: F401
+    HAS_CUSTOM_ATOMS = True
+except ImportError:
+    HAS_CUSTOM_ATOMS = False
+# The redesigned dialog and the static attributes need ComponentBuilderPython 1.8.88; older versions get the legacy
+# dialog (the gem must still load there).
+needs_cbp_1_8_88 = pytest.mark.skipif(not HAS_CUSTOM_ATOMS,
+                                      reason="needs ComponentBuilderPython 1.8.88 (custom atoms, static attributes)")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEM_FILE = os.path.join(HERE, "..", "..", "..", "..", "gems", "DataCleansing.py")
 SCHEMA = json.dumps([{"name": "id", "dataType": "integer"}, {"name": "name", "dataType": "string"},
@@ -152,6 +162,7 @@ def test_unload_of_a_redesigned_gem_is_the_named_list(gem, mod):
 
 # ------------------------------------------------------------------------------------------ framework attributes
 
+@needs_cbp_1_8_88
 def test_static_attributes(gem, mod):
     attributes = gem.staticAttributesJson()
     # no gem version: the gem stays at version 1, with no migration
@@ -212,6 +223,13 @@ def test_old_settings_read_as_the_redesigned_choices(mod, kw, text, number):
     assert mod.dc_effective_number_mode(p) == number
 
 
+@pytest.mark.skipif(HAS_CUSTOM_ATOMS, reason="the legacy dialog is for ComponentBuilderPython before 1.8.88")
+def test_older_sdk_gets_the_legacy_dialog(gem):
+    text = json.dumps(gem.dialog().json())
+    assert "Atoms.ColumnSelector" not in text and "CleanEmptyValues" not in text
+
+
+@needs_cbp_1_8_88
 def test_dialog_is_the_frontend_spec(gem):
     """datacleansing_dialog.json: the frontend's final mock (dataCleansingSpec.ts, Dec 16) applied to the Dec 15
     dialog, ignoring element ids."""
@@ -226,6 +244,7 @@ def test_dialog_is_the_frontend_spec(gem):
     assert without_ids(gem.dialog().json()) == without_ids(expected)
 
 
+@needs_cbp_1_8_88
 def test_dialog_builds_with_generic_atoms_only(gem):
     text = json.dumps(gem.dialog().json())
     kinds = set()
