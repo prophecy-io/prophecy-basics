@@ -173,9 +173,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Gems must also load on clusters that run a CBP older than 1.8.86,
-        # which has no config option on the column dropdown
-        cbp: ['1.8.86', '1.8.75']
+        # The redesigned gems (Data Cleansing, Pivot, Union) need the gem SDK's
+        # new atoms and MacroSpec rules, first released in 1.8.88.dev3
+        cbp: ['1.8.88.dev3']
 
     steps:
       - name: Checkout code

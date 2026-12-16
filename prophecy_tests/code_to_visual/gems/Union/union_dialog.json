@@ -1,0 +1,755 @@
+{
+  "id": "118",
+  "kind": "Dialogs.Container",
+  "properties": {},
+  "contains": [
+    {
+      "id": "120",
+      "kind": "Dialogs.Title",
+      "properties": {
+        "title": "${component.metadata.label}"
+      }
+    },
+    {
+      "id": "119",
+      "kind": "Dialogs.Content",
+      "properties": {},
+      "contains": [
+        {
+          "id": "117",
+          "kind": "Layouts.Columns",
+          "properties": {
+            "gap": "1rem",
+            "height": "100%"
+          },
+          "contains": [
+            {
+              "id": "111",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "content"
+              },
+              "contains": [
+                {
+                  "id": "110",
+                  "kind": "Ports",
+                  "properties": {
+                    "title": "Schema",
+                    "id": "110",
+                    "minInputPorts": 2,
+                    "minOutputPorts": 0,
+                    "allowInputRename": true,
+                    "allowOutputRename": false,
+                    "inputPorts": "${component.ports.inputs}",
+                    "outputPorts": "${component.ports.outputs}",
+                    "inputNoFieldsMessage": "Please connect input ports and fix upstream gems to see schema",
+                    "outputNoFieldsMessage": "Please fix gem errors and upstream gems to see schema",
+                    "allowInputAddOrDelete": true,
+                    "allowOutputAddOrDelete": false,
+                    "allowCustomOutputSchema": true,
+                    "defaultCustomOutputSchema": false,
+                    "isCustomOutputSchema": "${component.ports.isCustomOutputSchema}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "116",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "5fr"
+              },
+              "contains": [
+                {
+                  "id": "115",
+                  "kind": "Layouts.Stack",
+                  "properties": {
+                    "gap": "var(--var-spaces-x20)"
+                  },
+                  "contains": [
+                    {
+                      "id": "30",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x12)"
+                      },
+                      "contains": [
+                        {
+                          "id": "23",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "title": "Line up columns",
+                            "level": "sm",
+                            "weight": "semiBold",
+                            "compact": true
+                          }
+                        },
+                        {
+                          "id": "21",
+                          "kind": "Layouts.Stack",
+                          "properties": {
+                            "gap": "var(--var-spaces-x12)",
+                            "direction": "horizontal",
+                            "alignY": "start",
+                            "style": {
+                              "flexWrap": "wrap"
+                            }
+                          },
+                          "contains": [
+                            {
+                              "id": "6",
+                              "kind": "Layouts.Stack",
+                              "properties": {
+                                "gap": "0",
+                                "style": {
+                                  "flex": "0 1 calc((900px - 100%) * 999)",
+                                  "minWidth": "fit-content",
+                                  "maxWidth": "100%"
+                                }
+                              },
+                              "contains": [
+                                {
+                                  "id": "4",
+                                  "kind": "Atoms.ToggleGroup",
+                                  "properties": {
+                                    "title": "Match columns",
+                                    "options": [
+                                      {
+                                        "label": "By name",
+                                        "value": "name",
+                                        "description": "Columns with the same name go together."
+                                      },
+                                      {
+                                        "label": "By position",
+                                        "value": "position",
+                                        "description": "The 1st columns go together, then the 2nd, and so on. Names come from the first input."
+                                      },
+                                      {
+                                        "label": "Manually",
+                                        "value": "manual",
+                                        "description": "Choose which column of each input fills each output column."
+                                      }
+                                    ],
+                                    "defaultValue": "name",
+                                    "showSelectedDescription": true,
+                                    "value": "${component.properties.columnMatch}"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "16",
+                              "kind": "Condition",
+                              "properties": {
+                                "title": "Condition",
+                                "type": "Ternary",
+                                "operator": "Equal",
+                                "test_left": "${component.properties.columnMatch}",
+                                "test_right": "manual",
+                                "consequent": [
+                                  {
+                                    "id": "11",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "width": "100%",
+                                      "style": {
+                                        "paddingBottom": "var(--var-spaces-x8)"
+                                      }
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "2",
+                                        "kind": "PortColumnMapping",
+                                        "properties": {
+                                          "title": "Column mapping",
+                                          "hint": "One row per output column. Leave an input empty to fill it with NULL.",
+                                          "columnMapping": "${component.properties.columnMapping}",
+                                          "stackOrder": "${component.properties.stackOrder}",
+                                          "ports": "${component.ports.inputs}",
+                                          "labels": "${component.properties.labels}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "alternate": [
+                                  {
+                                    "id": "15",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "style": {
+                                        "flex": "0 1 calc((900px - 100%) * 999)",
+                                        "minWidth": "fit-content",
+                                        "maxWidth": "100%"
+                                      }
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "13",
+                                        "kind": "Atoms.ToggleGroup",
+                                        "properties": {
+                                          "title": "Columns to keep",
+                                          "options": [
+                                            {
+                                              "label": "All columns",
+                                              "value": "all",
+                                              "description": "A column missing from an input is left empty for its rows."
+                                            },
+                                            {
+                                              "label": "Only columns in every input",
+                                              "value": "common",
+                                              "description": "Columns that some input lacks are dropped."
+                                            }
+                                          ],
+                                          "defaultValue": "all",
+                                          "showSelectedDescription": true,
+                                          "value": "${component.properties.keepColumns}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "id": "20",
+                              "kind": "Layouts.Stack",
+                              "properties": {
+                                "gap": "0",
+                                "style": {
+                                  "flex": "0 1 calc((900px - 100%) * 999)",
+                                  "minWidth": "fit-content",
+                                  "maxWidth": "100%"
+                                }
+                              },
+                              "contains": [
+                                {
+                                  "id": "18",
+                                  "kind": "Atoms.ToggleGroup",
+                                  "properties": {
+                                    "title": "If the inputs have different columns",
+                                    "options": [
+                                      {
+                                        "label": "Warn and continue",
+                                        "value": "warn",
+                                        "description": "The run continues and a warning lists the columns that are missing somewhere."
+                                      },
+                                      {
+                                        "label": "Continue quietly",
+                                        "value": "ignore",
+                                        "description": "The run continues without a warning."
+                                      },
+                                      {
+                                        "label": "Stop the run",
+                                        "value": "error",
+                                        "description": "The run stops with an error listing the missing columns."
+                                      }
+                                    ],
+                                    "defaultValue": "warn",
+                                    "showSelectedDescription": false,
+                                    "value": "${component.properties.onMismatch}"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "29",
+                          "kind": "Condition",
+                          "properties": {
+                            "title": "Condition",
+                            "type": "Ternary",
+                            "operator": "NotEqual",
+                            "test_left": "${component.properties.columnMatch}",
+                            "test_right": "manual",
+                            "consequent": [
+                              {
+                                "id": "28",
+                                "kind": "Atoms.Switch",
+                                "properties": {
+                                  "label": "Read columns when the pipeline runs",
+                                  "hint": "Picks up columns added upstream without reopening this gem. Off: uses the columns shown in the input ports.",
+                                  "hintStyle": "icon",
+                                  "defaultValue": true,
+                                  "checked": "${component.properties.dynamicColumns}"
+                                }
+                              }
+                            ],
+                            "alternate": []
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "106",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x16)"
+                      },
+                      "contains": [
+                        {
+                          "id": "60",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "title": "Rows",
+                            "level": "sm",
+                            "weight": "semiBold",
+                            "compact": true
+                          }
+                        },
+                        {
+                          "id": "105",
+                          "kind": "Condition",
+                          "properties": {
+                            "title": "Condition",
+                            "type": "Ternary",
+                            "operator": "Equal",
+                            "test_left": "${component.properties.setStackOrder}",
+                            "test_right": true,
+                            "consequent": [
+                              {
+                                "id": "85",
+                                "kind": "Condition",
+                                "properties": {
+                                  "title": "Condition",
+                                  "type": "Ternary",
+                                  "operator": "Unary",
+                                  "test": "${component.properties.stackOrder.0}",
+                                  "consequent": [
+                                    {
+                                      "id": "58",
+                                      "kind": "Layouts.Stack",
+                                      "properties": {
+                                        "gap": "var(--var-spaces-x12)"
+                                      },
+                                      "contains": [
+                                        {
+                                          "id": "41",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "label": "Set the stacking order",
+                                            "helpText": "Otherwise rows are stacked top port first.",
+                                            "resetProperties": [
+                                              {
+                                                "property": "component.properties.stackOrder",
+                                                "value": []
+                                              }
+                                            ],
+                                            "defaultValue": false,
+                                            "checked": "${component.properties.setStackOrder}"
+                                          }
+                                        },
+                                        {
+                                          "id": "39",
+                                          "kind": "Layouts.Stack",
+                                          "properties": {
+                                            "gap": "var(--var-spaces-x8)"
+                                          },
+                                          "contains": [
+                                            {
+                                              "id": "37",
+                                              "kind": "Layouts.Stack",
+                                              "properties": {
+                                                "gap": "var(--var-spaces-x6)",
+                                                "direction": "horizontal",
+                                                "alignY": "baseline"
+                                              },
+                                              "contains": [
+                                                {
+                                                  "id": "34",
+                                                  "kind": "Atoms.Title",
+                                                  "properties": {
+                                                    "title": "Stacking order",
+                                                    "level": "xs",
+                                                    "weight": "semiBold",
+                                                    "tone": "var(--var-colors-gray700)",
+                                                    "compact": true
+                                                  }
+                                                },
+                                                {
+                                                  "id": "36",
+                                                  "kind": "Atoms.Title",
+                                                  "properties": {
+                                                    "title": "Select a row and move it up or down.",
+                                                    "level": "xs",
+                                                    "weight": "normal",
+                                                    "tone": "var(--var-colors-gray500)",
+                                                    "compact": true
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "31",
+                                              "kind": "Atoms.CodeTable",
+                                              "properties": {
+                                                "title": "",
+                                                "newDesign": true,
+                                                "selectMode": "always",
+                                                "rowActions": [],
+                                                "allowAddRow": false,
+                                                "placeholderRows": 0,
+                                                "newRowLabel": "Input",
+                                                "newRowData": null,
+                                                "footer": [],
+                                                "rowDetailsTemplate": [],
+                                                "tableToolbar": {
+                                                  "search": false,
+                                                  "rowNoun": "input"
+                                                },
+                                                "columns": [
+                                                  {
+                                                    "key": "port",
+                                                    "label": "Dataset",
+                                                    "width": "1fr",
+                                                    "component": {
+                                                      "kind": "Atoms.PortDatasetLabel",
+                                                      "properties": {
+                                                        "ports": "${component.ports.inputs}",
+                                                        "portSlug": "${record.port}"
+                                                      }
+                                                    }
+                                                  }
+                                                ],
+                                                "data": "${component.properties.stackOrder}"
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "50",
+                                          "kind": "Layouts.Columns",
+                                          "properties": {
+                                            "gap": "var(--var-spaces-x12)"
+                                          },
+                                          "contains": [
+                                            {
+                                              "id": "46",
+                                              "kind": "Layouts.Columns.Column",
+                                              "properties": {
+                                                "width": "1fr"
+                                              },
+                                              "contains": [
+                                                {
+                                                  "id": "45",
+                                                  "kind": "Atoms.Switch",
+                                                  "properties": {
+                                                    "label": "Remove duplicate rows",
+                                                    "inverted": true,
+                                                    "hint": "Keeps the first of any rows that are identical in every column.",
+                                                    "hintStyle": "icon",
+                                                    "defaultValue": true,
+                                                    "checked": "${component.properties.preserveDuplicates}"
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "id": "49",
+                                              "kind": "Layouts.Columns.Column",
+                                              "properties": {
+                                                "width": "1fr"
+                                              },
+                                              "contains": [
+                                                {
+                                                  "id": "48",
+                                                  "kind": "Atoms.Switch",
+                                                  "properties": {
+                                                    "label": "Add a column naming the source",
+                                                    "hint": "Shows which input each row came from.",
+                                                    "hintStyle": "icon",
+                                                    "defaultValue": false,
+                                                    "checked": "${component.properties.addSourceColumn}"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "57",
+                                          "kind": "Condition",
+                                          "properties": {
+                                            "title": "Condition",
+                                            "type": "Ternary",
+                                            "operator": "Equal",
+                                            "test_left": "${component.properties.addSourceColumn}",
+                                            "test_right": true,
+                                            "consequent": [
+                                              {
+                                                "id": "56",
+                                                "kind": "Layouts.Stack",
+                                                "properties": {
+                                                  "gap": "0",
+                                                  "width": "200px"
+                                                },
+                                                "contains": [
+                                                  {
+                                                    "id": "55",
+                                                    "kind": "Atoms.TextBox",
+                                                    "properties": {
+                                                      "title": "Source column name",
+                                                      "placeholder": "source",
+                                                      "defaultValue": "source",
+                                                      "value": "${component.properties.sourceColumnName}"
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            ],
+                                            "alternate": []
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ],
+                                  "alternate": [
+                                    {
+                                      "id": "84",
+                                      "kind": "Layouts.Columns",
+                                      "properties": {
+                                        "gap": "var(--var-spaces-x12)"
+                                      },
+                                      "contains": [
+                                        {
+                                          "id": "80",
+                                          "kind": "Layouts.Columns.Column",
+                                          "properties": {
+                                            "width": "1fr"
+                                          },
+                                          "contains": [
+                                            {
+                                              "id": "79",
+                                              "kind": "Layouts.Stack",
+                                              "properties": {
+                                                "gap": "var(--var-spaces-x12)"
+                                              },
+                                              "contains": [
+                                                {
+                                                  "id": "69",
+                                                  "kind": "Atoms.Switch",
+                                                  "properties": {
+                                                    "label": "Set the stacking order",
+                                                    "hint": "Otherwise rows are stacked top port first.",
+                                                    "hintStyle": "icon",
+                                                    "resetProperties": [
+                                                      {
+                                                        "property": "component.properties.stackOrder",
+                                                        "value": []
+                                                      }
+                                                    ],
+                                                    "defaultValue": false,
+                                                    "checked": "${component.properties.setStackOrder}"
+                                                  }
+                                                },
+                                                {
+                                                  "id": "71",
+                                                  "kind": "Atoms.Switch",
+                                                  "properties": {
+                                                    "label": "Add a column naming the source",
+                                                    "hint": "Shows which input each row came from.",
+                                                    "hintStyle": "icon",
+                                                    "defaultValue": false,
+                                                    "checked": "${component.properties.addSourceColumn}"
+                                                  }
+                                                },
+                                                {
+                                                  "id": "78",
+                                                  "kind": "Condition",
+                                                  "properties": {
+                                                    "title": "Condition",
+                                                    "type": "Ternary",
+                                                    "operator": "Equal",
+                                                    "test_left": "${component.properties.addSourceColumn}",
+                                                    "test_right": true,
+                                                    "consequent": [
+                                                      {
+                                                        "id": "77",
+                                                        "kind": "Layouts.Stack",
+                                                        "properties": {
+                                                          "gap": "0",
+                                                          "width": "200px"
+                                                        },
+                                                        "contains": [
+                                                          {
+                                                            "id": "76",
+                                                            "kind": "Atoms.TextBox",
+                                                            "properties": {
+                                                              "title": "Source column name",
+                                                              "placeholder": "source",
+                                                              "defaultValue": "source",
+                                                              "value": "${component.properties.sourceColumnName}"
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    ],
+                                                    "alternate": []
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "83",
+                                          "kind": "Layouts.Columns.Column",
+                                          "properties": {
+                                            "width": "1fr"
+                                          },
+                                          "contains": [
+                                            {
+                                              "id": "82",
+                                              "kind": "Atoms.Switch",
+                                              "properties": {
+                                                "label": "Remove duplicate rows",
+                                                "inverted": true,
+                                                "hint": "Keeps the first of any rows that are identical in every column.",
+                                                "hintStyle": "icon",
+                                                "defaultValue": true,
+                                                "checked": "${component.properties.preserveDuplicates}"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "alternate": [
+                              {
+                                "id": "104",
+                                "kind": "Layouts.Columns",
+                                "properties": {
+                                  "gap": "var(--var-spaces-x12)"
+                                },
+                                "contains": [
+                                  {
+                                    "id": "100",
+                                    "kind": "Layouts.Columns.Column",
+                                    "properties": {
+                                      "width": "1fr"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "99",
+                                        "kind": "Layouts.Stack",
+                                        "properties": {
+                                          "gap": "var(--var-spaces-x12)"
+                                        },
+                                        "contains": [
+                                          {
+                                            "id": "89",
+                                            "kind": "Atoms.Switch",
+                                            "properties": {
+                                              "label": "Set the stacking order",
+                                              "hint": "Otherwise rows are stacked top port first.",
+                                              "hintStyle": "icon",
+                                              "resetProperties": [
+                                                {
+                                                  "property": "component.properties.stackOrder",
+                                                  "value": []
+                                                }
+                                              ],
+                                              "defaultValue": false,
+                                              "checked": "${component.properties.setStackOrder}"
+                                            }
+                                          },
+                                          {
+                                            "id": "91",
+                                            "kind": "Atoms.Switch",
+                                            "properties": {
+                                              "label": "Add a column naming the source",
+                                              "hint": "Shows which input each row came from.",
+                                              "hintStyle": "icon",
+                                              "defaultValue": false,
+                                              "checked": "${component.properties.addSourceColumn}"
+                                            }
+                                          },
+                                          {
+                                            "id": "98",
+                                            "kind": "Condition",
+                                            "properties": {
+                                              "title": "Condition",
+                                              "type": "Ternary",
+                                              "operator": "Equal",
+                                              "test_left": "${component.properties.addSourceColumn}",
+                                              "test_right": true,
+                                              "consequent": [
+                                                {
+                                                  "id": "97",
+                                                  "kind": "Layouts.Stack",
+                                                  "properties": {
+                                                    "gap": "0",
+                                                    "width": "200px"
+                                                  },
+                                                  "contains": [
+                                                    {
+                                                      "id": "96",
+                                                      "kind": "Atoms.TextBox",
+                                                      "properties": {
+                                                        "title": "Source column name",
+                                                        "placeholder": "source",
+                                                        "defaultValue": "source",
+                                                        "value": "${component.properties.sourceColumnName}"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ],
+                                              "alternate": []
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "id": "103",
+                                    "kind": "Layouts.Columns.Column",
+                                    "properties": {
+                                      "width": "1fr"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "102",
+                                        "kind": "Atoms.Switch",
+                                        "properties": {
+                                          "label": "Remove duplicate rows",
+                                          "inverted": true,
+                                          "hint": "Keeps the first of any rows that are identical in every column.",
+                                          "hintStyle": "icon",
+                                          "defaultValue": true,
+                                          "checked": "${component.properties.preserveDuplicates}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "107",
+      "kind": "Dialogs.Footer",
+      "properties": {},
+      "contains": []
+    }
+  ]
+}
