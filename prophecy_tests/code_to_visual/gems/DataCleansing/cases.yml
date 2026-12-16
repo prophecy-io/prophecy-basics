@@ -52,7 +52,7 @@ cases:
       replaceNullTimeWith: "2000-01-01 00:00:00"
   - name: named_new_and_null_columns
     properties:
-      cleanNewColumns: true
+      columnNames: null
       excludedColumns: [age]
       removeColumnNullAllRows: true
       numberEmptyMode: nullToZero

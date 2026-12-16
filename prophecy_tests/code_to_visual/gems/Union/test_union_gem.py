@@ -87,8 +87,8 @@ def _without_ids(node):
 
 
 def test_dialog_is_the_frontend_spec(gem):
-    """union_dialog.json: the dialog after the spacing review against the Canvas v5 prototype, ignoring element ids
-    (CBP numbers them itself)."""
+    """union_dialog.json: the frontend's final Union mock (unionSpec.ts, Dec 16) next to the Ports column, ignoring
+    element ids (CBP numbers them itself)."""
     expected = json.load(open(os.path.join(HERE, "union_dialog.json")))
     assert _without_ids(gem.dialog().json()) == _without_ids(expected)
 
@@ -141,12 +141,20 @@ def test_dialog_layout_follows_the_spacing_review(gem):
     assert len(fluid) == 3
     order_switches = [n["properties"] for n in nodes
                       if n["kind"] == "Atoms.Switch" and n["properties"]["label"] == "Set the stacking order"]
-    assert [s.get("helpText") for s in order_switches] == ["Otherwise rows are stacked top port first.", None]
-    assert order_switches[1]["hint"] == "Otherwise rows are stacked top port first."
+    # switched on (with a first stacking-order entry), switched on while stackOrder is still empty, switched off
+    assert [s.get("helpText") for s in order_switches] == ["Otherwise rows are stacked top port first.", None, None]
+    assert order_switches[1]["hint"] == order_switches[2]["hint"] == "Otherwise rows are stacked top port first."
+    waits = [n["properties"] for n in nodes if n["kind"] == "Condition" and n["properties"]["operator"] == "Unary"]
+    assert [w["test"] for w in waits] == ["${component.properties.stackOrder.0}"]
+    groups = {n["properties"]["title"]: n["properties"] for n in nodes if n["kind"] == "Atoms.ToggleGroup"}
+    assert {t: g["showSelectedDescription"] for t, g in groups.items()} == {
+        "Match columns": True, "Columns to keep": True, "If the inputs have different columns": False}
     assert all(s["resetProperties"] == [{"property": "component.properties.stackOrder", "value": []}]
                for s in order_switches)
-    mapping = next(n["properties"] for n in nodes if n["kind"] == "Atoms.PortColumnMapping")
+    # a Union-only component: no Atoms. prefix
+    mapping = next(n["properties"] for n in nodes if n["kind"] == "PortColumnMapping")
     assert mapping["labels"] == "${component.properties.labels}"
+    assert any(p.get("style") == {"paddingBottom": "var(--var-spaces-x8)"} and p.get("width") == "100%" for p in stacks)
     table = next(n["properties"] for n in nodes if n["kind"] == "Atoms.CodeTable")
     assert table["columns"][0]["component"] == {"kind": "Atoms.PortDatasetLabel", "properties": {
         "ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}

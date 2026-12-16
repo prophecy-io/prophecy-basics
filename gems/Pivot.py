@@ -113,23 +113,6 @@ PIVOT_CALCULATIONS = [
 ]
 CALCULATION_KEYS = [c["value"] for c in PIVOT_CALCULATIONS]
 
-_MUTED_TONE = "#667085"
-
-
-@dataclass
-class _PivotText(Text):
-    """Text with a colour and a weight (display only), as DataQuality's StyledText."""
-    tone: Optional[str] = None
-    weight: Optional[int] = None
-
-    def jsonProperties(self) -> dict:
-        properties = super(_PivotText, self).jsonProperties()
-        if self.tone is not None:
-            properties["tone"] = self.tone
-        if self.weight is not None:
-            properties["weight"] = self.weight
-        return properties
-
 # Old (native) Pivot kinds and their warehouse.
 V1_SNOWFLAKE = "Pivot"
 V1_DATABRICKS = "DbPivot"
@@ -284,27 +267,18 @@ class Pivot(MacroSpec):
     def dialog(self) -> Dialog:
         if PivotBuilder is None:
             raise RuntimeError(_NEEDS_CBP + " (the PivotBuilder atom).")
-        # The builder leaves its output options to the collapsed "Advanced" card below it (outputOptions=False);
-        # a frontend without Atoms.PivotOutputOptions ignores the flag and renders them in the builder as before.
-        builder = PivotBuilder(pivotColumns="columns", calculations=PIVOT_CALCULATIONS).withProperty("outputOptions", False)
-        header = (
-            StackLayout(direction="horizontal", gap="0.5rem", alignY="center")
-            .addElement(_PivotText(_children=[NativeText("Advanced")], level=FontLevel.sm, weight=600))
-            .addElement(_PivotText(_children=[NativeText("Column names and empty cells")], level=FontLevel.sm13,
-                                   tone=_MUTED_TONE))
+        # The builder draws its own collapsed "Advanced · Column names and empty cells" card from values, separator
+        # and output. Its kind is plain PivotBuilder (a Pivot-only component; the Atoms. prefix marks reusable base
+        # atoms): CBP's PivotBuilder builds the properties, which are emitted under that kind, so this works on CBP
+        # releases that still name the class's kind Atoms.PivotBuilder.
+        builder = CustomAtom(
+            "PivotBuilder",
+            properties=PivotBuilder(pivotColumns="columns", calculations=PIVOT_CALCULATIONS).jsonProperties(),
         )
-        output_options = CustomAtom(
-            "Atoms.PivotOutputOptions",
-            bindings={"values": "values", "separator": "separator", "output": "output"},
-            # the same list as the builder's: the backend filters every Atoms.* calculations list by warehouse
-            properties={"calculations": copy.deepcopy(PIVOT_CALCULATIONS)},
-        )
-        advanced = Card(header=header, collapsible=True, collapsed=True).addElement(output_options)
-        right = StackLayout(gap="1.75rem", height="100%").addElement(builder).addElement(advanced)
         return Dialog("Pivot").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(allowInputAddOrDelete=False), "content")
-            .addColumn(right, "5fr")
+            .addColumn(builder, "5fr")
         )
 
     # ------------------------------------------------------------------------------------------ validate

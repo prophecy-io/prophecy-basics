@@ -107,7 +107,7 @@ def test_a_new_setting_selects_the_named_form(gem, mod):
 
 
 def test_split_input_is_passed_as_input_relations(gem, mod):
-    code = gem.apply(props(mod, cleanNewColumns=True, excludedColumns=["id"],
+    code = gem.apply(props(mod, columnNames=None, excludedColumns=["id"],
                            _inputRelations=["ref('m__r1')"]))
     assert code.endswith("excludedColumns=['id'], input_relations=[ref('m__r1')]) }}")
 
@@ -120,13 +120,27 @@ def named_params(code):
 
 
 def test_named_code_loads_back_as_the_same_gem(gem, mod):
-    original = props(mod, columnNames=["name", "qty"], textEmptyMode="nullToCustom", replaceNullTextWith="a\\b'c",
+    original = props(mod, columnNames=None, textEmptyMode="nullToCustom", replaceNullTextWith="a\\b'c",
                      numberEmptyMode="zeroToNull", removeInvisibleCharacters=True, cleanPunctuations=True,
-                     punctuationToKeep="'-]", cleanNewColumns=True, excludedColumns=["id"],
+                     punctuationToKeep="'-]", excludedColumns=["id"],
                      removeColumnNullAllRows=True)
     code = gem.apply(original)
     loaded = reload(gem, [p for p in named_params(code) if p[0] != "input_relations"])
     assert loaded == original
+    assert gem.apply(loaded) == code
+
+
+@pytest.mark.parametrize("columns, excluded", [(["name", "qty"], None), (None, []), (None, ["id"])])
+def test_column_selection_round_trips(gem, mod, columns, excluded):
+    """Atoms.ColumnSelector's state: excludedColumns None cleans exactly columnNames; a list, even [], cleans every
+    column but those, with columnNames None (the call writes columnNames=[])."""
+    original = props(mod, columnNames=columns, excludedColumns=excluded, textEmptyMode="leave")
+    code = gem.apply(original)
+    params = dict(named_params(code))
+    assert params["columnNames"] == str(columns or [])
+    assert ("excludedColumns" in params) == (excluded is not None)
+    loaded = reload(gem, list(named_params(code)))
+    assert (loaded.columnNames, loaded.excludedColumns) == (columns, excluded)
     assert gem.apply(loaded) == code
 
 
@@ -150,7 +164,9 @@ def test_static_attributes(gem, mod):
     assert set(attributes["newGemProperties"]) <= fields
     rule = gem.isDynamicOutput
     assert not rule.evaluate(dataclasses.asdict(props(mod, columnNames=["name"])))
-    assert rule.evaluate(dataclasses.asdict(props(mod, cleanNewColumns=True)))
+    # every column but excludedColumns (a list, even an empty one) reads the input when the model runs
+    assert rule.evaluate(dataclasses.asdict(props(mod, columnNames=None, excludedColumns=[])))
+    assert rule.evaluate(dataclasses.asdict(props(mod, columnNames=None, excludedColumns=["id"])))
     assert rule.evaluate(dataclasses.asdict(props(mod, removeColumnNullAllRows=True)))
 
 
@@ -190,6 +206,20 @@ def test_old_settings_read_as_the_redesigned_choices(mod, kw, text, number):
     assert mod.dc_effective_number_mode(p) == number
 
 
+def test_dialog_is_the_frontend_spec(gem):
+    """datacleansing_dialog.json: the frontend's final mock (dataCleansingSpec.ts, Dec 16) applied to the Dec 15
+    dialog, ignoring element ids."""
+    expected = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datacleansing_dialog.json")))
+
+    def without_ids(node):
+        if isinstance(node, dict):
+            return {k: without_ids(v) for k, v in node.items() if k != "id"}
+        if isinstance(node, list):
+            return [without_ids(v) for v in node]
+        return node
+    assert without_ids(gem.dialog().json()) == without_ids(expected)
+
+
 def test_dialog_builds_with_generic_atoms_only(gem):
     text = json.dumps(gem.dialog().json())
     kinds = set()
@@ -207,10 +237,11 @@ def test_dialog_builds_with_generic_atoms_only(gem):
             for v in node:
                 walk(v)
     walk(json.loads(text))
-    assert {"Atoms.ToggleGroup", "Atoms.Switch"} <= kinds
+    assert {"Atoms.ToggleGroup", "Atoms.Switch", "Atoms.ColumnSelector", "CleanEmptyValues"} <= kinds
     assert not [k for k in kinds if k.startswith("Atoms.") and k not in {
-        "Atoms.ToggleGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.NumberBox", "Atoms.SchemaColumnsDropdown",
-        "Atoms.Title", "Atoms.NativeText"}], kinds
+        "Atoms.ToggleGroup", "Atoms.Switch", "Atoms.TextBox", "Atoms.Title", "Atoms.Hint", "Atoms.ColumnSelector"}], \
+        kinds
+    assert "Atoms.SchemaColumnsDropdown" not in kinds and "cleanNewColumns" not in text
     # each single choice: a string binding, a default shown while unset, a tooltip on every segment
     for t in toggles:
         props = t["properties"]

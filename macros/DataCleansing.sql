@@ -28,12 +28,15 @@
     - dateEmptyMode, timeEmptyMode: 'leave' | 'nullToCustom' (replaceNullDateWith / replaceNullTimeWith).
     - removeHtmlTags, removeInvisibleCharacters (bool): run right after the NULL replacement, before trimming.
     - lettersToKeep, numbersToKeep, punctuationToKeep (string): characters Letters / Numbers / Punctuation keep.
-    - cleanNewColumns (bool), excludedColumns (list): clean every input column except excludedColumns.
+    - excludedColumns (list or none): a list, even [], cleans every input column except those (columns added upstream
+      later too) and columnNames is ignored; none cleans exactly columnNames.
     - removeColumnNullAllRows (bool): leave out the columns that hold no value in any row (all input columns).
-    - input_relations (list): set by Prophecy's planner when cleanNewColumns or removeColumnNullAllRows is on: the
+    - input_relations (list): set by Prophecy's planner when excludedColumns is a list or removeColumnNullAllRows is on: the
       split input, read when the model runs (its columns; one COUNT query for the NULL columns). Before execute, or
       without it, the schema argument is used and no column is removed.
     Blank to NULL / 0 to NULL run last, so a value of only spaces becomes NULL when trimming is on.
+    A set <type>EmptyMode always wins over the original replaceNull<Type> flag (an old gem switched to Leave as is stops
+    replacing NULLs); without a mode the flag and value decide, as before.
 
   Adapter Support:
     - default__ (Databricks/Spark-style backticks; REGEXP_REPLACE patterns as implemented)
@@ -101,8 +104,7 @@
         numbersToKeep='',
         punctuationToKeep='',
         escapeTextValue=False,
-        cleanNewColumns=False,
-        excludedColumns=[],
+        excludedColumns=none,
         removeColumnNullAllRows=False,
         input_relations=none) -%}
     {#- The first 19 parameters are the gem's original positional call; a call that uses none of the parameters after
@@ -110,7 +112,7 @@
     {%- set v1 = escapeTextValue or textEmptyMode is not none or numberEmptyMode is not none
         or dateEmptyMode is not none or timeEmptyMode is not none or removeInvisibleCharacters or removeHtmlTags
         or (lettersToKeep or '') != '' or (numbersToKeep or '') != '' or (punctuationToKeep or '') != ''
-        or cleanNewColumns or removeColumnNullAllRows -%}
+        or excludedColumns is not none or removeColumnNullAllRows -%}
     {%- if not v1 -%}
     {{ return(adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name,
         schema,
@@ -180,10 +182,12 @@
     {%- set schema = prophecy_basics.dc_schema_list(schema) -%}
     {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
     {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
-    {%- if (cleanNewColumns or removeColumnNullAllRows) and execute and input_relation is not none -%}
+    {%- set every_column = excludedColumns is not none -%}
+    {%- set columnNames = columnNames if columnNames is not none else [] -%}
+    {%- if (every_column or removeColumnNullAllRows) and execute and input_relation is not none -%}
         {%- set schema = prophecy_basics.dc_runtime_schema(input_relation) -%}
     {%- endif -%}
-    {%- if cleanNewColumns -%}
+    {%- if every_column -%}
         {%- set excluded = [] -%}
         {%- for c in (excludedColumns or []) -%}
             {%- do excluded.append((c ~ '') | lower) -%}

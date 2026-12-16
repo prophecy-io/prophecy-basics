@@ -321,11 +321,13 @@ class Union(MacroSpec):
         # Every control shows the new gem's setting (DEFAULTS) while its property is still None; nothing is written
         # into the properties until the user changes it.
         # A segmented control (ui-v3 ToggleGroups); each option's description shows as its tooltip.
-        def toggle_group(text, prop, options):
+        # showSelectedDescription: the picked option's description shows under the control as well
+        def toggle_group(text, prop, options, show_selected_description=True):
             return CustomAtom("Atoms.ToggleGroup", bindings={"value": prop}, properties={
                 "title": text,
                 "options": [{"label": l, "value": v, "description": d} for l, v, d in options],
-                "defaultValue": DEFAULTS[prop]})
+                "defaultValue": DEFAULTS[prop],
+                "showSelectedDescription": show_selected_description})
 
         def switch(label, prop, **extra):
             return CustomAtom("Atoms.Switch", bindings={"checked": prop},
@@ -340,8 +342,9 @@ class Union(MacroSpec):
             return StackLayout(gap="0", style={"flex": "0 1 calc((900px - 100%) * 999)", "minWidth": "fit-content",
                                                "maxWidth": "100%"}).addElement(element)
 
-        # The input columns are headed by the upstream gem's label (labels), not the port slug
-        mapping = CustomAtom("Atoms.PortColumnMapping", bindings={
+        # The input columns are headed by the upstream gem's label (labels), not the port slug. A Union-only component,
+        # so its kind has no Atoms. prefix (that marks reusable base atoms).
+        mapping = CustomAtom("PortColumnMapping", bindings={
             "columnMapping": "columnMapping", "stackOrder": "stackOrder", "ports": "component.ports.inputs",
             "labels": "labels"},
             properties={"title": "Column mapping",
@@ -355,7 +358,8 @@ class Union(MacroSpec):
                         "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
                        ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")])))
                    .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
-                               .then(StackLayout(gap="0", width="100%").addElement(mapping))
+                               .then(StackLayout(gap="0", width="100%", style={"paddingBottom": space(8)})
+                                     .addElement(mapping))
                                .otherwise(fluid(toggle_group("Columns to keep", "keepColumns", [
                                    ("All columns", KEEP_ALL,
                                     "A column missing from an input is left empty for its rows."),
@@ -365,7 +369,8 @@ class Union(MacroSpec):
                        ("Warn and continue", MISMATCH_WARN,
                         "The run continues and a warning lists the columns that are missing somewhere."),
                        ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
-                       ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")]))))
+                       ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")],
+                       show_selected_description=False))))
         lineup = (StackLayout(gap=space(12))
                   .addElement(title("Line up columns", "sm", "semiBold"))
                   .addElement(choices)
@@ -416,19 +421,23 @@ class Union(MacroSpec):
                     .addElement(stacking)
                     .addElement(ColumnsLayout(gap=space(12)).addColumn(dedupe(), "1fr").addColumn(source(), "1fr"))
                     .addElement(source_name()))
-        order_off = (ColumnsLayout(gap=space(12))
-                     .addColumn(StackLayout(gap=space(12))
-                                .addElement(switch("Set the stacking order", "setStackOrder", hint=order_help,
-                                                   hintStyle="icon", resetProperties=reset_order))
-                                .addElement(source())
-                                .addElement(source_name()), "1fr")
-                     .addColumn(dedupe(), "1fr"))
+        def order_off():
+            return (ColumnsLayout(gap=space(12))
+                    .addColumn(StackLayout(gap=space(12))
+                               .addElement(switch("Set the stacking order", "setStackOrder", hint=order_help,
+                                                  hintStyle="icon", resetProperties=reset_order))
+                               .addElement(source())
+                               .addElement(source_name()), "1fr")
+                    .addColumn(dedupe(), "1fr"))
 
+        # Switching the order on empties stackOrder, and onChange fills it from the ports a round trip later; until the
+        # first entry exists the switched-off layout stays, so the stacking table never mounts empty.
         rows = (StackLayout(gap=space(16))
                 .addElement(title("Rows", "sm", "semiBold"))
                 .addElement(Condition().ifEqual(PropExpr("component.properties.setStackOrder"), BooleanExpr(True))
-                            .then(order_on)
-                            .otherwise(order_off)))
+                            .then(Condition().ifExists(PropExpr("component.properties.stackOrder.0"))
+                                  .then(order_on).otherwise(order_off()))
+                            .otherwise(order_off())))
 
         return Dialog("Union").addElement(
             ColumnsLayout(gap="1rem", height="100%")
