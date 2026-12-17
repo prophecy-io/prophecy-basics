@@ -42,6 +42,16 @@
 {% endmacro %}
 
 
+{%- macro _dynamic_select_fill_placeholders(expression, name_literal, type_literal, number_text) -%}
+    {%- set replacements = {"column_name": name_literal, "column_type": type_literal, "field_number": number_text} -%}
+    {%- set pieces = [] -%}
+    {%- for part in modules.re.split('\\b(column_name|column_type|field_number)\\b', expression) -%}
+        {%- do pieces.append(replacements[part] if part in replacements else part) -%}
+    {%- endfor -%}
+    {{ return(pieces | join('')) }}
+{%- endmacro -%}
+
+
 {%- macro default__DynamicSelect(relation_name, schema, targetTypes, selectUsing, customExpression='') -%}
 
     {%- set enriched_schema = [] -%}
@@ -62,26 +72,15 @@
         {%- if selectUsing == 'SELECT_EXPR' -%}
                 {%- set expression_to_evaluate = customExpression -%}
 
-                {%- if "column_name" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_name", "'" ~ column["name"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "column_type" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_type", "'" ~ column["dataType"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "field_number" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "field_number", "'" ~ column["column_index"] ~ "'") -%}
-                {%- endif -%}
-
+                {%- set name_literal = "'" ~ column["name"].replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set type_literal = "'" ~ (column["dataType"] or "").replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set expression_to_evaluate = prophecy_basics._dynamic_select_fill_placeholders(
+                    expression_to_evaluate, name_literal, type_literal, "'" ~ column["column_index"] ~ "'") -%}
                 {%- set evaluation_result = prophecy_basics.evaluate_expression(expression_to_evaluate) | trim -%}
 
                 {# Only add column if the evaluation result is true #}
                 {%- if evaluation_result == "True" -%}
-                    {%- do selected_columns.append("`" ~ column["name"] ~ "`") -%}
+                    {%- do selected_columns.append("`" ~ column["name"].replace("`", "``") ~ "`") -%}
                 {%- endif -%}
         {%- else -%}
             {# If no custom expression, select columns based on target types (case-insensitive) #}
@@ -89,7 +88,7 @@
             {%- set base_type_upper = (column["dataType"] or '').split('(')[0] | trim | upper -%}
             {%- set target_types_upper = targetTypes | map('upper') | list -%}
             {%- if column_type_upper in target_types_upper or base_type_upper in target_types_upper -%}
-                {%- do selected_columns.append("`" ~ column["name"] ~ "`") -%}
+                {%- do selected_columns.append("`" ~ column["name"].replace("`", "``") ~ "`") -%}
             {%- endif -%}
         {%- endif -%}
     {%- endfor -%}
@@ -139,21 +138,10 @@
                 {# Snowflake drops the backslash in an unrecognized escape #}
                 {%- set expression_to_evaluate = customExpression | replace("\\", "\\\\") -%}
 
-                {%- if "column_name" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_name", "'" ~ column["name"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "column_type" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_type", "'" ~ column["dataType"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "field_number" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "field_number", "'" ~ column["column_index"] ~ "'") -%}
-                {%- endif -%}
-
+                {%- set name_literal = "'" ~ column["name"].replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set type_literal = "'" ~ (column["dataType"] or "").replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set expression_to_evaluate = prophecy_basics._dynamic_select_fill_placeholders(
+                    expression_to_evaluate, name_literal, type_literal, "'" ~ column["column_index"] ~ "'") -%}
                 {%- set evaluation_result = prophecy_basics.evaluate_expression(expression_to_evaluate) | trim -%}
 
                 {# Only add column if the evaluation result is true #}
@@ -222,26 +210,15 @@
                 {# BigQuery rejects unrecognized escapes like '\d' in string literals #}
                 {%- set expression_to_evaluate = customExpression | replace("\\", "\\\\") -%}
 
-                {%- if "column_name" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_name", "'" ~ column["name"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "column_type" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_type", "'" ~ column["dataType"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "field_number" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "field_number", "'" ~ column["column_index"] ~ "'") -%}
-                {%- endif -%}
-
+                {%- set name_literal = "'" ~ column["name"].replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set type_literal = "'" ~ (column["dataType"] or "").replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
+                {%- set expression_to_evaluate = prophecy_basics._dynamic_select_fill_placeholders(
+                    expression_to_evaluate, name_literal, type_literal, "'" ~ column["column_index"] ~ "'") -%}
                 {%- set evaluation_result = prophecy_basics.evaluate_expression(expression_to_evaluate) | trim -%}
 
                 {# Only add column if the evaluation result is true #}
                 {%- if evaluation_result == "True" -%}
-                    {%- do selected_columns.append(bt ~ column["name"] ~ bt) -%}
+                    {%- do selected_columns.append(bt ~ column["name"].replace("`", "\\`") ~ bt) -%}
                 {%- endif -%}
         {%- else -%}
             {# Case-insensitive match against either the original or BigQuery-remapped target types #}
@@ -251,7 +228,7 @@
             {%- set original_target_types_upper = targetTypes | map('upper') | list -%}
             {%- set all_target_types_upper = (bigquery_target_types_upper + original_target_types_upper) | unique | list -%}
             {%- if column_type_upper in all_target_types_upper or base_type_upper in all_target_types_upper -%}
-                {%- do selected_columns.append(bt ~ column["name"] ~ bt) -%}
+                {%- do selected_columns.append(bt ~ column["name"].replace("`", "\\`") ~ bt) -%}
             {%- endif -%}
         {%- endif -%}
     {%- endfor -%}
@@ -301,21 +278,10 @@
         {%- if selectUsing == 'SELECT_EXPR' -%}
                 {%- set expression_to_evaluate = customExpression -%}
 
-                {%- if "column_name" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_name", "'" ~ column["name"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "column_type" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "column_type", "'" ~ column["dataType"] ~ "'") -%}
-                {%- endif -%}
-
-                {%- if "field_number" in expression_to_evaluate -%}
-                    {%- set expression_to_evaluate = expression_to_evaluate.replace(
-                        "field_number", column["column_index"] | string) -%}
-                {%- endif -%}
-
+                {%- set name_literal = "'" ~ column["name"].replace("'", "''") ~ "'" -%}
+                {%- set type_literal = "'" ~ (column["dataType"] or "").replace("'", "''") ~ "'" -%}
+                {%- set expression_to_evaluate = prophecy_basics._dynamic_select_fill_placeholders(
+                    expression_to_evaluate, name_literal, type_literal, column["column_index"] | string) -%}
                 {%- set evaluation_result = prophecy_basics.evaluate_expression(expression_to_evaluate) | trim -%}
 
                 {# Only add column if the evaluation result is true #}
