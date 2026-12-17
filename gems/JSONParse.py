@@ -439,7 +439,8 @@ class JSONParse(MacroSpec):
     @staticmethod
     def _description(props) -> str:
         if props.flatten_method == "vertical_flatten":
-            return f"JSON in {props.verticalColumnName} flattened into rows" if props.verticalColumnName else "Flattened JSON rows"
+            vertical_column = (props.verticalColumnName or "").strip()
+            return f"JSON in {vertical_column} flattened into rows" if vertical_column else "Flattened JSON rows"
         # Follows the macro: with no column, parsing off, or the sample it parses from left empty,
         # it returns its input unchanged; otherwise it adds one column, <column>_parsed
         column = (props.columnName or "").strip()
