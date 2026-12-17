@@ -234,6 +234,43 @@ class FuzzyMatch(MacroSpec):
                     )
                 )
 
+        mode = component.properties.mode
+        if mode and mode not in ("PURGE", "MERGE"):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.mode",
+                    f"Unknown mode '{mode}'. Choose Merge or Purge.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        if mode in ("PURGE", "MERGE"):
+            try:
+                threshold = float(component.properties.matchThresholdPercentage)
+            except (TypeError, ValueError):
+                threshold = None
+            if threshold is None or not 0 <= threshold <= 100:
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.matchThresholdPercentage",
+                        "Match threshold must be between 0 and 100.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+
+            seen = set()
+            for match_field in component.properties.matchFields:
+                pair = (match_field.columnName, match_field.matchFunction)
+                if match_field.columnName and pair in seen:
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.matchFields",
+                            f"Match field '{pair[0]}' with type '{pair[1]}' is listed more than once.",
+                            SeverityLevelEnum.Error,
+                        )
+                    )
+                seen.add(pair)
+
         # The column checks below need the input schema; it is None or "" until the upstream one is inferred
         input_schema = component.ports.inputs[0].schema
         if self._is_empty_schema(input_schema):
