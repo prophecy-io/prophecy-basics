@@ -1,3 +1,4 @@
+import ast
 import dataclasses
 import json
 import re
@@ -305,33 +306,61 @@ class XMLParse(MacroSpec):
             return f"No schema, {column} is not parsed"
         return f"XML in {column} parsed into {column}_parsed"
 
+    @staticmethod
+    def _quoted_literal(value) -> str:
+        # Single-quoted literal with backslash escapes: the same syntax in Jinja and in Spark SQL
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    @staticmethod
+    def _decode_literal(raw: str) -> str:
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+            try:
+                decoded = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw
+            if isinstance(decoded, str):
+                return decoded
+        return raw
+
+    @staticmethod
+    def _decode_relation_names(raw):
+        try:
+            names = ast.literal_eval(raw)
+            if isinstance(names, list):
+                return names
+        except (ValueError, SyntaxError):
+            pass
+        return json.loads(raw.replace("'", '"'))
+
     def apply(self, props: XMLParseProperties) -> str:
-        # You can now access self.relation_name here
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
-        # Get the Single Table Name
         sampleRecord: str = props.sampleRecord if props.sampleRecord is not None else ""
         sampleSchema: str = props.sampleSchema if props.sampleSchema is not None else ""
 
         arguments = [
             str(props.relation_name),
-            "'" + props.columnName + "'",
-            "'" + props.parsingMethod + "'",
-            "'" + sampleRecord + "'",
-            "'" + sampleSchema + "'",
+            self._quoted_literal(props.columnName),
+            self._quoted_literal(props.parsingMethod),
+            self._quoted_literal(sampleRecord),
+            self._quoted_literal(sampleSchema),
         ]
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
-        print(f"The name of the parametersMap is {parametersMap}")
+
+        def get(name, default=""):
+            value = parametersMap.get(name)
+            return default if value is None else self._decode_literal(value)
+
         return XMLParse.XMLParseProperties(
-            relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
-            columnName=parametersMap.get('columnName').lstrip("'").rstrip("'"),
-            parsingMethod=parametersMap.get('parsingMethod').lstrip("'").rstrip("'"),
-            sampleRecord=parametersMap.get("sampleRecord").lstrip("'").rstrip("'"),
-            sampleSchema=parametersMap.get("sampleSchema").lstrip("'").rstrip("'"),
+            relation_name=self._decode_relation_names(parametersMap.get('relation_name') or "[]"),
+            columnName=get('columnName'),
+            parsingMethod=get('parsingMethod', "parseFromSampleRecord"),
+            sampleRecord=get('sampleRecord'),
+            sampleSchema=get('sampleSchema'),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
@@ -360,12 +389,12 @@ class XMLParse(MacroSpec):
             if not self.props.sampleSchema or self.props.sampleSchema == "":
                 res = in0
             else:
-                schema_str = self.props.sampleSchema.replace("\n", " ").strip()
+                schema_str = self._quoted_literal(self.props.sampleSchema.replace("\n", " ").strip())
                 quoted_col = f"`{self.props.columnName}`"
                 alias_col = f"`{self.props.columnName}_parsed`"
                 res = in0.selectExpr(
                     "*",
-                    f"from_xml({quoted_col}, '{schema_str}') as {alias_col}"
+                    f"from_xml({quoted_col}, {schema_str}) as {alias_col}"
                 )
 
         elif self.props.parsingMethod == "parseFromSampleRecord":
