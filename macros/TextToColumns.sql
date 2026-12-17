@@ -123,11 +123,11 @@
     ),
     final AS (
         SELECT * EXCEPT(delimiter, num_cols, parts),
-        {# Extract tokens positionally (Spark arrays are 0-indexed) #}
+        {# Extract tokens positionally; try_element_at is 1-indexed and returns NULL for a missing token #}
         {%- for i in range(1, noOfColumns) %}
-            parts[{{ i - 1 }}] AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix ~ quote_char }},
+            try_element_at(parts, {{ i }}) AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix ~ quote_char }},
         {%- endfor %}
-            parts[{{ noOfColumns - 1 }}] AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix ~ quote_char }}
+            try_element_at(parts, {{ noOfColumns }}) AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix ~ quote_char }}
         FROM split_result
     )
     SELECT * FROM final
