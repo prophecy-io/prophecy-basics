@@ -356,31 +356,51 @@ class TextToColumns(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            "'" + props.columnNames + "'",
-            '"' + escaped_delimiter + '"',
-            "'" + props.split_strategy + "'",
+            self._to_jinja_literal(props.columnNames, "'"),
+            self._to_jinja_literal(escaped_delimiter, '"'),
+            self._to_jinja_literal(props.split_strategy, "'"),
             str(props.noOfColumns),
-            "'" + props.leaveExtraCharLastCol + "'",
-            "'" + props.splitColumnPrefix + "'",
-            "'" + props.splitColumnSuffix + "'",
-            "'" + props.splitRowsColumnName + "'",
+            self._to_jinja_literal(props.leaveExtraCharLastCol, "'"),
+            self._to_jinja_literal(props.splitColumnPrefix, "'"),
+            self._to_jinja_literal(props.splitColumnSuffix, "'"),
+            self._to_jinja_literal(props.splitRowsColumnName, "'"),
         ]
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
+    @staticmethod
+    def _to_jinja_literal(value: str, quote: str) -> str:
+        # Jinja decodes backslash escapes in string literals, so a backslash is doubled
+        # unless it starts \t, \n or \r, which Jinja turns into TAB, newline and CR.
+        escaped = re.sub(r"\\(?![tnr])", r"\\\\", value).replace(quote, "\\" + quote)
+        return quote + escaped + quote
+
+    @staticmethod
+    def _from_jinja_literal(text: str) -> str:
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+            return re.sub(r"\\(.)", lambda m: m.group(1) if m.group(1) in "\\'\"" else m.group(0), text[1:-1])
+        return text
+
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
-        print(f"The name of the parametersMap is {parametersMap}")
+        defaults = TextToColumns.TextToColumnsProperties()
+
+        def text(name: str) -> str:
+            value = parametersMap.get(name)
+            return getattr(defaults, name) if value is None else self._from_jinja_literal(value)
+
+        relation_name = parametersMap.get("relation_name")
+        no_of_columns = parametersMap.get("noOfColumns")
         return TextToColumns.TextToColumnsProperties(
-            relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
-            columnNames=parametersMap.get('columnNames').lstrip("'").rstrip("'"),
-            delimiter=self._unescape_delimiter(parametersMap.get('delimiter').lstrip('"').rstrip('"')),
-            split_strategy=parametersMap.get('split_strategy').lstrip("'").rstrip("'"),
-            noOfColumns=int(parametersMap.get("noOfColumns")),
-            leaveExtraCharLastCol=parametersMap.get('leaveExtraCharLastCol').lstrip("'").rstrip("'"),
-            splitColumnPrefix=parametersMap.get('splitColumnPrefix').lstrip("'").rstrip("'"),
-            splitColumnSuffix=parametersMap.get('splitColumnSuffix').lstrip("'").rstrip("'"),
-            splitRowsColumnName=parametersMap.get('splitRowsColumnName').lstrip("'").rstrip("'"),
+            relation_name=defaults.relation_name if relation_name is None else json.loads(relation_name.replace("'", '"')),
+            columnNames=text("columnNames"),
+            delimiter=self._unescape_delimiter(text("delimiter")),
+            split_strategy=text("split_strategy"),
+            noOfColumns=defaults.noOfColumns if no_of_columns is None else int(no_of_columns),
+            leaveExtraCharLastCol=text("leaveExtraCharLastCol"),
+            splitColumnPrefix=text("splitColumnPrefix"),
+            splitColumnSuffix=text("splitColumnSuffix"),
+            splitRowsColumnName=text("splitRowsColumnName"),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
