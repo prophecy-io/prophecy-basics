@@ -43,3 +43,9 @@ def test_names_made_only_of_quotes_keep_them(reopen):
     _, props = reopen(
         "{{ prophecy_basics.Transpose(['src'], ['id'], ['q1'], \"''\", \"'\", ['id', 'q1'], true) }}")
     assert (props.nameColumn, props.valueColumn) == ("''", "'")
+
+
+def test_unloaded_properties_with_apostrophes_load_back_unchanged(reopen):
+    gem, props = reopen(
+        "{{ prophecy_basics.Transpose(['src'], ['id'], [\"it's\", 'café'], \"o'k\", 'amount', ['id', \"it's\", 'café'], true) }}")
+    assert gem.loadProperties(gem.unloadProperties(props)) == props
