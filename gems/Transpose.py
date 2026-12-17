@@ -57,22 +57,23 @@ class Transpose(MacroSpec):
             return ast.literal_eval(raw)
 
     @staticmethod
-    def _macro_list_arg(values) -> str:
-        if values and any("'" in str(v) for v in values):
-            return json.dumps(values)
-        return str(values)
-
-    @staticmethod
-    def _loads_column_list(raw: str) -> list:
+    def _loads_column_list(raw) -> list:
         if not raw:
             return []
         try:
+            return ast.literal_eval(raw)
+        except (ValueError, SyntaxError):
             return json.loads(raw.replace("'", '"'))
-        except json.JSONDecodeError:
-            try:
-                return json.loads(raw)
-            except json.JSONDecodeError:
-                return ast.literal_eval(raw)
+
+    @staticmethod
+    def _loads_name(raw, default: str) -> str:
+        if raw is None:
+            return default
+        try:
+            value = ast.literal_eval(raw)
+        except (ValueError, SyntaxError):
+            return raw
+        return value if isinstance(value, str) else raw
 
     @staticmethod
     def _is_empty_schema(schema) -> bool:
@@ -317,12 +318,12 @@ class Transpose(MacroSpec):
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
         arguments = [
-            str(props.relation_name),
-            self._macro_list_arg(props.keyColumns),
-            self._macro_list_arg(props.dataColumns),
-            "'" + props.nameColumn + "'",
-            "'" + props.valueColumn + "'",
-            str(allColumnNames),
+            repr(props.relation_name),
+            repr(props.keyColumns),
+            repr(props.dataColumns),
+            repr(props.nameColumn),
+            repr(props.valueColumn),
+            repr(allColumnNames),
             str(props.customNames).lower(),
         ]
 
@@ -334,14 +335,13 @@ class Transpose(MacroSpec):
         # load the component's state given default macro property representation
         parametersMap = self.convertToParameterMap(properties.parameters)
         return Transpose.TransposeProperties(
-            relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
-            schema=parametersMap.get("schema"),
-            nameColumn=parametersMap.get("nameColumn").lstrip("'").rstrip("'"),
-            valueColumn=parametersMap.get("valueColumn").lstrip("'").rstrip("'"),
+            relation_name=self._loads_column_list(parametersMap.get("relation_name")),
+            schema=parametersMap.get("schema") or "",
+            nameColumn=self._loads_name(parametersMap.get("nameColumn"), "Name"),
+            valueColumn=self._loads_name(parametersMap.get("valueColumn"), "Value"),
             keyColumns=self._loads_column_list(parametersMap.get("keyColumns")),
             dataColumns=self._loads_column_list(parametersMap.get("dataColumns")),
-            customNames=parametersMap.get("customNames").lower()
-            == "true",
+            customNames=(parametersMap.get("customNames") or "false").lower() == "true",
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
