@@ -172,11 +172,11 @@ with base as (
 enriched as (
     select
         {% if position == 'first_column' %}
-            {{ id_expr }} as {{ incremental_id_column_name }},
+            {{ id_expr }} as {{ prophecy_basics.quote_identifier(incremental_id_column_name) }},
             base.*
         {% else %}
             base.*,
-            {{ id_expr }} as {{ incremental_id_column_name }}
+            {{ id_expr }} as {{ prophecy_basics.quote_identifier(incremental_id_column_name) }}
         {% endif %}
     from base
 )
@@ -260,11 +260,11 @@ with base as (
 enriched as (
     select
         {% if position == 'first_column' %}
-            {{ id_expr }} as {{ incremental_id_column_name }},
+            {{ id_expr }} as {{ prophecy_basics.quote_identifier(incremental_id_column_name) }},
             base.*
         {% else %}
             base.*,
-            {{ id_expr }} as {{ incremental_id_column_name }}
+            {{ id_expr }} as {{ prophecy_basics.quote_identifier(incremental_id_column_name) }}
         {% endif %}
     from base
 )
@@ -339,6 +339,12 @@ from enriched
     {%- endif -%}
 {%- endif -%}
 
+{%- if modules.re.match('^[A-Za-z_][A-Za-z0-9_$]*$', incremental_id_column_name) -%}
+    {%- set output_column = incremental_id_column_name -%}
+{%- else -%}
+    {%- set output_column = prophecy_basics.quote_identifier(incremental_id_column_name) -%}
+{%- endif -%}
+
 {# ── 3 · Final query ──────────────────────────────────────────────────────── #}
 with base as (
     select *
@@ -348,11 +354,11 @@ with base as (
 enriched as (
     select
         {% if position == 'first_column' %}
-            {{ id_expr }} as {{ incremental_id_column_name }},
+            {{ id_expr }} as {{ output_column }},
             base.*
         {% else %}
             base.*,
-            {{ id_expr }} as {{ incremental_id_column_name }}
+            {{ id_expr }} as {{ output_column }}
         {% endif %}
     from base
 )
