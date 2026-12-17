@@ -63,3 +63,18 @@ def test_future_value_schedule_applies_rates_in_order(one_row):
                         functionType="FVSchedule",
                         principalCol="principal", valueColumns=["r3", "r2", "r1"])
     assert forward == pytest.approx(reversed_, abs=1e-9)
+
+
+def test_cagr_with_zero_periods_is_null(one_row):
+    got = one_row({"begin": 10000.0, "end": 19000.0, "periods": 0.0},
+                  functionType="CAGR",
+                  beginValueCol="begin", endValueCol="end", periodsCol="periods")
+    assert got is None
+
+
+def test_cagr_with_negative_beginning_value_is_null(one_row):
+    """A negative growth ratio has no real root."""
+    got = one_row({"begin": -100.0, "end": 200.0, "periods": 5.0},
+                  functionType="CAGR",
+                  beginValueCol="begin", endValueCol="end", periodsCol="periods")
+    assert got is None

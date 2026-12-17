@@ -170,13 +170,13 @@
 {%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
 {%- set N = n_req if n_req > 0 else 60 -%}
 
-{# The objective the solver drives to zero, rendered once for the starting lower bound
-   and once for the midpoint of the running bracket. #}
+{# The objective the solver drives to zero, rendered for the starting lower and upper
+   bounds and for the midpoint of the running bracket. #}
 {%- set lo_start = 'cast((' ~ (lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99') ~ ') as double)' -%}
 {%- set hi_start = 'cast((' ~ (hi_bound if (hi_bound and hi_bound | trim != '') else '10') ~ ') as double)' -%}
 {%- set mid = '((acc.lo + acc.hi) / 2.0)' -%}
 {%- set obj = {} -%}
-{%- for key, var in {'lo': lo_start, 'mid': mid}.items() -%}
+{%- for key, var in {'lo': lo_start, 'hi': hi_start, 'mid': mid}.items() -%}
     {%- if fn == 'rate' -%}
         {%- do obj.update({key:
             '( case when (' ~ var ~ ') = 0 then (' ~ pv_val ~ ') + (' ~ p_val ~ ') * (' ~ n_val ~ ') + (' ~ fv_val ~ ')'
@@ -211,7 +211,7 @@ select *,
             named_struct('lo', {{ mid }}, 'hi', acc.hi, 'flo', cast({{ obj['mid'] }} as double)),
             named_struct('lo', acc.lo, 'hi', {{ mid }}, 'flo', acc.flo)
         ),
-        acc -> (acc.lo + acc.hi) / 2.0
+        acc -> if(sign(acc.flo) <> sign({{ obj['hi'] }}), (acc.lo + acc.hi) / 2.0, null)
     ) as {{ out_col }}
 from {{ src }}
 {%- endset -%}
@@ -221,7 +221,9 @@ from {{ src }}
 
 {%- set expr -%}
 {%- if fn == 'cagr' -%}
-    power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / ({{ per_val }})) - 1
+    case when ({{ ev_val }}) / nullif(({{ bv_val }}), 0) <= 0 then null
+         else power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / nullif(({{ per_val }}), 0)) - 1
+    end
 {%- elif fn == 'effectiverate' -%}
     power(1 + ({{ nom_val }}) / nullif(({{ npery_val }}), 0), ({{ npery_val }})) - 1
 {%- elif fn == 'nominalrate' -%}
@@ -246,10 +248,13 @@ from {{ src }}
                  * (power(1 + ({{ r_val }}), ({{ n_val }})) - 1) / ({{ r_val }}))
     end
 {%- elif fn == 'nper' -%}
+    {%- set ratio -%}
+        (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
+        / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0)
+    {%- endset -%}
     case when ({{ r_val }}) = 0 then -(({{ pv_val }}) + ({{ fv_val }})) / nullif(({{ p_val }}), 0)
-         else ln( (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
-                / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0) )
-              / ln(1 + ({{ r_val }}))
+         when 1 + ({{ r_val }}) <= 0 or {{ ratio }} <= 0 then null
+         else ln({{ ratio }}) / ln(1 + ({{ r_val }}))
     end
 {%- elif fn == 'npv' -%}
     {%- set vals = cols if cols else ['0'] -%}
@@ -262,17 +267,23 @@ from {{ src }}
 {%- elif fn == 'mirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set last = vals | length - 1 -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), {{ last - loop.index0 }}) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), {{ loop.index0 }}) else 0 end{% endfor %} ), 0)
-    , 1.0 / {{ last }}) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 1.0 / {{ last }}) - 1
+    end
 {%- elif fn == 'mxirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set span = day_offsets[vals | length - 1] if day_offsets | length >= vals | length else '0' -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), (({{ span }}) - ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }})) / 365.0) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }}) / 365.0) else 0 end{% endfor %} ), 0)
-    , 365.0 / nullif(({{ span }}), 0)) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 365.0 / nullif(({{ span }}), 0)) - 1
+    end
 {%- else -%}
     null
 {%- endif -%}
@@ -353,7 +364,7 @@ from {{ src }}
 
 {# The objective the solver drives to zero, rendered once per bracket variable. #}
 {%- set obj = {} -%}
-{%- for var in ['_fin_lo', '_fin_mid'] -%}
+{%- for var in ['_fin_lo', '_fin_hi', '_fin_mid'] -%}
     {%- if fn == 'rate' -%}
         {%- do obj.update({var:
             '( case when (' ~ var ~ ') = 0 then (' ~ pv_val ~ ') + (' ~ p_val ~ ') * (' ~ n_val ~ ') + (' ~ fv_val ~ ')'
@@ -386,7 +397,7 @@ with _fin_seed as (
     from {{ src }}
 )
 , _fin_b0 as (
-    select *, ({{ obj['_fin_lo'] }}) as _fin_flo
+    select *, ({{ obj['_fin_lo'] }}) as _fin_flo, ({{ obj['_fin_hi'] }}) as _fin_fhi
     from _fin_seed
 )
 {%- for i in range(N) %}
@@ -404,8 +415,8 @@ with _fin_seed as (
     from _fin_q{{ i }}
 )
 {%- endfor %}
-select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo, _fin_fhi),
+    case when sign(_fin_flo) <> sign(_fin_fhi) then ((_fin_lo + _fin_hi) / 2.0) end as {{ out_col }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -414,7 +425,9 @@ from _fin_b{{ N }}
 
 {%- set expr -%}
 {%- if fn == 'cagr' -%}
-    power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / ({{ per_val }})) - 1
+    case when ({{ ev_val }}) / nullif(({{ bv_val }}), 0) <= 0 then null
+         else power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / nullif(({{ per_val }}), 0)) - 1
+    end
 {%- elif fn == 'effectiverate' -%}
     power(1 + ({{ nom_val }}) / nullif(({{ npery_val }}), 0), ({{ npery_val }})) - 1
 {%- elif fn == 'nominalrate' -%}
@@ -439,10 +452,13 @@ from _fin_b{{ N }}
                  * (power(1 + ({{ r_val }}), ({{ n_val }})) - 1) / ({{ r_val }}))
     end
 {%- elif fn == 'nper' -%}
+    {%- set ratio -%}
+        (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
+        / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0)
+    {%- endset -%}
     case when ({{ r_val }}) = 0 then -(({{ pv_val }}) + ({{ fv_val }})) / nullif(({{ p_val }}), 0)
-         else ln( (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
-                / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0) )
-              / ln(1 + ({{ r_val }}))
+         when 1 + ({{ r_val }}) <= 0 or {{ ratio }} <= 0 then null
+         else ln({{ ratio }}) / ln(1 + ({{ r_val }}))
     end
 {%- elif fn == 'npv' -%}
     {%- set vals = cols if cols else ['0'] -%}
@@ -455,17 +471,23 @@ from _fin_b{{ N }}
 {%- elif fn == 'mirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set last = vals | length - 1 -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), {{ last - loop.index0 }}) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), {{ loop.index0 }}) else 0 end{% endfor %} ), 0)
-    , 1.0 / {{ last }}) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 1.0 / {{ last }}) - 1
+    end
 {%- elif fn == 'mxirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set span = day_offsets[vals | length - 1] if day_offsets | length >= vals | length else '0' -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), (({{ span }}) - ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }})) / 365.0) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }}) / 365.0) else 0 end{% endfor %} ), 0)
-    , 365.0 / nullif(({{ span }}), 0)) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 365.0 / nullif(({{ span }}), 0)) - 1
+    end
 {%- else -%}
     null
 {%- endif -%}
@@ -546,7 +568,7 @@ from {{ src }}
 
 {# The objective the solver drives to zero, rendered once per bracket variable. #}
 {%- set obj = {} -%}
-{%- for var in ['_fin_lo', '_fin_mid'] -%}
+{%- for var in ['_fin_lo', '_fin_hi', '_fin_mid'] -%}
     {%- if fn == 'rate' -%}
         {%- do obj.update({var:
             '( case when (' ~ var ~ ') = 0 then (' ~ pv_val ~ ') + (' ~ p_val ~ ') * (' ~ n_val ~ ') + (' ~ fv_val ~ ')'
@@ -579,7 +601,7 @@ with _fin_seed as (
     from {{ src }}
 )
 , _fin_b0 as (
-    select *, ({{ obj['_fin_lo'] }}) as _fin_flo
+    select *, ({{ obj['_fin_lo'] }}) as _fin_flo, ({{ obj['_fin_hi'] }}) as _fin_fhi
     from _fin_seed
 )
 {%- for i in range(N) %}
@@ -597,8 +619,8 @@ with _fin_seed as (
     from _fin_q{{ i }}
 )
 {%- endfor %}
-select * EXCEPT (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+select * EXCEPT (_fin_lo, _fin_hi, _fin_flo, _fin_fhi),
+    case when sign(_fin_flo) <> sign(_fin_fhi) then ((_fin_lo + _fin_hi) / 2.0) end as {{ out_col }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -607,7 +629,9 @@ from _fin_b{{ N }}
 
 {%- set expr -%}
 {%- if fn == 'cagr' -%}
-    power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / ({{ per_val }})) - 1
+    case when ({{ ev_val }}) / nullif(({{ bv_val }}), 0) <= 0 then null
+         else power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / nullif(({{ per_val }}), 0)) - 1
+    end
 {%- elif fn == 'effectiverate' -%}
     power(1 + ({{ nom_val }}) / nullif(({{ npery_val }}), 0), ({{ npery_val }})) - 1
 {%- elif fn == 'nominalrate' -%}
@@ -632,10 +656,13 @@ from _fin_b{{ N }}
                  * (power(1 + ({{ r_val }}), ({{ n_val }})) - 1) / ({{ r_val }}))
     end
 {%- elif fn == 'nper' -%}
+    {%- set ratio -%}
+        (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
+        / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0)
+    {%- endset -%}
     case when ({{ r_val }}) = 0 then -(({{ pv_val }}) + ({{ fv_val }})) / nullif(({{ p_val }}), 0)
-         else ln( (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
-                / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0) )
-              / ln(1 + ({{ r_val }}))
+         when 1 + ({{ r_val }}) <= 0 or {{ ratio }} <= 0 then null
+         else ln({{ ratio }}) / ln(1 + ({{ r_val }}))
     end
 {%- elif fn == 'npv' -%}
     {%- set vals = cols if cols else ['0'] -%}
@@ -648,17 +675,23 @@ from _fin_b{{ N }}
 {%- elif fn == 'mirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set last = vals | length - 1 -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), {{ last - loop.index0 }}) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), {{ loop.index0 }}) else 0 end{% endfor %} ), 0)
-    , 1.0 / {{ last }}) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 1.0 / {{ last }}) - 1
+    end
 {%- elif fn == 'mxirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set span = day_offsets[vals | length - 1] if day_offsets | length >= vals | length else '0' -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), (({{ span }}) - ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }})) / 365.0) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }}) / 365.0) else 0 end{% endfor %} ), 0)
-    , 365.0 / nullif(({{ span }}), 0)) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 365.0 / nullif(({{ span }}), 0)) - 1
+    end
 {%- else -%}
     null
 {%- endif -%}
@@ -739,7 +772,7 @@ from {{ src }}
 
 {# The objective the solver drives to zero, rendered once per bracket variable. #}
 {%- set obj = {} -%}
-{%- for var in ['_fin_lo', '_fin_mid'] -%}
+{%- for var in ['_fin_lo', '_fin_hi', '_fin_mid'] -%}
     {%- if fn == 'rate' -%}
         {%- do obj.update({var:
             '( case when (' ~ var ~ ') = 0 then (' ~ pv_val ~ ') + (' ~ p_val ~ ') * (' ~ n_val ~ ') + (' ~ fv_val ~ ')'
@@ -772,7 +805,7 @@ with _fin_seed as (
     from {{ src }}
 )
 , _fin_b0 as (
-    select *, ({{ obj['_fin_lo'] }}) as _fin_flo
+    select *, ({{ obj['_fin_lo'] }}) as _fin_flo, ({{ obj['_fin_hi'] }}) as _fin_fhi
     from _fin_seed
 )
 {%- for i in range(N) %}
@@ -790,8 +823,8 @@ with _fin_seed as (
     from _fin_q{{ i }}
 )
 {%- endfor %}
-select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo, _fin_fhi),
+    case when sign(_fin_flo) <> sign(_fin_fhi) then ((_fin_lo + _fin_hi) / 2.0) end as {{ out_col }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -800,7 +833,9 @@ from _fin_b{{ N }}
 
 {%- set expr -%}
 {%- if fn == 'cagr' -%}
-    power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / ({{ per_val }})) - 1
+    case when ({{ ev_val }}) / nullif(({{ bv_val }}), 0) <= 0 then null
+         else power(({{ ev_val }}) / nullif(({{ bv_val }}), 0), 1.0 / nullif(({{ per_val }}), 0)) - 1
+    end
 {%- elif fn == 'effectiverate' -%}
     power(1 + ({{ nom_val }}) / nullif(({{ npery_val }}), 0), ({{ npery_val }})) - 1
 {%- elif fn == 'nominalrate' -%}
@@ -825,10 +860,13 @@ from _fin_b{{ N }}
                  * (power(1 + ({{ r_val }}), ({{ n_val }})) - 1) / ({{ r_val }}))
     end
 {%- elif fn == 'nper' -%}
+    {%- set ratio -%}
+        (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
+        / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0)
+    {%- endset -%}
     case when ({{ r_val }}) = 0 then -(({{ pv_val }}) + ({{ fv_val }})) / nullif(({{ p_val }}), 0)
-         else ln( (({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) - ({{ fv_val }}) * ({{ r_val }}))
-                / nullif((({{ p_val }}) * (1 + ({{ r_val }}) * ({{ type_val }})) + ({{ pv_val }}) * ({{ r_val }})), 0) )
-              / ln(1 + ({{ r_val }}))
+         when 1 + ({{ r_val }}) <= 0 or {{ ratio }} <= 0 then null
+         else ln({{ ratio }}) / ln(1 + ({{ r_val }}))
     end
 {%- elif fn == 'npv' -%}
     {%- set vals = cols if cols else ['0'] -%}
@@ -841,17 +879,23 @@ from _fin_b{{ N }}
 {%- elif fn == 'mirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set last = vals | length - 1 -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), {{ last - loop.index0 }}) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), {{ loop.index0 }}) else 0 end{% endfor %} ), 0)
-    , 1.0 / {{ last }}) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 1.0 / {{ last }}) - 1
+    end
 {%- elif fn == 'mxirr' -%}
     {%- set vals = cols if (cols | length > 1) else ['0', '0'] -%}
     {%- set span = day_offsets[vals | length - 1] if day_offsets | length >= vals | length else '0' -%}
-    power(
+    {%- set ratio -%}
       -( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) > 0 then ({{ c | trim }}) * power(1 + ({{ rr_val }}), (({{ span }}) - ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }})) / 365.0) else 0 end{% endfor %} )
       / nullif(( {% for c in vals %}{{ ' + ' if not loop.first else '' }}case when ({{ c | trim }}) < 0 then ({{ c | trim }}) / power(1 + ({{ fr_val }}), ({{ day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' }}) / 365.0) else 0 end{% endfor %} ), 0)
-    , 365.0 / nullif(({{ span }}), 0)) - 1
+    {%- endset -%}
+    case when ({{ ratio }}) <= 0 then null
+         else power({{ ratio }}, 365.0 / nullif(({{ span }}), 0)) - 1
+    end
 {%- else -%}
     null
 {%- endif -%}

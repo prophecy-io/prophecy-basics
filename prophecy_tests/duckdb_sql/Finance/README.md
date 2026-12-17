@@ -10,7 +10,8 @@ Runs on DuckDB; the duckdb__ adapter emits date_diff('day', ...) and SELECT * EX
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
-4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate
+4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate, including NULL and no-root inputs
+5. **`test_no_answer_returns_null.sql`** - CAGR, NPER, MIRR, MXIRR return NULL when there is no real answer
 
 IRR, XIRR and Rate are solved by bisection. DuckDB runs the unrolled one-CTE-per-round
 form in milliseconds. The Databricks adapter now emits a single `aggregate()` instead,
@@ -57,4 +58,4 @@ See parent README (`../README.md`) for full setup instructions.
 
 ## Status
 
-✅ All 4 tests passing
+✅ All 5 tests passing
