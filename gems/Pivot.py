@@ -77,6 +77,9 @@ class PivotOutput:
     safeNames: bool = False
     emptyCells: Optional[str] = None  # "zero" | "value"
     emptyValue: str = ""
+    # set by the upgrade of an old native Pivot: Snowflake keeps the names native PIVOT gave ('Q1', with the quotes)
+    # instead of Q1 in upper case; not shown in the dialog, left out of the macro call when not set
+    nativeNames: Optional[bool] = None
 
 
 if _HAS_MIGRATE_API:
@@ -512,6 +515,7 @@ class Pivot(MacroSpec):
             safeNames=bool(d.get("safeNames")) if d.get("safeNames") is not None else defaults.safeNames,
             emptyCells=d.get("emptyCells") or None,
             emptyValue=d.get("emptyValue") if d.get("emptyValue") is not None else defaults.emptyValue,
+            nativeNames=True if d.get("nativeNames") is True else None,
         )
 
     @staticmethod
@@ -676,7 +680,8 @@ class _Refused(Exception):
 class PivotMigrateUp:
     """The v1 -> v2 mapping of native Pivot (ported from the native PivotV2.upgrade / upgradeSnowflake)."""
 
-    MIGRATED_OUTPUT = PivotOutput(grandTotals=False)
+    # nativeNames: the upgraded gem keeps the column names of the old one (Snowflake names them after the quoted value)
+    MIGRATED_OUTPUT = PivotOutput(grandTotals=False, nativeNames=True)
 
     def __init__(self, component: str, v1: dict, context):
         self.component = component

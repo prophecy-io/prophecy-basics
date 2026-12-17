@@ -17,7 +17,9 @@
     - filters (list): [{'column': <expr>, 'values': ['raw', ..]}]: keep rows whose column is one of the values.
     - separator (string): the separator of concat.
     - output (dict): grandTotals, columnNames ('value_calc' | 'calc_value' | none = Automatic), nameSeparator,
-      safeNames, emptyCells ('zero' | 'value' | none), emptyValue.
+      safeNames, emptyCells ('zero' | 'value' | none), emptyValue, nativeNames (true: set by the upgrade of an old
+      native Pivot; on Snowflake the Automatic names stay those native PIVOT gives, e.g. 'Q1', else they are
+      upper-case names without quotes, e.g. Q1_SUM_AMOUNT, written bare when they can be).
     - input_relations (keyword, list or none): set by Prophecy's planner, one entry per input port: the split input
       as a relation (written unquoted, e.g. input_relations=[ref('pipeline__r1'), none]), or none for a port that
       isn't split. Left out of the call when nothing is split. With "All values", run_query reads the distinct
@@ -25,8 +27,8 @@
 
   Forms:
     - native PIVOT ... IN (...), for the settings the old Pivot gem had (one Columns field with fixed values,
-      no filters, no grand totals, Automatic names, no fill; Snowflake: Rows `*` and one value; others: explicit
-      Rows and one value column). It gives the column names the old gem gave.
+      no filters, no grand totals, Automatic names, no fill; Snowflake: Rows `*`, one value and output.nativeNames;
+      others: explicit Rows and one value column). It gives the column names the old gem gave.
     - conditional aggregation, SUM(CASE WHEN <col> = <value> THEN <x> END), with GROUPING SETS for grand totals.
     - "All values": the distinct values are read when the model runs (run_query over input_relations[0], else the
       gem's input as written), then the conditional form is written over them. Before execute (dbt parse) and
@@ -160,6 +162,20 @@
         {{ return(name) }}
     {%- endif -%}
     {{ return(prophecy_basics.pivot_quote(d, name)) }}
+{%- endmacro %}
+
+{# A Snowflake reserved keyword, which can't be a bare column name. #}
+{% macro pivot_is_snowflake_reserved(name) -%}
+    {{ return(modules.re.fullmatch('(?i)(?:ACCOUNT|ALL|ALTER|AND|ANY|AS|BETWEEN|BY|CASE|CAST|CHECK|COLUMN|CONNECT|CONNECTION|CONSTRAINT|CREATE|CROSS|CURRENT|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURRENT_USER|DATABASE|DELETE|DISTINCT|DROP|ELSE|EXISTS|FALSE|FOLLOWING|FOR|FROM|FULL|GRANT|GROUP|GSCLUSTER|HAVING|ILIKE|IN|INCREMENT|INNER|INSERT|INTERSECT|INTO|IS|ISSUE|JOIN|LATERAL|LEFT|LIKE|LOCALTIME|LOCALTIMESTAMP|MINUS|NATURAL|NOT|NULL|OF|ON|OR|ORDER|ORGANIZATION|QUALIFY|REGEXP|REVOKE|RIGHT|RLIKE|ROW|ROWS|SAMPLE|SCHEMA|SELECT|SET|SOME|START|TABLE|TABLESAMPLE|THEN|TO|TRIGGER|TRUE|TRY_CAST|UNION|UNIQUE|UPDATE|USING|VALUES|VIEW|WHEN|WHENEVER|WHERE|WINDOW|WITH)', name) is not none) }}
+{%- endmacro %}
+
+{# A Snowflake Automatic name (upper case) as written: bare when Snowflake reads it unquoted as the same name, so a
+   later gem can write it in any case without quotes; else quoted (a value with a space, a leading digit, ...). #}
+{% macro pivot_snowflake_cell_name(name) -%}
+    {%- if modules.re.fullmatch('[A-Z_][A-Z0-9_$]*', name) and not prophecy_basics.pivot_is_snowflake_reserved(name) -%}
+        {{ return(name) }}
+    {%- endif -%}
+    {{ return(prophecy_basics.pivot_quote('snowflake', name)) }}
 {%- endmacro %}
 
 {# A string literal, escaped as the warehouse reads strings (Databricks joins 'a''b' into 'ab', so it gets \'). #}
@@ -304,14 +320,25 @@
     {{ return('_' ~ s if s[0] in '0123456789' else s) }}
 {%- endmacro %}
 
-{# Characters a warehouse's tables can't have in a column name become _ (Delta without column mapping, BigQuery). #}
+{#- A name the warehouse can store: each run of characters it can't store in a column name (Delta without column
+    mapping, BigQuery) becomes one '_' (together with a '_' right next to it), and a '_' that only stands for such characters at the start or end is left out,
+    so active_sum(amount) is active_sum_amount. A name with none of them is returned as it is. -#}
 {% macro pivot_storable_name(d, n) -%}
     {%- if d == 'databricks' -%}
-        {{ return(modules.re.sub('[ ,;{}()\n\t=]', '_', n)) }}
+        {%- set bad = '[ ,;{}()\n\t=]' -%}
     {%- elif d == 'bigquery' -%}
-        {{ return(modules.re.sub('[!"$()*,./;?@\\[\\\\\\]^`{}~]', '_', n)) }}
+        {%- set bad = '[!"$()*,./;?@\\[\\\\\\]^`{}~]' -%}
+    {%- else -%}
+        {{ return(n) }}
     {%- endif -%}
-    {{ return(n) }}
+    {%- set n = n ~ '' -%}
+    {%- if not modules.re.search(bad, n) -%}
+        {{ return(n) }}
+    {%- endif -%}
+    {%- set s = modules.re.sub('_?' ~ bad ~ '+_?', '_', n) -%}
+    {%- if modules.re.match(bad, n) and s | length > 1 -%}{%- set s = s[1:] -%}{%- endif -%}
+    {%- if modules.re.search(bad ~ '$', n) and s | length > 1 -%}{%- set s = s[:-1] -%}{%- endif -%}
+    {{ return(s) }}
 {%- endmacro %}
 
 {% macro pivot_calc_label(calculation) -%}
@@ -338,8 +365,9 @@
 {%- endmacro %}
 
 {# The name the warehouse's native PIVOT gives a cell (Automatic names): labels are the combination's values as
-   native PIVOT names them, aliases the values' own names. #}
-{% macro pivot_automatic_name(d, labels, aliases, v, single) -%}
+   native PIVOT names them, aliases the values' own names. Snowflake: with native (an upgraded Pivot) the native
+   names ('Q1'_SUM_AMOUNT); else the same name without the quotes, in upper case (Q1_SUM_AMOUNT). #}
+{% macro pivot_automatic_name(d, labels, aliases, v, single, native=false) -%}
     {%- set calc_alias = v.get('alias') if (v.get('alias') is not none and (v.get('alias') ~ '') | trim != '') else none -%}
     {%- set col = prophecy_basics.pivot_unquote(prophecy_basics.pivot_txt(v.get('column'))) -%}
     {%- if v.get('calculation') == 'custom' -%}
@@ -357,7 +385,10 @@
         {%- do written.append(aliases[loop.index0] | upper if aliases[loop.index0] is not none else l) -%}
     {%- endfor -%}
     {%- set joined = plain | join('_') -%}
-    {%- if d == 'snowflake' -%}
+    {%- if d == 'snowflake' and not native -%}
+        {%- set suffix = calc_alias if calc_alias is not none else (none if single else prophecy_basics.pivot_safe_name(fn)) -%}
+        {{ return((joined if suffix is none else joined ~ '_' ~ suffix) | upper) }}
+    {%- elif d == 'snowflake' -%}
         {%- set w = written | join('_') -%}
         {%- set suffix = calc_alias | upper if calc_alias is not none else (none if single else prophecy_basics.pivot_safe_name(fn) | upper) -%}
         {%- if suffix is none -%}
@@ -529,7 +560,8 @@
     {%- endfor -%}
 
     {%- if d == 'snowflake' -%}
-        {%- if not rows_all or values | length != 1 -%}
+        {#- Snowflake's PIVOT names a column after the value with its quotes: kept only for an upgraded Pivot -#}
+        {%- if not rows_all or values | length != 1 or output.get('nativeNames') != true -%}
             {{ return(none) }}
         {%- endif -%}
         {%- set v = values[0] -%}
@@ -650,6 +682,8 @@
         {{- return(prophecy_basics.gem_config_error('Pivot: add at least one value.')) -}}
     {%- endif -%}
     {%- set rows_all = rows | length == 1 and prophecy_basics.pivot_txt(rows[0]) == '*' -%}
+    {#- an upgraded Pivot keeps the names the old native gem gave (Snowflake: with the values' quotes) -#}
+    {%- set native_names = output.get('nativeNames') == true -%}
 
     {#- native PIVOT for the settings the old Pivot gem had: same SQL, same column names -#}
     {%- set native = prophecy_basics.pivot_native(d, from_sql, schema, rows, rows_all, columns, values, filters, separator, output) -%}
@@ -742,7 +776,7 @@
                 {%- set raw = r[loop.index0] -%}
                 {%- set kind = kinds[i] -%}
                 {%- set lit = prophecy_basics.pivot_runtime_literal(d, kind, raw, prophecy_basics.pivot_sql_type(d, schema, codes[i])) -%}
-                {%- if d == 'snowflake' -%}
+                {%- if d == 'snowflake' and native_names -%}
                     {%- set label = raw if (kind in ['number', 'boolean'] or (kind == 'unknown' and lit == raw)) else "'" ~ raw ~ "'" -%}
                 {%- else -%}
                     {%- set label = raw -%}
@@ -762,10 +796,14 @@
             {%- for pv in pc.get('values') -%}
                 {%- set raw = prophecy_basics.pivot_txt(pv) -%}
                 {%- set lit = prophecy_basics.pivot_literal(d, kinds[i], raw) -%}
-                {%- if d == 'snowflake' and kinds[i] == 'date' -%}
+                {%- if d == 'snowflake' and native_names and kinds[i] == 'date' -%}
                     {%- set label = "TO_DATE('" ~ raw ~ "')" -%}
-                {%- elif d == 'snowflake' -%}
+                {%- elif d == 'snowflake' and native_names -%}
                     {%- set label = lit -%}
+                {%- elif d == 'snowflake' and kinds[i] == 'date' -%}
+                    {#- the day, as the condition compares it (Fetch values lists a date as 2025-08-14T00:00:00Z) -#}
+                    {%- set t = raw | trim -%}
+                    {%- set label = t[:10] if (t | length > 10 and t[4:5] == '-' and t[7:8] == '-' and t[10:11] in ['T', ' ']) else raw -%}
                 {%- else -%}
                     {%- set label = raw -%}
                 {%- endif -%}
@@ -839,7 +877,7 @@
             {%- elif column_names != '' -%}
                 {%- set name = (value_names + [prophecy_basics.pivot_calc_name(v)]) | join(name_sep) -%}
             {%- else -%}
-                {%- set name = prophecy_basics.pivot_automatic_name(d, labels, aliases, v, single) -%}
+                {%- set name = prophecy_basics.pivot_automatic_name(d, labels, aliases, v, single, native_names) -%}
             {%- endif -%}
             {%- set name = prophecy_basics.pivot_safe_name(name) if output.get('safeNames') == true else prophecy_basics.pivot_storable_name(d, name) -%}
             {%- set unique = namespace(name=name, n=2) -%}
@@ -853,7 +891,12 @@
             {%- set code = prophecy_basics.pivot_cell(d, v, separator, condition, any_cell, partition) -%}
             {%- set text = v.get('calculation') in ['min', 'max', 'first', 'last']
                 and prophecy_basics.pivot_kind(schema, prophecy_basics.pivot_txt(v.get('column'))) == 'text' -%}
-            {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text) ~ ' AS ' ~ prophecy_basics.pivot_quote(d, unique.name)) -%}
+            {%- if d == 'snowflake' and column_names == '' and not native_names -%}
+                {%- set written = prophecy_basics.pivot_snowflake_cell_name(unique.name) -%}
+            {%- else -%}
+                {%- set written = prophecy_basics.pivot_quote(d, unique.name) -%}
+            {%- endif -%}
+            {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text) ~ ' AS ' ~ written) -%}
         {%- endfor -%}
     {%- endfor -%}
 
