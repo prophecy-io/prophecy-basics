@@ -37,3 +37,38 @@ def test_missing_group_column_is_reported_at_group_level(reopen):
 
 def test_empty_sample_size_is_reported(reopen):
     assert validate(reopen, numberN=None) == [("properties.numberN", "Sample Value is required.")]
+
+
+def test_group_level_without_columns_is_reported(reopen):
+    assert validate(reopen, sampleLevelSelection="sampleGroup", dataColumns=[]) == [
+        ("properties.dataColumns",
+         "Choose at least one grouping column, or switch Sampling Level to 'Sample from Entire Dataset'.")]
+
+
+def test_percent_must_be_above_zero(reopen):
+    assert validate(reopen, currentModeSelection="nPercent", numberN=0) == [
+        ("properties.numberN", "Sample Value must be greater than 0 percent.")]
+    assert validate(reopen, currentModeSelection="randomNPercent", numberN=-5) == [
+        ("properties.numberN", "Sample Value must be greater than 0 percent.")]
+
+
+def test_percent_above_100_is_a_warning(reopen):
+    assert validate(reopen, currentModeSelection="nPercent", numberN=150) == [
+        ("properties.numberN", "Sample Value above 100 percent is treated as 100 percent.")]
+
+
+def test_percent_of_100_is_allowed(reopen):
+    assert validate(reopen, currentModeSelection="nPercent", numberN=100) == []
+
+
+def test_skip_cannot_be_negative_but_zero_is_allowed(reopen):
+    assert validate(reopen, currentModeSelection="skipN", numberN=-1) == [
+        ("properties.numberN", "Sample Value must be 0 or more.")]
+    assert validate(reopen, currentModeSelection="skipN", numberN=0) == []
+
+
+def test_count_modes_need_at_least_one(reopen):
+    for mode in ("firstN", "lastN", "randomN", "oneOfN", "oneInN"):
+        assert validate(reopen, currentModeSelection=mode, numberN=0) == [
+            ("properties.numberN", "Sample Value must be at least 1.")], mode
+        assert validate(reopen, currentModeSelection=mode, numberN=1) == [], mode
