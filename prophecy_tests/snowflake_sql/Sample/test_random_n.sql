@@ -28,11 +28,13 @@ UNION ALL SELECT 7 AS ID, 'B' AS GRP
 {% endif %}
 
 {% set group_query %}
+select GRP, count(*) as kept from (
 {{ prophecy_basics.Sample(['test_sample_random_n_src'], '[]', 'sampleGroup', ['GRP'], 1002, 'randomN', 2, []) }}
+) kept_rows group by GRP order by GRP
 {% endset %}
-{% set group_rows = run_query(group_query) | length %}
-{% if group_rows != 4 %}
-    {{ exceptions.raise_compiler_error("Sample randomN test FAILED: expected 4 rows for N=2 per group, got " ~ group_rows) }}
+{% set group_counts = run_query(group_query).rows | map('list') | list %}
+{% if group_counts != [['A', 2], ['B', 2]] %}
+    {{ exceptions.raise_compiler_error("Sample randomN test FAILED: expected 2 rows from each group for N=2, got " ~ group_counts) }}
 {% endif %}
 
 {% set large_n_query %}
