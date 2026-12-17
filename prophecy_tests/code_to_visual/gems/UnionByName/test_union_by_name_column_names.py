@@ -58,3 +58,9 @@ def test_default_ordinary_mixed_case_name_is_unchanged():
     sql = render("default", ["a", "b"], [schema("id"), schema("ID")])
     assert "`id` as `id`" in sql
     assert "`ID` as `id`" in sql
+
+
+def test_duckdb_mixed_case_names_keep_the_first_inputs_spelling():
+    sql = render("duckdb", ["a", "b"], [schema("id"), schema("ID")])
+    assert '"id" as "id"' in sql
+    assert '"ID" as "id"' in sql
