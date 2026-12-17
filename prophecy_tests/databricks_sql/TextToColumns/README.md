@@ -13,10 +13,10 @@ dbt tests for the `TextToColumns` macro (`macros/TextToColumns.sql`) on Databric
 
 ## How These Tests Work
 
-The test embeds the macro in a CTE, runs it, and compares the output with the expected values
-(as text). A mismatch raises a compiler error.
+The test embeds the macro in a CTE and returns every expected row whose values differ
+(compared NULL-safely with `<=>`), plus one row if the row count is wrong.
 
-**Tests pass when they return 0 rows** and raise no error.
+**Tests pass when they return 0 rows.**
 
 ## Running These Tests
 
@@ -24,4 +24,6 @@ Copy the test folders to `tests/` as described in `../README.md`, then run `dbt 
 
 ## Status
 
-Not yet run against a live Databricks warehouse
+Not yet run against a live Databricks warehouse. The same SQL was run on open-source Spark 3.5.3
+(with `SELECT * EXCEPT` replaced, which open-source Spark lacks): it fails before the fix with ANSI on
+and passes after it with ANSI on and off.
