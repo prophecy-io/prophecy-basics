@@ -417,38 +417,53 @@ class TableOperations(MacroSpec):
                 diagnostics.append(
                     Diagnostic("properties.tableName", "Table Name cannot be empty", SeverityLevelEnum.Error))
 
-        if component.properties.useExternalFilePath and isBlank(component.properties.path):
-            if component.properties.action == "registerTableInCatalog":
+        if component.properties.action == "registerTableInCatalog" and isBlank(component.properties.path):
+            if component.properties.useExternalFilePath:
                 diagnostics.append(
                     Diagnostic(f"properties.useExternalFilePath", "File path cannot be empty", SeverityLevelEnum.Error))
+            else:
+                diagnostics.append(
+                    Diagnostic(f"properties.useExternalFilePath",
+                               "Tick 'Use File Path' and enter the location of the files to register",
+                               SeverityLevelEnum.Error))
 
         if component.properties.action == "deleteFromTable":
             if isBlank(component.properties.deleteCondition):
                 diagnostics.append(
                     Diagnostic(f"properties.deleteCondition", "Delete condition cannot be empty", SeverityLevelEnum.Error))
 
-        if component.properties.useOptimiseWhere:
+        if component.properties.action == "optimiseTable" and component.properties.useOptimiseWhere:
             if isBlank(component.properties.optimiseWhere):
                 diagnostics.append(
                     Diagnostic(f"properties.optimiseWhere", "Where condition cannot be blank", SeverityLevelEnum.Error))
 
         if component.properties.action == "vacuumTable":
-            if isBlank(component.properties.vaccumRetainNumHours):
+            retention = component.properties.vaccumRetainNumHours
+            if isBlank(retention):
                 diagnostics.append(
                     Diagnostic(f"properties.vaccumRetainNumHours", "Retention hours cannot be blank", SeverityLevelEnum.Error))
+            else:
+                try:
+                    hours = int(retention.strip())
+                except ValueError:
+                    diagnostics.append(
+                        Diagnostic(f"properties.vaccumRetainNumHours", "Retention hours must be a whole number", SeverityLevelEnum.Error))
+                else:
+                    if hours < 168:
+                        diagnostics.append(
+                            Diagnostic(f"properties.vaccumRetainNumHours", "Retention hours should be equal to or greater than 168", SeverityLevelEnum.Error))
 
-            if int(component.properties.vaccumRetainNumHours) < 168 :
-                diagnostics.append(
-                    Diagnostic(f"properties.vaccumRetainNumHours", "Retention hours should be equal to or greater than 168", SeverityLevelEnum.Error))
-
-        if component.properties.useOptimiseZOrder:
+        if component.properties.action == "optimiseTable" and component.properties.useOptimiseZOrder:
             if len(component.properties.optimiseZOrderColumns) == 0:
                 diagnostics.append(
                     Diagnostic(f"properties.optimiseZOrderColumns", "Please provide at least one column to ZOrder by",
                                SeverityLevelEnum.Error))
 
         if component.properties.action == "updateTable":
-            if len(component.properties.updateCondition) == 0:
+            if isBlank(component.properties.updateSetClause):
+                diagnostics.append(
+                    Diagnostic(f"properties.updateSetClause", "SET clause cannot be empty", SeverityLevelEnum.Error))
+            if isBlank(component.properties.updateCondition):
                 diagnostics.append(
                     Diagnostic(f"properties.updateCondition", "Update without where clause will update all rows",
                                SeverityLevelEnum.Warning))
@@ -469,12 +484,12 @@ class TableOperations(MacroSpec):
                 diagnostics.append(
                     Diagnostic(f"properties.restoreValue", "Restore value cannot be blank", SeverityLevelEnum.Error))
             if component.properties.restoreVia == "restoreViaVersion" and not isBlank(component.properties.restoreValue):
-                # Validate version is a positive integer
+                # Validate version is a non-negative integer
                 try:
                     version = int(component.properties.restoreValue.strip())
-                    if version <= 0:
+                    if version < 0:
                         diagnostics.append(
-                            Diagnostic(f"properties.restoreValue", "Restore version must be greater than 0", SeverityLevelEnum.Error))
+                            Diagnostic(f"properties.restoreValue", "Restore version must be 0 or greater", SeverityLevelEnum.Error))
                 except ValueError:
                     diagnostics.append(
                         Diagnostic(f"properties.restoreValue", "Restore version must be a valid integer", SeverityLevelEnum.Error))
