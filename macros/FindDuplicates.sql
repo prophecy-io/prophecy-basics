@@ -8,37 +8,37 @@
 
   Parameters:
     - relation_name (list): Source relation(s).
-    - groupByColumnNames (list): PARTITION BY columns when generationMethod is not "allCols".
+    - groupByColumnNames (list): PARTITION BY columns when generationMethod is "selectedCols".
     - column_group_rownum_condition: "between" | "equal_to" | "not_equal_to" | "less_than" | "greater_than"
         (used with lower_limit/upper_limit or grouped_count_rownum as applicable).
-    - output_type (string): "unique" (prophecy_fd_row_num = 1), "duplicate" (prophecy_fd_row_num > 1),
+    - output_type (string): "unique" (first row per group: prophecy_fd_row_num = 1), "duplicate" (prophecy_fd_row_num > 1),
         "custom_row_number" (filter prophecy_fd_row_num), "custom_group_count" (filter prophecy_fd_group_count).
     - grouped_count_rownum, lower_limit, upper_limit: Thresholds for custom_* modes.
-    - generationMethod (string): "allCols" — partition by all schema_columns; else use groupByColumnNames.
-    - schema_columns (list): All column names for SELECT EXCEPT / partition-all mode.
+    - generationMethod (string): "allCols" — partition by all schema_columns; "selectedCols" — use groupByColumnNames.
+    - schema_columns (list): All column names. Partition key in "allCols" mode.
     - orderByColumns (list[dict]): Same shape as Prophecy orderByColumns. Each item:
         { "expression": { "expression": "<SQL expression>" }, "sortType": "<sort>" }
-        expression is raw SQL (e.g. `col1`, concat(`a`,`b`)). sortType: asc, desc, asc_nulls_last,
-        desc_nulls_first (else treated as desc). Ignored when generationMethod is "allCols" (window uses ORDER BY 1).
+        expression is raw SQL (e.g. `col1`, concat(`a`,`b`)). sortType: asc (ascending, nulls first),
+        asc_nulls_last, desc_nulls_first; anything else is descending, nulls last. Ignored when generationMethod is "allCols" (window uses ORDER BY 1).
         Empty list → ORDER BY 1 in the row_number window.
 
   Adapter Support:
-    - default__ (row_number, * EXCEPT), snowflake__ (ROW_NUMBER, EXCLUDE), duckdb__ (EXCLUDE)
+    - default__ (Databricks and BigQuery; row_number, * EXCEPT), snowflake__ (ROW_NUMBER, EXCLUDE), duckdb__ (EXCLUDE)
 
   Depends on schema parameter:
-    No
+    Yes: schema_columns is the partition key in "allCols" mode.
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'groupBy', ['c1','c2'], []) }}
+    {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'selectedCols', ['c1','c2'], []) }}
     {% set orderByColumns = [
       {'expression': {'expression': '`created_at`'}, 'sortType': 'desc'},
       {'expression': {'expression': 'concat(`c1`, `c2`)'}, 'sortType': 'asc_nulls_last'}
     ] %}
-    {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'groupBy', ['c1','c2'], orderByColumns) }}
+    {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'selectedCols', ['c1','c2'], orderByColumns) }}
 
   CTE Usage Example:
     Macro call (first example — empty orderByColumns):
-      {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'groupBy', ['c1','c2'], []) }}
+      {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'selectedCols', ['c1','c2'], []) }}
 
     Resolved query (default__ — duplicate rows by id; ORDER BY 1):
       WITH select_cte1 AS (
@@ -51,7 +51,7 @@
         {'expression': {'expression': '`created_at`'}, 'sortType': 'desc'},
         {'expression': {'expression': 'concat(`c1`, `c2`)'}, 'sortType': 'asc_nulls_last'}
       ] %}
-      {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'groupBy', ['c1','c2'], orderByColumns) }}
+      {{ prophecy_basics.FindDuplicates(['src'], ['id'], 'equal_to', 'duplicate', 1, 1, 1, 'selectedCols', ['c1','c2'], orderByColumns) }}
 
     Resolved query (default__):
       WITH select_cte1 AS (
@@ -100,7 +100,6 @@
 
     {{ log("Applying Window Function on selected columns", info=True) }}
 
-    --{%- set partition_columns_str = groupByColumnNames | join(', ') -%}
     {%- set order_parts = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- if generationMethod == "allCols" -%}
@@ -347,7 +346,6 @@
 
     {{ log("Applying Window Function on selected columns", info=True) }}
 
-    --{%- set partition_columns_str = groupByColumnNames | join(', ') -%}
     {%- set order_parts = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- if generationMethod == "allCols" -%}
