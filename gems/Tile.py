@@ -277,10 +277,10 @@ class Tile(MacroSpec):
             colTypeMap[col["name"]] = col["dataType"]
 
         if component.properties.tile_method in ("equal_sum_tile", "equal_records_tile"):
-            num_tiles = component.properties.number_of_tiles
-            if not num_tiles.isdigit():
+            num_tiles = component.properties.number_of_tiles.strip()
+            if not re.fullmatch(r"[0-9]+", num_tiles) or int(num_tiles) < 1:
                 diagnostics.append(
-                    Diagnostic("component.properties.number_of_tiles", f"Number of tiles should be an integer value greater than 0", SeverityLevelEnum.Error)
+                    Diagnostic("component.properties.number_of_tiles", "Enter the number of tiles as a whole number, 1 or more.", SeverityLevelEnum.Error)
                 )
             for idx, rule in enumerate(component.properties.orderByColumns):
                 expr_text = (rule.expression.expression or "").strip()
