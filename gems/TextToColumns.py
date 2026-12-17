@@ -154,7 +154,7 @@ class TextToColumns(MacroSpec):
                                             )
                                             .addOption(
                                                 "Leave extra in last column",
-                                                "leaveExtraCharLastCol",
+                                                "Leave extra in last column",
                                             )
                                             .bindProperty("leaveExtraCharLastCol")
                                         )
@@ -377,7 +377,7 @@ class TextToColumns(MacroSpec):
             delimiter=self._unescape_delimiter(parametersMap.get('delimiter').lstrip('"').rstrip('"')),
             split_strategy=parametersMap.get('split_strategy').lstrip("'").rstrip("'"),
             noOfColumns=int(parametersMap.get("noOfColumns")),
-            leaveExtraCharLastCol=parametersMap.get('leaveExtraCharLastCol').lstrip("'").rstrip("'"),
+            leaveExtraCharLastCol=parametersMap.get('leaveExtraCharLastCol').lstrip("'").rstrip("'").replace('leaveExtraCharLastCol', 'Leave extra in last column'),
             splitColumnPrefix=parametersMap.get('splitColumnPrefix').lstrip("'").rstrip("'"),
             splitColumnSuffix=parametersMap.get('splitColumnSuffix').lstrip("'").rstrip("'"),
             splitRowsColumnName=parametersMap.get('splitRowsColumnName').lstrip("'").rstrip("'"),
