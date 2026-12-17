@@ -9,6 +9,8 @@ WITH test_data AS (
     SELECT 3 AS id, '' AS name
     UNION ALL
     SELECT 4 AS id, NULL AS name
+    UNION ALL
+    SELECT 5 AS id, 'élan  ÉCOLE' AS name
 ),
 
 expected_result AS (
@@ -19,6 +21,8 @@ expected_result AS (
     SELECT 3 AS id, '' AS title_name
     UNION ALL
     SELECT 4 AS id, NULL AS title_name
+    UNION ALL
+    SELECT 5 AS id, 'Élan  École' AS title_name
 ),
 
 actual_title AS (
