@@ -98,7 +98,7 @@
 
     {# Use provided helper to unquote the provided column name #}
     {% set unquoted_col = prophecy_basics.unquote_identifier(column_name) | trim %}
-    {% set internal_col = "__gen_" ~ unquoted_col | replace(' ', '_') %}
+    {% set internal_col = "__gen_" ~ modules.re.sub('[^A-Za-z0-9_]', '_', unquoted_col) %}
 
     {# Check if column exists in source schema #}
     {% set column_exists_in_schema = prophecy_basics.column_exists_in_schema(schema, column_name) %}
@@ -438,7 +438,7 @@
 
     {# Use provided helper to unquote the provided column name #}
     {% set unquoted_col = prophecy_basics.unquote_identifier(column_name) | trim %}
-    {% set internal_col = "__gen_" ~ unquoted_col | replace(' ', '_') %}
+    {% set internal_col = "__gen_" ~ modules.re.sub('[^A-Za-z0-9_]', '_', unquoted_col) %}
 
     {# Check if column exists in source schema #}
     {% set column_exists_in_schema = prophecy_basics.column_exists_in_schema(schema, column_name) %}
@@ -493,39 +493,39 @@
             select
                 payload.*,
                 {{ init_select }} as {{ internal_col }},
-                1 as _iter
+                1 as _gen_iter
             from payload
 
             union all
 
             -- recursive step
             select
-                gen.* EXCLUDE (_iter, {{ internal_col }}),
+                gen.* EXCLUDE (_gen_iter, {{ internal_col }}),
                 {{ loop_expr_replaced_for_gen }} as {{ internal_col }},
-                _iter + 1
+                _gen_iter + 1
             from gen
-            where _iter < {{ max_rows | int }}
+            where _gen_iter < {{ max_rows | int }}
               and ({{ recursion_condition_for_gen }})
         )
         select
             -- Exclude internal column, iteration counter, and original column from payload (only if it exists in schema)
             {% if column_exists_in_schema %}
-            gen.* EXCLUDE ({{ internal_col }}, _iter, {{ unquoted_col }}),
+            gen.* EXCLUDE ({{ internal_col }}, _gen_iter, {{ except_col }}),
             {% else %}
-            gen.* EXCLUDE ({{ internal_col }}, _iter),
+            gen.* EXCLUDE ({{ internal_col }}, _gen_iter),
             {% endif %}
             {{ internal_col }} as {{ output_col_alias }}
         from gen
         where {{ condition_expr_sql_for_gen }}
     {% else %}
         with recursive gen as (
-            select {{ init_select }} as {{ internal_col }}, 1 as _iter
+            select {{ init_select }} as {{ internal_col }}, 1 as _gen_iter
             union all
             select
                 {{ loop_expr_replaced }} as {{ internal_col }},
-                _iter + 1
+                _gen_iter + 1
             from gen
-            where _iter < {{ max_rows | int }}
+            where _gen_iter < {{ max_rows | int }}
               and ({{ recursion_condition }})
         )
         select {{ internal_col }} as {{ output_col_alias }}

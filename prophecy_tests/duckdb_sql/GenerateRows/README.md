@@ -9,10 +9,13 @@ recursive `duckdb__` adapter.
 - order quantities expanded into one row per unit; a quantity of 0 yields no rows
 - weekly billing dates from `payload.start_date` through `payload.end_date`
 - a repayment schedule whose generated `balance` replaces the source `balance` column
+- a generated column named `my col` replacing the source column of the same name
+- a source column named `_iter` surviving into the output
 2. **`test_generate_sequence.sql`** - sequences without a source table
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
 - business days of a week: generation stops at the first Saturday and does not resume
+- a column named `my-col` (special character) generated and kept as the output name
 
 ## How These Tests Work
 
