@@ -190,7 +190,7 @@
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" %}
             {% endif %}
             {% if cleanPunctuations %}
-                {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" %}
+                {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[\\\\p{P}\\\\p{S}]', '')" %}
             {% endif %}
             {% if cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" %}
@@ -339,7 +339,7 @@
                 {%- endif -%}
 
                 {%- if cleanPunctuations -%}
-                    {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" -%}
+                    {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[[:punct:]]', '')" -%}
                 {%- endif -%}
 
                 {%- if cleanNumbers -%}
@@ -516,8 +516,8 @@
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[A-Za-z]', '', 'g')" %}
             {% endif %}
             {% if cleanPunctuations %}
-                -- Remove punctuation: keep only letters, numbers, and spaces
-                {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[^A-Za-z0-9[:space:]]', '', 'g')" %}
+                -- Remove punctuation and symbols: keep letters of any language, numbers, and spaces
+                {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[\\pP\\pS]', '', 'g')" %}
             {% endif %}
             {% if cleanNumbers %}
                 -- Remove ALL digits
@@ -658,7 +658,7 @@
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[A-Za-z]+', '')" %}
             {% endif %}
             {% if cleanPunctuations %}
-                {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[^a-zA-Z0-9\\s]', '')" %}
+                {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[\\pP\\pS]', '')" %}
             {% endif %}
             {% if cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\d+', '')" %}

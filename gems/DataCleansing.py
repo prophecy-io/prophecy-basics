@@ -580,7 +580,7 @@ class DataCleansing(MacroSpec):
                         col_expr = regexp_replace(col_expr, r'[A-Za-z]', '')
 
                     if clean_punctuations:
-                        col_expr = regexp_replace(col_expr, r'[^\w\s]', '')
+                        col_expr = regexp_replace(col_expr, r'[\p{P}\p{S}]', '')
 
                     if clean_numbers:
                         col_expr = regexp_replace(col_expr, r'\d+', '')

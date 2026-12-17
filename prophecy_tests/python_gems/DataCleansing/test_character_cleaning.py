@@ -40,3 +40,18 @@ def test_clean_punctuations(spark, create_gem):
     rows = result.collect()
     assert rows[0].text == "Hello World"
     assert rows[1].text == "Test123"
+
+
+def test_clean_punctuations_keeps_unicode_letters_and_removes_symbols(spark, create_gem):
+    """Remove punctuation and symbols but keep letters of every language."""
+    schema = StructType([StructField("text", StringType(), True)])
+    df = spark.createDataFrame(
+        [("café-crème, Ünïcode!",), ("Price: $5+tax_now <ok>",)], schema
+    )
+
+    gem = create_gem(columnNames=["text"], cleanPunctuations=True)
+    result = gem.applyPython(spark, df)
+
+    rows = result.collect()
+    assert rows[0].text == "cafécrème Ünïcode"
+    assert rows[1].text == "Price 5taxnow ok"
