@@ -228,11 +228,13 @@ class CountRecords(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        raw_method = (parametersMap.get('count_method') or "").strip()
+
         return CountRecords.CountRecordsProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=parametersMap.get("schema"),
             column_names=_parse_py_literal(parametersMap.get("column_names"), []),
-            count_method=parametersMap.get('count_method').lstrip("'").rstrip("'"),
+            count_method=_parse_py_literal(raw_method, raw_method.strip("'\"")) or "count_all_records",
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
