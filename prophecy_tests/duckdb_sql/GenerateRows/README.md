@@ -13,6 +13,9 @@ recursive `duckdb__` adapter.
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
 - business days of a week: generation stops at the first Saturday and does not resume
+3. **`test_bigquery_loop_steps.sql`** - the value expression the `bigquery__` adapter renders for a loop expression
+- `n - (10) - (5)` subtracts 15 each step, `n - 1`, `n + (1) + (2)` and `n + payload.step`
+- renders the adapter directly (BigQuery SQL cannot run on DuckDB) and checks the SQL text
 
 ## How These Tests Work
 
