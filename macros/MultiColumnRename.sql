@@ -49,6 +49,64 @@
 {%- endmacro %}
 
 
+{% macro _mcr_norm(name) -%}
+    {{- return(prophecy_basics.unquote_identifier(name) | trim | lower) -}}
+{%- endmacro %}
+
+
+{% macro _mcr_check_inputs(columnNames, renameMethod, schema, editType) -%}
+    {%- if renameMethod not in ['editPrefixSuffix', 'advancedRename'] -%}
+        {%- do exceptions.raise_compiler_error("MultiColumnRename: unknown rename method '" ~ renameMethod ~ "'. Use 'editPrefixSuffix' or 'advancedRename'.") -%}
+    {%- endif -%}
+    {%- if renameMethod == 'editPrefixSuffix' and editType not in ['Prefix', 'Suffix'] -%}
+        {%- do exceptions.raise_compiler_error("MultiColumnRename: the edit type '" ~ editType ~ "' is not valid. Choose Prefix or Suffix.") -%}
+    {%- endif -%}
+    {%- set schema_names = [] -%}
+    {%- for schema_column in schema -%}
+        {%- do schema_names.append(prophecy_basics._mcr_norm(schema_column)) -%}
+    {%- endfor -%}
+    {%- set missing = [] -%}
+    {%- for column in columnNames -%}
+        {%- if prophecy_basics._mcr_norm(column) not in schema_names -%}
+            {%- do missing.append(column) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- if missing -%}
+        {%- do exceptions.raise_compiler_error("MultiColumnRename: these selected columns are not in the input: " ~ missing | join(', ') ~ ". Deselect them or check their spelling.") -%}
+    {%- endif -%}
+{%- endmacro %}
+
+
+{% macro _mcr_evaluated_name(filled_expression, column) -%}
+    {%- set name = prophecy_basics.evaluate_expression("coalesce(cast((" ~ filled_expression ~ ") as string), '')", column) | trim -%}
+    {%- if execute and name == '' -%}
+        {%- do exceptions.raise_compiler_error("MultiColumnRename: the advanced rename expression gave no name for column '" ~ column ~ "'. Make sure it returns text for every selected column.") -%}
+    {%- endif -%}
+    {{- return(name) -}}
+{%- endmacro %}
+
+
+{% macro _mcr_check_duplicates(new_names, columnNames, schema) -%}
+    {%- set new_name_by_column = {} -%}
+    {%- for column in columnNames -%}
+        {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
+        {%- if selected_name not in new_name_by_column -%}
+            {%- do new_name_by_column.update({selected_name: new_names[loop.index0] | trim}) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- set targets = prophecy_basics._mcr_rename_targets(schema, columnNames) -%}
+    {%- set seen = [] -%}
+    {%- for schema_column in schema -%}
+        {%- set target = targets[loop.index0] -%}
+        {%- set output_name = new_name_by_column[target] if target is not none else (prophecy_basics.unquote_identifier(schema_column) | trim) -%}
+        {%- if output_name | lower in seen -%}
+            {%- do exceptions.raise_compiler_error("MultiColumnRename: two output columns would be named '" ~ output_name ~ "'. Change the prefix, suffix or expression, or deselect a column.") -%}
+        {%- endif -%}
+        {%- do seen.append(output_name | lower) -%}
+    {%- endfor -%}
+{%- endmacro %}
+
+
 {% macro MultiColumnRename(relation_name,
     columnNames,
     renameMethod,
@@ -66,7 +124,7 @@
 {% endmacro %}
 
 
-{% macro _mcr_output_columns(schema, columnNames, renamed_by_column) %}
+{% macro _mcr_rename_targets(schema, columnNames) %}
     {%- set schema_names = [] -%}
     {%- for col_name_val in schema -%}
         {%- do schema_names.append(prophecy_basics.unquote_identifier(col_name_val)) -%}
@@ -76,11 +134,10 @@
         {%- do selected_names.append(prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim)) -%}
     {%- endfor -%}
     {%- set claimed = [] -%}
-    {%- set output_columns = [] -%}
-    {%- for col_name_val in schema -%}
-        {%- set schema_name = schema_names[loop.index0] -%}
+    {%- set targets = [] -%}
+    {%- for schema_name in schema_names -%}
         {%- set match = {"column": none} -%}
-        {%- if schema_name in renamed_by_column and schema_name not in claimed -%}
+        {%- if schema_name in selected_names and schema_name not in claimed -%}
             {%- do match.update({"column": schema_name}) -%}
         {%- else -%}
             {%- for column in selected_names -%}
@@ -90,10 +147,22 @@
                 {%- endif -%}
             {%- endfor -%}
         {%- endif -%}
-
         {%- if match.column is not none -%}
             {%- do claimed.append(match.column) -%}
-            {%- do output_columns.append(renamed_by_column[match.column]) -%}
+        {%- endif -%}
+        {%- do targets.append(match.column) -%}
+    {%- endfor -%}
+    {{ return(targets) }}
+{% endmacro %}
+
+
+{% macro _mcr_output_columns(schema, columnNames, renamed_by_column) %}
+    {%- set targets = prophecy_basics._mcr_rename_targets(schema, columnNames) -%}
+    {%- set output_columns = [] -%}
+    {%- for col_name_val in schema -%}
+        {%- set target = targets[loop.index0] -%}
+        {%- if target is not none -%}
+            {%- do output_columns.append(renamed_by_column[target]) -%}
         {%- else -%}
             {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
         {%- endif -%}
@@ -111,29 +180,26 @@
     editWith = '',
     customExpression='')
 %}
+    {%- do prophecy_basics._mcr_check_inputs(columnNames, renameMethod, schema, editType) -%}
     {%- set renamed_columns = {} -%}
+    {%- set new_names = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
-        {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-        
         {%- if renameMethod == 'editPrefixSuffix' -%}
-                {%- if editType == 'Prefix' -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(editWith ~ column) -%}
-                {%- else -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
-                {%- endif -%}
-        {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
+            {%- set new_name = (editWith ~ column) if editType == 'Prefix' else (column ~ editWith) -%}
+        {%- else -%}
+            {%- set new_name = prophecy_basics._mcr_evaluated_name(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
         {%- endif -%}
-        
+        {%- do new_names.append(new_name) -%}
         {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
         {%- if selected_name not in renamed_columns -%}
-            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
+            {%- do renamed_columns.update({selected_name: quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(new_name)}) -%}
         {%- endif -%}
     {%- endfor -%}
+    {%- if renameMethod == 'editPrefixSuffix' or execute -%}
+        {%- do prophecy_basics._mcr_check_duplicates(new_names, columnNames, schema) -%}
+    {%- endif -%}
 
     {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 
@@ -153,29 +219,26 @@
     editWith = '',
     customExpression='')
 %}
+    {%- do prophecy_basics._mcr_check_inputs(columnNames, renameMethod, schema, editType) -%}
     {%- set renamed_columns = {} -%}
+    {%- set new_names = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
-        {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-
         {%- if renameMethod == 'editPrefixSuffix' -%}
-                {%- if editType == 'Prefix' -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(editWith ~ column) -%}
-                {%- else -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
-                {%- endif -%}
-        {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
+            {%- set new_name = (editWith ~ column) if editType == 'Prefix' else (column ~ editWith) -%}
+        {%- else -%}
+            {%- set new_name = prophecy_basics._mcr_evaluated_name(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
         {%- endif -%}
-
+        {%- do new_names.append(new_name) -%}
         {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
         {%- if selected_name not in renamed_columns -%}
-            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
+            {%- do renamed_columns.update({selected_name: quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(new_name)}) -%}
         {%- endif -%}
     {%- endfor -%}
+    {%- if renameMethod == 'editPrefixSuffix' or execute -%}
+        {%- do prophecy_basics._mcr_check_duplicates(new_names, columnNames, schema) -%}
+    {%- endif -%}
 
     {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 
@@ -193,29 +256,26 @@
     editWith = '',
     customExpression='')
 %}
+    {%- do prophecy_basics._mcr_check_inputs(columnNames, renameMethod, schema, editType) -%}
     {%- set renamed_columns = {} -%}
+    {%- set new_names = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
-        {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-        
         {%- if renameMethod == 'editPrefixSuffix' -%}
-                {%- if editType == 'Prefix' -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(editWith ~ column) -%}
-                {%- else -%}
-                    {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
-                {%- endif -%}
-        {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace("'", "''")) ~ "'"), column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
+            {%- set new_name = (editWith ~ column) if editType == 'Prefix' else (column ~ editWith) -%}
+        {%- else -%}
+            {%- set new_name = prophecy_basics._mcr_evaluated_name(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace("'", "''")) ~ "'"), column) -%}
         {%- endif -%}
-        
+        {%- do new_names.append(new_name) -%}
         {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
         {%- if selected_name not in renamed_columns -%}
-            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
+            {%- do renamed_columns.update({selected_name: quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(new_name)}) -%}
         {%- endif -%}
     {%- endfor -%}
+    {%- if renameMethod == 'editPrefixSuffix' or execute -%}
+        {%- do prophecy_basics._mcr_check_duplicates(new_names, columnNames, schema) -%}
+    {%- endif -%}
 
     {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 

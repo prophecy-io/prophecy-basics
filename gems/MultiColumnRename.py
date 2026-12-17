@@ -215,47 +215,23 @@ class MultiColumnRename(MacroSpec):
         diagnostics = super(MultiColumnRename, self).validate(context, component)
         props = component.properties
 
-        if len(component.properties.columnNames) == 0:
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.columnNames",
-                    "Select Column to Rename",
-                    SeverityLevelEnum.Error,
-                )
-            )
+        def error(path, message):
+            diagnostics.append(Diagnostic(f"component.properties.{path}", message, SeverityLevelEnum.Error))
 
-        if len(component.properties.renameMethod) == 0:
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.renameMethod",
-                    "Select Rename Method",
-                    SeverityLevelEnum.Error,
-                )
-            )
+        if len(props.columnNames) == 0:
+            error("columnNames", "Choose at least one column to rename.")
 
-        if component.properties.renameMethod == "editPrefixSuffix" and (
-                len(component.properties.editType) == 0
-                or len(component.properties.editWith) == 0
-        ):
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.renameMethod",
-                    "Missing Properties for Edit prefix/suffix Operation",
-                    SeverityLevelEnum.Error,
-                )
-            )
+        if len(props.renameMethod) == 0:
+            error("renameMethod", "Choose a rename method.")
 
-        if (
-                component.properties.renameMethod == "advancedRename"
-                and len(component.properties.customExpression) == 0
-        ):
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.advancedRename",
-                    "Missing Properties for Advanced rename",
-                    SeverityLevelEnum.Error,
-                )
-            )
+        if props.renameMethod == "editPrefixSuffix":
+            if not props.editType.strip():
+                error("editType", "Choose Prefix or Suffix.")
+            if not props.editWith.strip():
+                error("editWith", "Enter the text to add to the column names.")
+
+        if props.renameMethod == "advancedRename" and not props.customExpression.strip():
+            error("customExpression", "Enter an expression that uses column_name, for example concat(column_name, '_new').")
 
         if len(component.properties.columnNames) > 0 and self._is_empty_schema(component.properties.schema):
             diagnostics.append(
@@ -283,8 +259,32 @@ class MultiColumnRename(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
+            else:
+                duplicates = self._duplicate_names(props)
+                if duplicates:
+                    error(
+                        "editWith",
+                        f"Renaming would create duplicate column names: {', '.join(duplicates)}. "
+                        "Change the prefix or suffix, or deselect a column.",
+                    )
 
         return diagnostics
+
+    @staticmethod
+    def _duplicate_names(props) -> List[str]:
+        if (props.renameMethod != "editPrefixSuffix" or props.editType not in ("Prefix", "Suffix")
+                or not props.editWith.strip()):
+            return []
+        schema = [column["name"] for column in json.loads(props.schema)]
+        renamed = {}
+        for selected in props.columnNames:
+            matches = [i for i, name in enumerate(schema) if name == selected] or \
+                [i for i, name in enumerate(schema) if name.lower() == selected.lower()]
+            if matches:
+                renamed[matches[0]] = (props.editWith + selected if props.editType == "Prefix"
+                                       else selected + props.editWith)
+        names = [renamed.get(i, name).lower() for i, name in enumerate(schema)]
+        return list(dict.fromkeys(name for name in names if names.count(name) > 1))
 
     def onChange(
             self, context: SqlContext, oldState: Component, newState: Component
