@@ -314,9 +314,10 @@ class JSONParse(MacroSpec):
                 schema = json.loads(schema)
             except ValueError:
                 return None
-        if not isinstance(schema, dict) or "fields" not in schema:
+        fields = schema.get("fields") if isinstance(schema, dict) else None
+        if not isinstance(fields, list):
             return None
-        return [field["name"] for field in schema["fields"]]
+        return [field.get("name") for field in fields if isinstance(field, dict)]
 
     @staticmethod
     def _adds_parsed_column(props) -> bool:
