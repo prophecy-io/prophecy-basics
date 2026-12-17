@@ -259,19 +259,6 @@ class RecordID(MacroSpec):
         diagnostics = super(RecordID, self).validate(context, component)
         props = component.properties
 
-        # 1. OrderBy grid
-        for idx, rule in enumerate(props.orders):
-            expr_text = (rule.expression.expression or "").strip()
-            if rule.sortType and expr_text == "":
-                diagnostics.append(
-                    Diagnostic(
-                        f"properties.orders[{idx}].expression.expression",
-                        "Order column expression is required when a sort direction is selected.",
-                        SeverityLevelEnum.Error,
-                    )
-                )
-
-        # 2. Record-ID column name
         if not (props.incremental_id_column_name or "").strip():
             diagnostics.append(
                 Diagnostic(
@@ -281,7 +268,19 @@ class RecordID(MacroSpec):
                 )
             )
 
-        # 3. Group-by column validation
+        if props.method != "incremental_id" or props.generationMethod != "groupLevel":
+            return diagnostics
+
+        for idx, rule in enumerate(props.orders):
+            if (rule.expression.expression or "").strip() == "":
+                diagnostics.append(
+                    Diagnostic(
+                        f"properties.orders[{idx}].expression.expression",
+                        f"Sort row {idx + 1} has no expression. Enter an expression or delete the row.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+
         input_schema = component.ports.inputs[0].schema
         if self._is_empty_schema(input_schema):
             if props.groupByColumnNames:
