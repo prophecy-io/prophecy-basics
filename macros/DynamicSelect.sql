@@ -14,7 +14,7 @@
     - selectUsing (string): "SELECT_FIELD_TYPES" (written by the gem) — include column if dataType is in targetTypes;
         "SELECT_EXPR" — evaluate customExpression per column. Any other value selects by type.
     - customExpression (string): SQL boolean expression evaluated on the warehouse (not Python). Placeholders are
-        replaced per column: column_name, column_type (e.g. String, Integer; case-sensitive), field_number.
+        replaced per column: column_name, column_type (e.g. String, Integer; case-sensitive), field_number (0-based column position).
         A column is included when the expression is true, e.g. column_type = 'String'.
 
   Adapter Support:

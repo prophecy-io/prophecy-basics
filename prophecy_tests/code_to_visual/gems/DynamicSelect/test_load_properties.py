@@ -15,7 +15,7 @@ def test_call_without_custom_expression_loads(reopen):
 
 
 def test_type_names_match_ignoring_case(reopen):
-    _, props = reopen(_call("['string', 'INTEGER']"))
+    _, props = reopen(_call("['string', ' INTEGER ']"))
     assert props.strTypeChecked and props.intTypeChecked
     assert not props.boolTypeChecked
 

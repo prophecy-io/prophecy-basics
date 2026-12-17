@@ -304,7 +304,7 @@ class DynamicSelect(MacroSpec):
         parametersMap = self.convertToParameterMap(properties.parameters)
         target_types = parametersMap.get("targetTypes") or "[]"
         targetTypesList = [
-            str(t).lower() for t in json.loads(target_types.replace("'", '"'))
+            str(t).strip().lower() for t in json.loads(target_types.replace("'", '"'))
         ]
         select_using = parametersMap.get("selectUsing") or ""
         # Code from apply() quotes selectUsing; saved state (unloadProperties) holds every value raw
