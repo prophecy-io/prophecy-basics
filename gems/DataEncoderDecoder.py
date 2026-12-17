@@ -568,6 +568,14 @@ class DataEncoderDecoder(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
+        elif enc_dec_method not in ("base64", "unbase64", "hex", "unhex", "aes_encrypt", "encode", "decode"):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.enc_dec_method",
+                    f"Method '{enc_dec_method}' is not available. Choose one of the methods in the list.",
+                    SeverityLevelEnum.Error,
+                )
+            )
 
         if doing_aes_encryption is not None:
             if aes_enc_dec_secretScope_key == "":
