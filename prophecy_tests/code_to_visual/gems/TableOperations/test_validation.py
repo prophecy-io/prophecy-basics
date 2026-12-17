@@ -79,6 +79,11 @@ def test_update_whitespace_condition_renders_no_where(gem):
     assert run_sql(gem, p) == f"UPDATE {TARGET} SET a = 1"
 
 
+def test_update_with_condition_renders_where(gem):
+    p = props(gem, action="updateTable", updateSetClause="a = 1", updateCondition="id = 1")
+    assert run_sql(gem, p) == f"UPDATE {TARGET} SET a = 1 WHERE id = 1"
+
+
 def test_optimise_leftovers_on_vacuum_give_no_errors(gem):
     p = props(gem, action="vacuumTable", useOptimiseWhere=True, optimiseWhere="",
               useOptimiseZOrder=True, optimiseZOrderColumns=[])
