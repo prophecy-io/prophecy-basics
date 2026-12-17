@@ -43,3 +43,8 @@ def test_one_input_without_a_name_is_rejected(errors_on):
 def test_no_input_generates_from_scratch(errors_on):
     errors = errors_on([], [])
     assert INPUTS_KEY not in errors and RELATION_KEY not in errors
+
+
+def test_one_input_with_no_recorded_name_is_rejected(errors_on):
+    errors = errors_on([SimpleNamespace(slug="in0")], [])
+    assert RELATION_KEY in errors
