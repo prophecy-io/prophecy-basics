@@ -47,3 +47,13 @@ def test_default_name_clashes_with_key_column_named_name(project):
 def test_whitespace_only_name_is_empty_and_not_also_a_collision(project):
     errors = validate(project, keyColumns=["id"], customNames=True, nameColumn="   ", valueColumn="amount")
     assert errors == [("properties.nameColumn", "Name column can't be empty.")]
+
+
+def test_whitespace_only_value_is_empty_and_not_also_a_collision(project):
+    errors = validate(project, keyColumns=["id"], customNames=True, nameColumn="quarter", valueColumn="  ")
+    assert errors == [("properties.valueColumn", "Value column can't be empty.")]
+
+
+def test_clash_is_reported_even_when_custom_names_is_off(project):
+    errors = validate(project, keyColumns=["region"], customNames=False, nameColumn="region", valueColumn="amount")
+    assert [path for path, _ in errors] == ["properties.nameColumn"]
