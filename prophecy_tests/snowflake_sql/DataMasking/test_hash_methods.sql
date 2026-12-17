@@ -218,6 +218,26 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 {% endset %}
 {% do cases.append({"name": "combined hash over several columns", "expect": {"ROW_HASH": "ref"}, "ref": "HASH(FULL_NAME, EMAIL)", "sql": macro_query}) %}
 
+-- the method name is matched without regard to case
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_HASH_SRC'],
+    column_names=['FULL_NAME'],
+    remaining_columns='',
+    masking_method='MD5',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "upper-case method name is still hashed", "expect": {"FULL_NAME_MASKED": ["3bd2e7d3239609f8266391d5c729207f", none]}, "sql": macro_query}) %}
+
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
     {% if case.columns is defined and (results.column_names | list) != case.columns %}
