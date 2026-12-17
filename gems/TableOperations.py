@@ -454,6 +454,9 @@ class TableOperations(MacroSpec):
                                SeverityLevelEnum.Warning))
 
         if component.properties.action == "restoreTable":
+            if component.properties.restoreVia not in ("restoreViaVersion", "restoreViaTimestamp"):
+                diagnostics.append(
+                    Diagnostic(f"properties.restoreVia", "Choose whether to restore by version or by timestamp", SeverityLevelEnum.Error))
             if component.properties.restoreVia == "restoreViaTimestamp" and isBlank(component.properties.restoreValue):
                 diagnostics.append(
                     Diagnostic(f"properties.restoreValue", "Restore value cannot be blank", SeverityLevelEnum.Error))
