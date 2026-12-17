@@ -646,45 +646,45 @@ class FindDuplicates(MacroSpec):
         window_count = Window.partitionBy(*group_cols)
 
         if self.props.output_type == "unique":
-            res = in0.withColumn("temp_row_number", row_number().over(window_rownum)).filter(
-                col("temp_row_number") == 1).drop("temp_row_number")
+            res = in0.withColumn("prophecy_fd_row_num", row_number().over(window_rownum)).filter(
+                col("prophecy_fd_row_num") == 1).drop("prophecy_fd_row_num")
         elif self.props.output_type == "duplicate":
-            res = in0.withColumn("temp_row_number", row_number().over(window_rownum)).filter(
-                col("temp_row_number") > 1).drop("temp_row_number")
+            res = in0.withColumn("prophecy_fd_row_num", row_number().over(window_rownum)).filter(
+                col("prophecy_fd_row_num") > 1).drop("prophecy_fd_row_num")
         elif self.props.output_type == "custom_group_count":
             cond = self.props.column_group_rownum_condition
-            res = in0.withColumn("temp_row_count", count(lit(1)).over(window_count))
+            res = in0.withColumn("prophecy_fd_group_count", count(lit(1)).over(window_count))
             if cond == "between":
                 res = res.filter(
-                    col("temp_row_count").between(int(self.props.lower_limit), int(self.props.upper_limit))).drop(
-                    "temp_row_count")
+                    col("prophecy_fd_group_count").between(int(self.props.lower_limit), int(self.props.upper_limit))).drop(
+                    "prophecy_fd_group_count")
             elif cond == "equal_to":
-                res = res.filter(col("temp_row_count") == int(self.props.grouped_count_rownum)).drop("temp_row_count")
+                res = res.filter(col("prophecy_fd_group_count") == int(self.props.grouped_count_rownum)).drop("prophecy_fd_group_count")
             elif cond == "not_equal_to":
-                res = res.filter(col("temp_row_count") != int(self.props.grouped_count_rownum)).drop("temp_row_count")
+                res = res.filter(col("prophecy_fd_group_count") != int(self.props.grouped_count_rownum)).drop("prophecy_fd_group_count")
             elif cond == "less_than":
-                res = res.filter(col("temp_row_count") < int(self.props.grouped_count_rownum)).drop("temp_row_count")
+                res = res.filter(col("prophecy_fd_group_count") < int(self.props.grouped_count_rownum)).drop("prophecy_fd_group_count")
             elif cond == "greater_than":
-                res = res.filter(col("temp_row_count") > int(self.props.grouped_count_rownum)).drop("temp_row_count")
+                res = res.filter(col("prophecy_fd_group_count") > int(self.props.grouped_count_rownum)).drop("prophecy_fd_group_count")
             else:
-                res = res.drop("temp_row_count")
+                res = res.drop("prophecy_fd_group_count")
         elif self.props.output_type == "custom_row_number":
             cond = self.props.column_group_rownum_condition
-            res = in0.withColumn("temp_row_num", row_number().over(window_rownum))
+            res = in0.withColumn("prophecy_fd_row_num", row_number().over(window_rownum))
             if cond == "between":
                 res = res.filter(
-                    col("temp_row_num").between(int(self.props.lower_limit), int(self.props.upper_limit))).drop(
-                    "temp_row_num")
+                    col("prophecy_fd_row_num").between(int(self.props.lower_limit), int(self.props.upper_limit))).drop(
+                    "prophecy_fd_row_num")
             elif cond == "equal_to":
-                res = res.filter(col("temp_row_num") == int(self.props.grouped_count_rownum)).drop("temp_row_num")
+                res = res.filter(col("prophecy_fd_row_num") == int(self.props.grouped_count_rownum)).drop("prophecy_fd_row_num")
             elif cond == "not_equal_to":
-                res = res.filter(col("temp_row_num") != int(self.props.grouped_count_rownum)).drop("temp_row_num")
+                res = res.filter(col("prophecy_fd_row_num") != int(self.props.grouped_count_rownum)).drop("prophecy_fd_row_num")
             elif cond == "less_than":
-                res = res.filter(col("temp_row_num") < int(self.props.grouped_count_rownum)).drop("temp_row_num")
+                res = res.filter(col("prophecy_fd_row_num") < int(self.props.grouped_count_rownum)).drop("prophecy_fd_row_num")
             elif cond == "greater_than":
-                res = res.filter(col("temp_row_num") > int(self.props.grouped_count_rownum)).drop("temp_row_num")
+                res = res.filter(col("prophecy_fd_row_num") > int(self.props.grouped_count_rownum)).drop("prophecy_fd_row_num")
             else:
-                res = res.drop("temp_row_num")
+                res = res.drop("prophecy_fd_row_num")
         else:
             res = in0
 

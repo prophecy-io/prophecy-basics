@@ -11,8 +11,8 @@
     - groupByColumnNames (list): PARTITION BY columns when generationMethod is not "allCols".
     - column_group_rownum_condition: "between" | "equal_to" | "not_equal_to" | "less_than" | "greater_than"
         (used with lower_limit/upper_limit or grouped_count_rownum as applicable).
-    - output_type (string): "unique" (row_num = 1), "duplicate" (row_num > 1),
-        "custom_row_number" (filter row_num), "custom_group_count" (filter group_count).
+    - output_type (string): "unique" (prophecy_fd_row_num = 1), "duplicate" (prophecy_fd_row_num > 1),
+        "custom_row_number" (filter prophecy_fd_row_num), "custom_group_count" (filter prophecy_fd_group_count).
     - grouped_count_rownum, lower_limit, upper_limit: Thresholds for custom_* modes.
     - generationMethod (string): "allCols" — partition by all schema_columns; else use groupByColumnNames.
     - schema_columns (list): All column names for SELECT EXCEPT / partition-all mode.
@@ -23,7 +23,7 @@
         Empty list → ORDER BY 1 in the row_number window.
 
   Adapter Support:
-    - default__ (row_number, * EXCEPT), snowflake__ (ROW_NUMBER, EXCLUDE), duckdb__ (quoted schema columns on filter)
+    - default__ (row_number, * EXCEPT), snowflake__ (ROW_NUMBER, EXCLUDE), duckdb__ (EXCLUDE)
 
   Depends on schema parameter:
     No
@@ -42,9 +42,9 @@
 
     Resolved query (default__ — duplicate rows by id; ORDER BY 1):
       WITH select_cte1 AS (
-          SELECT *, row_number() OVER (PARTITION BY `id` ORDER BY 1) AS row_num FROM src
+          SELECT *, row_number() OVER (PARTITION BY `id` ORDER BY 1) AS prophecy_fd_row_num FROM src
       )
-      SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num > 1
+      SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > 1
 
     Macro call (second example — orderByColumns with expression + sortType):
       {% set orderByColumns = [
@@ -58,9 +58,9 @@
           SELECT *, row_number() OVER (
               PARTITION BY `id`
               ORDER BY `created_at` desc, concat(`c1`, `c2`) asc nulls last
-          ) AS row_num FROM src
+          ) AS prophecy_fd_row_num FROM src
       )
-      SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num > 1
+      SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > 1
 #}
 {% macro FindDuplicates(relation_name,
     groupByColumnNames,
@@ -153,11 +153,11 @@
     {%- set select_window_cte -%}
         {%- if output_type == "custom_group_count" -%}
             WITH select_cte1 AS(
-                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS group_count FROM {{ relation_list | join(', ') }}
+                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS prophecy_fd_group_count FROM {{ relation_list | join(', ') }}
             )
         {%- else -%}
             WITH select_cte1 AS(
-                SELECT *, row_number() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS row_num FROM {{ relation_list | join(', ') }}
+                SELECT *, row_number() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS prophecy_fd_row_num FROM {{ relation_list | join(', ') }}
             )
         {%- endif -%}
     {%- endset -%}
@@ -165,32 +165,38 @@
     {%- set select_window_filter -%}
         {%- if output_type == "custom_group_count" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT * EXCEPT(group_count) FROM select_cte1 WHERE group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCEPT(prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT * EXCEPT(group_count) FROM select_cte1 WHERE group_count = {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT * EXCEPT(group_count) FROM select_cte1 WHERE group_count <> {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT * EXCEPT(group_count) FROM select_cte1 WHERE group_count < {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT * EXCEPT(group_count) FROM select_cte1 WHERE group_count > {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
         {%- elif output_type == "unique" -%}
-            SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num = 1
+            SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = 1
         {%- elif output_type == "duplicate" -%}
-            SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num > 1
+            SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > 1
         {%- elif output_type == "custom_row_number" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num = {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num <> {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num < {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT * EXCEPT(row_num) FROM select_cte1 WHERE row_num > {{ grouped_count_rownum }}
+                SELECT * EXCEPT(prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
+        {%- else -%}
+            {{ exceptions.raise_compiler_error("FindDuplicates: unsupported output_type '" ~ output_type ~ "'") }}
         {%- endif -%}
     {%- endset -%}
 
@@ -270,11 +276,11 @@
     {%- set select_window_cte -%}
         {%- if output_type == "custom_group_count" -%}
             WITH select_cte1 AS(
-                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS group_count FROM {{ relation_list | join(', ') }}
+                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS prophecy_fd_group_count FROM {{ relation_list | join(', ') }}
             )
         {%- else -%}
             WITH select_cte1 AS(
-                SELECT *, ROW_NUMBER() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS row_num FROM {{ relation_list | join(', ') }}
+                SELECT *, ROW_NUMBER() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS prophecy_fd_row_num FROM {{ relation_list | join(', ') }}
             )
         {%- endif -%}
     {%- endset -%}
@@ -282,32 +288,38 @@
     {%- set select_window_filter -%}
         {%- if output_type == "custom_group_count" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT * EXCLUDE (group_count) FROM select_cte1 WHERE group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT * EXCLUDE (group_count) FROM select_cte1 WHERE group_count = {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT * EXCLUDE (group_count) FROM select_cte1 WHERE group_count <> {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT * EXCLUDE (group_count) FROM select_cte1 WHERE group_count < {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT * EXCLUDE (group_count) FROM select_cte1 WHERE group_count > {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
         {%- elif output_type == "unique" -%}
-            SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num = 1
+            SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = 1
         {%- elif output_type == "duplicate" -%}
-            SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num > 1
+            SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > 1
         {%- elif output_type == "custom_row_number" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num = {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num <> {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num < {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT * EXCLUDE (row_num) FROM select_cte1 WHERE row_num > {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
+        {%- else -%}
+            {{ exceptions.raise_compiler_error("FindDuplicates: unsupported output_type '" ~ output_type ~ "'") }}
         {%- endif -%}
     {%- endset -%}
 
@@ -388,11 +400,11 @@
     {%- set select_window_cte -%}
         {%- if output_type == "custom_group_count" -%}
             WITH select_cte1 AS(
-                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS group_count FROM {{ relation_list | join(', ') }}
+                SELECT *, COUNT(*) OVER({{ window_partition_by_str }}) AS prophecy_fd_group_count FROM {{ relation_list | join(', ') }}
             )
         {%- else -%}
             WITH select_cte1 AS(
-                SELECT *, row_number() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS row_num FROM {{ relation_list | join(', ') }}
+                SELECT *, row_number() OVER({{ window_partition_by_str }} {{ window_order_by_str_param }}) AS prophecy_fd_row_num FROM {{ relation_list | join(', ') }}
             )
         {%- endif -%}
     {%- endset -%}
@@ -400,32 +412,38 @@
     {%- set select_window_filter -%}
         {%- if output_type == "custom_group_count" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE group_count = {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE group_count <> {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE group_count < {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE group_count > {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_group_count) FROM select_cte1 WHERE prophecy_fd_group_count > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
         {%- elif output_type == "unique" -%}
-            SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num = 1
+            SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = 1
         {%- elif output_type == "duplicate" -%}
-            SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num > 1
+            SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > 1
         {%- elif output_type == "custom_row_number" -%}
             {%- if column_group_rownum_condition == "between" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num BETWEEN {{ lower_limit }} AND {{ upper_limit }}
             {%-elif column_group_rownum_condition == "equal_to" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num = {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num = {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "not_equal_to" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num <> {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num <> {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "less_than" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num < {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num < {{ grouped_count_rownum }}
             {%-elif column_group_rownum_condition == "greater_than" -%}
-                SELECT {{ quoted_schema_columns | join(', ') }} FROM select_cte1 WHERE row_num > {{ grouped_count_rownum }}
+                SELECT * EXCLUDE (prophecy_fd_row_num) FROM select_cte1 WHERE prophecy_fd_row_num > {{ grouped_count_rownum }}
+            {%- else -%}
+                {{ exceptions.raise_compiler_error("FindDuplicates: unsupported column_group_rownum_condition '" ~ column_group_rownum_condition ~ "'") }}
             {%- endif -%}
+        {%- else -%}
+            {{ exceptions.raise_compiler_error("FindDuplicates: unsupported output_type '" ~ output_type ~ "'") }}
         {%- endif -%}
     {%- endset -%}
 
