@@ -150,8 +150,8 @@ class Finance(MacroSpec):
             " flows by their real dates rather than treating them as evenly spaced periods."
             "\n"
             "- Pick the same number of Date columns as Cash-flow columns, in matching order."
-            " The earliest date is the starting point everything else is measured from, and a"
-            " year counts as 365 days"
+            " List the Date columns in date order: the first is the starting point and the last"
+            " is the end, and a year counts as 365 days"
             "\n"
             "- Example: `-1000` dated `2024-01-01` and `1200` dated `2025-01-01`, with Finance Rate"
             " `0.10` and Reinvest Rate `0.12`, gives about `0.199`",
@@ -225,8 +225,8 @@ class Finance(MacroSpec):
             " real dates rather than treating them as evenly spaced periods."
             "\n"
             "- Pick the same number of Date columns as Cash-flow columns, in matching order."
-            " The earliest date is the starting point everything else is measured from, and a"
-            " year counts as 365 days"
+            " List the Date columns in date order: the first is the starting point everything"
+            " else is measured from, and a year counts as 365 days"
             "\n"
             "- Example: `-1000` dated `2024-01-01` and `1100` dated `2024-12-31`, which is 365 days"
             " later, gives `0.10`, meaning a 10% annual return",
@@ -235,7 +235,7 @@ class Finance(MacroSpec):
             " date rather than by an evenly spaced period number."
             "\n"
             "- Formula: add up"
-            " `each flow / (1 + Discount Rate) ^ (days after the earliest date / 365)`"
+            " `each flow / (1 + Discount Rate) ^ (days after the first date / 365)`"
             "\n"
             "- Pick the same number of Date columns as Cash-flow columns, in matching order"
             "\n"
@@ -644,14 +644,7 @@ class Finance(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        relation_name = self.get_relation_names(component, context)
-        schema = self._extract_schema(component)
-        newProperties = dataclasses.replace(
-            component.properties,
-            relation_name=relation_name,
-            schema=schema,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self.onChange(context, component, component)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         from pyspark.sql import functions as F
