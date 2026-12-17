@@ -707,19 +707,22 @@ class DataQuality(MacroSpec):
         max_failed_rows = (props.max_failed_rows or "").strip() if props.on_failure in ("block", "fail") else ""
         return max_failed_rows, bool(props.add_failed_codes)
 
-    def _macro_call(self, props: DataQualityProperties, output_mode: str) -> str:
-        resolved_macro_name = f"{self.projectName}.{self.name}"
+    def _macro_parameters(self, props: DataQualityProperties, output_mode: str) -> list:
         max_failed_rows, add_failed_codes = self._failure_settings(props)
         # repr() emits Python literals that Jinja parses as-is and loadProperties reads back with ast.literal_eval
-        arguments = [
-            repr(list(props.relation_name)),
-            repr(props.schema or ""),
-            repr(self._rules_as_dicts(props.rules)),
-            repr(output_mode),
-            repr(props.on_failure),
-            repr(max_failed_rows),
-            str(add_failed_codes).lower(),
+        return [
+            ("relation_name", repr(list(props.relation_name))),
+            ("schema", repr(props.schema or "")),
+            ("rules", repr(self._rules_as_dicts(props.rules))),
+            ("output_mode", repr(output_mode)),
+            ("on_failure", repr(props.on_failure)),
+            ("max_failed_rows", repr(max_failed_rows)),
+            ("add_failed_codes", str(add_failed_codes).lower()),
         ]
+
+    def _macro_call(self, props: DataQualityProperties, output_mode: str) -> str:
+        resolved_macro_name = f"{self.projectName}.{self.name}"
+        arguments = [value for _, value in self._macro_parameters(props, output_mode)]
         return f"{{{{ {resolved_macro_name}({', '.join(arguments)}) }}}}"
 
     def apply(self, props: DataQualityProperties) -> str:
@@ -782,17 +785,9 @@ class DataQuality(MacroSpec):
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
-        max_failed_rows, add_failed_codes = self._failure_settings(properties)
         return BasicMacroProperties(
             macroName=self.name,
             projectName=self.projectName,
-            parameters=[
-                MacroParameter("relation_name", repr(list(properties.relation_name))),
-                MacroParameter("schema", repr(properties.schema or "")),
-                MacroParameter("rules", repr(self._rules_as_dicts(properties.rules))),
-                MacroParameter("output_mode", repr(properties.output_mode)),
-                MacroParameter("on_failure", repr(properties.on_failure)),
-                MacroParameter("max_failed_rows", repr(max_failed_rows)),
-                MacroParameter("add_failed_codes", str(add_failed_codes).lower()),
-            ],
+            parameters=[MacroParameter(name, value)
+                        for name, value in self._macro_parameters(properties, properties.output_mode)],
         )
