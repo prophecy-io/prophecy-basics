@@ -13,7 +13,9 @@
         'nameBasedUnionOperation' (strict: compiler error on extra/missing vs first relation).
 
   Adapter Support:
-    - default__ (backtick quoting), snowflake__ (double-quote), duckdb__ (unquoted identifiers in select list)
+    - default__ (Databricks, BigQuery; backtick quoting), snowflake__ and duckdb__ (double-quote)
+
+  Column names are matched ignoring letter case; the output keeps the first input's spelling.
 
   Depends on schema parameter:
     Yes
@@ -101,17 +103,18 @@
             {%- set missing = [] -%}
             {%- for c in columns_per_relation[idx] -%}
                 {%- if c | lower not in norm_to_original -%}
-                    {%- do extra.append(c | lower) -%}
+                    {%- do extra.append(c) -%}
                 {%- endif -%}
             {%- endfor -%}
             {%- for c in final_columns if c not in cur_lookup -%}
-                {%- do missing.append(c) -%}
+                {%- do missing.append(norm_to_original[c]) -%}
             {%- endfor -%}
             {%- if extra or missing -%}
                 {{ exceptions.raise_compiler_error(
-                    "Column mismatch between first relation and relation "
-                    ~ (idx + 1) ~ ". Extra: " ~ extra | join(', ')
-                    ~ " | Missing: " ~ missing | join(', ')
+                    "UnionByName: input '" ~ relations[idx] ~ "' does not have the same columns as '" ~ relations[0] ~ "'."
+                    ~ (" Extra: " ~ extra | join(', ') ~ "." if extra else "")
+                    ~ (" Missing: " ~ missing | join(', ') ~ "." if missing else "")
+                    ~ " Choose 'Allow Missing Columns' or make the inputs match."
                 ) }}
             {%- endif -%}
         {%- endfor -%}
@@ -223,17 +226,18 @@
             {%- set missing = [] -%}
             {%- for c in columns_per_relation[idx] -%}
                 {%- if c | lower not in norm_to_original -%}
-                    {%- do extra.append(c | lower) -%}
+                    {%- do extra.append(c) -%}
                 {%- endif -%}
             {%- endfor -%}
             {%- for c in final_columns if c not in cur_lookup -%}
-                {%- do missing.append(c) -%}
+                {%- do missing.append(norm_to_original[c]) -%}
             {%- endfor -%}
             {%- if extra or missing -%}
                 {{ exceptions.raise_compiler_error(
-                    "Column mismatch between first relation and relation "
-                    ~ (idx + 1) ~ ". Extra: " ~ extra | join(', ')
-                    ~ " | Missing: " ~ missing | join(', ')
+                    "UnionByName: input '" ~ relations[idx] ~ "' does not have the same columns as '" ~ relations[0] ~ "'."
+                    ~ (" Extra: " ~ extra | join(', ') ~ "." if extra else "")
+                    ~ (" Missing: " ~ missing | join(', ') ~ "." if missing else "")
+                    ~ " Choose 'Allow Missing Columns' or make the inputs match."
                 ) }}
             {%- endif -%}
         {%- endfor -%}
@@ -345,17 +349,18 @@
             {%- set missing = [] -%}
             {%- for c in columns_per_relation[idx] -%}
                 {%- if c | lower not in norm_to_original -%}
-                    {%- do extra.append(c | lower) -%}
+                    {%- do extra.append(c) -%}
                 {%- endif -%}
             {%- endfor -%}
             {%- for c in final_columns if c not in cur_lookup -%}
-                {%- do missing.append(c) -%}
+                {%- do missing.append(norm_to_original[c]) -%}
             {%- endfor -%}
             {%- if extra or missing -%}
                 {{ exceptions.raise_compiler_error(
-                    "Column mismatch between first relation and relation "
-                    ~ (idx + 1) ~ ". Extra: " ~ extra | join(', ')
-                    ~ " | Missing: " ~ missing | join(', ')
+                    "UnionByName: input '" ~ relations[idx] ~ "' does not have the same columns as '" ~ relations[0] ~ "'."
+                    ~ (" Extra: " ~ extra | join(', ') ~ "." if extra else "")
+                    ~ (" Missing: " ~ missing | join(', ') ~ "." if missing else "")
+                    ~ " Choose 'Allow Missing Columns' or make the inputs match."
                 ) }}
             {%- endif -%}
         {%- endfor -%}
