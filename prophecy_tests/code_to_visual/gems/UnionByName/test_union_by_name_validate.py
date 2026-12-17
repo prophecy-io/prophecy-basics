@@ -40,6 +40,8 @@ def test_input_without_upstream_name_is_reported_by_number(project):
     messages = unconnected_messages(gem, context, component)
     assert len(messages) == 1
     assert messages[0].startswith("Input 2 ")
+    diagnostic = next(d for d in gem.validate(context, component) if NO_UPSTREAM in d.message)
+    assert diagnostic.severity.name == "Error"
 
 
 def test_whitespace_name_is_reported(project):
