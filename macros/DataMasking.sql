@@ -24,18 +24,19 @@
     - combined_hash_column_name: Output alias for combined hash.
 
   Adapter Support:
-    - default__ (Databricks mask/hash/sha2), snowflake__, duckdb__ (regex-based mask, HASH/SHA2/sha256, etc.)
+    - default__ (Databricks mask/hash/sha2), snowflake__, duckdb__ (regex-based mask, HASH/SHA2/sha256, etc.),
+      bigquery__
 
   Depends on schema parameter:
-    No
+    Yes (the gem derives remaining_columns from the input schema)
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.DataMasking(['t'], ['email'], '"id"', 'mask', 'X', 'x', '0', '', 256, 'inplace_substitute', 'Prefix', '', '') }}
-    {{ prophecy_basics.DataMasking(['t'], ['a','b'], '', 'hash', '', '', '', '', 256, 'combinedHash_substitute', 'Prefix', '', 'combined_h') }}
+    {{ prophecy_basics.DataMasking(['t'], ['email'], '"id"', 'mask', 'X', 'x', '0', '', '256', 'inplace_substitute', 'Prefix', '', '') }}
+    {{ prophecy_basics.DataMasking(['t'], ['a','b'], '', 'hash', '', '', '', '', '256', 'combinedHash_substitute', 'Prefix', '', 'combined_h') }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.DataMasking(['t'], ['email'], '"id"', 'mask', 'X', 'x', '0', '', 256, 'inplace_substitute', 'Prefix', '', '') }}
+      {{ prophecy_basics.DataMasking(['t'], ['email'], '"id"', 'mask', 'X', 'x', '0', '', '256', 'inplace_substitute', 'Prefix', '', '') }}
 
     Resolved query (default__ — mask on email; remaining id column kept):
       WITH final_cte AS (
@@ -424,7 +425,7 @@
         {% endfor %}
 
     {%- elif masking_method == "sha2" -%}
-        {%- if sha2_bit_length != "256" -%}
+        {%- if sha2_bit_length | string | trim != "256" -%}
             {{ exceptions.raise_compiler_error("DuckDB only supports SHA2 with 256-bit length. sha2_bit_length=" ~ sha2_bit_length ~ " is not supported. Please use sha2_bit_length=256.") }}
         {%- endif -%}
         {% for column in column_names %}
