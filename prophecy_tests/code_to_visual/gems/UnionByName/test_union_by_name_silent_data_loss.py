@@ -50,13 +50,21 @@ def test_more_column_lists_than_tables_is_rejected(variant):
         render(variant, ["A", "B"], [schema("id"), schema("id"), schema("id")])
 
 
+def without_quotes(sql):
+    return sql.replace("`", "").replace('"', "")
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_same_column_with_different_case_across_inputs_still_aligns(variant):
-    sql = render(variant, ["A", "B"], [schema("id"), schema("ID")])
-    assert "null as" not in sql
-    selects = [line for line in sql.splitlines() if line.strip().startswith("select") and " from " in line and "union_query" not in line]
-    assert len(selects) == 2
-    assert selects[0].count(" as ") == 1 and selects[1].count(" as ") == 1
+    sql = without_quotes(render(variant, ["A", "B"], [schema("id"), schema("ID")]))
+    assert "select id as id from A" in sql
+    assert "select ID as id from B" in sql
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_comma_separated_relation_names_still_render(variant):
+    sql = without_quotes(render(variant, "A, B", [schema("id"), schema("id")]))
+    assert "from A" in sql and "from B" in sql
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
