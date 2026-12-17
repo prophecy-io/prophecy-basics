@@ -13,10 +13,13 @@ recursive `duckdb__` adapter.
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
 - business days of a week: generation stops at the first Saturday and does not resume
+3. **`test_databricks_recursion_level.sql`** - renders the Databricks variant without running it
+- `max_rows` above 100 adds `max recursion level` to the CTE header, with and without a source relation
+- `max_rows` of 100 leaves the header unchanged
 
 ## How These Tests Work
 
-Each case embeds the macro in a CTE, as Prophecy-generated models do, runs it, and compares
+For the first two files, each case embeds the macro in a CTE, as Prophecy-generated models do, runs it, and compares
 the output column list and the ordered values (as text) with the expected result. A
 mismatch raises a compiler error naming the case.
 
