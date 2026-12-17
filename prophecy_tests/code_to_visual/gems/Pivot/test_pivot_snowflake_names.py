@@ -136,7 +136,7 @@ def test_native_names_keep_the_old_snowflake_names(con):
 # ------------------------------------------------------------------------------------------------- other warehouses
 
 @pytest.mark.parametrize("dialect,expected", [
-    ("databricks", ["active_sum_amount_", "active_count_amount_"]),
+    ("databricks", ["active_sum_amount", "active_count_amount"]),
     ("bigquery", ["sum_amount_active", "count_amount_active"]),
     ("duckdb", ["active_sum(amount)", "active_count(amount)"]),
 ])
@@ -201,3 +201,25 @@ def test_new_pivot_has_no_marker_in_its_macro_call(gem):
     reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
                                                        parameters=gem.unloadProperties(props).parameters))
     assert reopened.output.nativeNames is None
+
+
+# Databricks and BigQuery can't store some characters in a column name: a run of them becomes one '_', and the '_'
+# that only stands for them at the start or end is left out (active_sum(amount) -> active_sum_amount, not
+# active_sum_amount_).
+@pytest.mark.parametrize("dialect,raw,expected", [
+    ("databricks", "active_sum(amount)", "active_sum_amount"),
+    ("databricks", "on hold_count(amount)", "on_hold_count_amount"),
+    ("databricks", "(blank)", "blank"),
+    ("databricks", "a_", "a_"),
+    ("databricks", "a_(b)", "a_b"),
+    ("databricks", "a_)", "a"),
+    ("databricks", "plain", "plain"),
+    ("bigquery", "sum(amount)_active", "sum_amount_active"),
+    ("bigquery", "x.y", "x_y"),
+    ("snowflake", "active_sum(amount)", "active_sum(amount)"),
+    ("duckdb", "active_sum(amount)", "active_sum(amount)"),
+])
+def test_pivot_storable_name(dialect, raw, expected):
+    from pivot_render import _context
+    _, _, call = _context(dialect, None, True, ("Pivot.sql",))
+    assert call("pivot_storable_name")(dialect, raw) == expected

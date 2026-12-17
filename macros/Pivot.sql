@@ -320,14 +320,25 @@
     {{ return('_' ~ s if s[0] in '0123456789' else s) }}
 {%- endmacro %}
 
-{# Characters a warehouse's tables can't have in a column name become _ (Delta without column mapping, BigQuery). #}
+{#- A name the warehouse can store: each run of characters it can't store in a column name (Delta without column
+    mapping, BigQuery) becomes one '_' (together with a '_' right next to it), and a '_' that only stands for such characters at the start or end is left out,
+    so active_sum(amount) is active_sum_amount. A name with none of them is returned as it is. -#}
 {% macro pivot_storable_name(d, n) -%}
     {%- if d == 'databricks' -%}
-        {{ return(modules.re.sub('[ ,;{}()\n\t=]', '_', n)) }}
+        {%- set bad = '[ ,;{}()\n\t=]' -%}
     {%- elif d == 'bigquery' -%}
-        {{ return(modules.re.sub('[!"$()*,./;?@\\[\\\\\\]^`{}~]', '_', n)) }}
+        {%- set bad = '[!"$()*,./;?@\\[\\\\\\]^`{}~]' -%}
+    {%- else -%}
+        {{ return(n) }}
     {%- endif -%}
-    {{ return(n) }}
+    {%- set n = n ~ '' -%}
+    {%- if not modules.re.search(bad, n) -%}
+        {{ return(n) }}
+    {%- endif -%}
+    {%- set s = modules.re.sub('_?' ~ bad ~ '+_?', '_', n) -%}
+    {%- if modules.re.match(bad, n) and s | length > 1 -%}{%- set s = s[1:] -%}{%- endif -%}
+    {%- if modules.re.search(bad ~ '$', n) and s | length > 1 -%}{%- set s = s[:-1] -%}{%- endif -%}
+    {{ return(s) }}
 {%- endmacro %}
 
 {% macro pivot_calc_label(calculation) -%}
