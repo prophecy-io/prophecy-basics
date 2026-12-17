@@ -6,6 +6,8 @@
 --   1..10:         plain counter
 --   max_rows:      a condition that never fails is cut off after max_rows rows
 --   500 rows:      a sequence past the default 100 recursion levels
+--   150 of 150:    a condition that never fails fills max_rows exactly, so the recursion level
+--                  declared for max_rows is enough
 --   business days: generation stops at the first failing value (Saturday 2024-01-06) and
 --                  does not resume on the following Monday
 
@@ -35,6 +37,14 @@ WITH generated AS (
 SELECT COUNT(*) AS row_count, MIN(n) AS first_n, MAX(n) AS last_n FROM generated
 {% endset %}
 {% do cases.append({"name": "sequence of 500 rows exceeds the default recursion limit", "columns": ["row_count", "first_n", "last_n"], "expect": {"row_count": ["500"], "first_n": ["1"], "last_n": ["500"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH generated AS (
+    {{ prophecy_basics.GenerateRows([], '', '1', 'n >= 1', 'n + 1', 'n', '150', 'recursive') }}
+)
+SELECT COUNT(*) AS row_count, MIN(n) AS first_n, MAX(n) AS last_n FROM generated
+{% endset %}
+{% do cases.append({"name": "max_rows above 100 is reached exactly", "columns": ["row_count", "first_n", "last_n"], "expect": {"row_count": ["150"], "first_n": ["1"], "last_n": ["150"]}, "sql": macro_query}) %}
 
 {% set macro_query %}
 WITH generated AS (
