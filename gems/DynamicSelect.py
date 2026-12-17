@@ -195,54 +195,56 @@ class DynamicSelect(MacroSpec):
 
         return diagnostics
 
+    TYPE_FLAGS = [
+        ("boolTypeChecked", "Boolean"),
+        ("strTypeChecked", "String"),
+        ("intTypeChecked", "Integer"),
+        ("shortTypeChecked", "Short"),
+        ("byteTypeChecked", "Byte"),
+        ("longTypeChecked", "Long"),
+        ("floatTypeChecked", "Float"),
+        ("doubleTypeChecked", "Double"),
+        ("decimalTypeChecked", "Decimal"),
+        ("binaryTypeChecked", "Binary"),
+        ("dateTypeChecked", "Date"),
+        ("timestampTypeChecked", "Timestamp"),
+        ("structTypeChecked", "Struct"),
+    ]
+
     def onChange(
             self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
-        # Handle changes in the component's state and return the new state
-        target_types = []
-        if newState.properties.boolTypeChecked:
-            target_types.append("Boolean")
-        if newState.properties.strTypeChecked:
-            target_types.append("String")
-        if newState.properties.intTypeChecked:
-            target_types.append("Integer")
-        if newState.properties.shortTypeChecked:
-            target_types.append("Short")
-        if newState.properties.byteTypeChecked:
-            target_types.append("Byte")
-        if newState.properties.longTypeChecked:
-            target_types.append("Long")
-        if newState.properties.floatTypeChecked:
-            target_types.append("Float")
-        if newState.properties.doubleTypeChecked:
-            target_types.append("Double")
-        if newState.properties.decimalTypeChecked:
-            target_types.append("Decimal")
-        if newState.properties.binaryTypeChecked:
-            target_types.append("Binary")
-        if newState.properties.dateTypeChecked:
-            target_types.append("Date")
-        if newState.properties.timestampTypeChecked:
-            target_types.append("Timestamp")
-        if newState.properties.structTypeChecked:
-            target_types.append("Struct")
+        return self._refresh_derived_properties(newState, context)
 
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+    def _refresh_derived_properties(self, component: Component, context: SqlContext) -> Component:
+        target_types = [type_name for flag, type_name in self.TYPE_FLAGS if getattr(component.properties, flag)]
+
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             targetTypes=json.dumps(target_types),
             relation_name=relation_name,
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
+
+    @staticmethod
+    def _type_description(target_types: str) -> str:
+        try:
+            names = json.loads(target_types)
+        except (TypeError, ValueError):
+            names = None
+        if not isinstance(names, list) or not names:
+            return "Columns chosen by type"
+        return "Columns of type " + ", ".join(str(name) for name in names)
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -252,7 +254,7 @@ class DynamicSelect(MacroSpec):
             description = (
                 "Columns chosen by an expression"
                 if props.selectUsing == "SELECT_EXPR"
-                else (f"Columns of type {props.targetTypes}" if props.targetTypes else "Columns chosen by type")
+                else self._type_description(props.targetTypes)
             )
             outputs = [
                 dataclasses.replace(
@@ -356,51 +358,7 @@ class DynamicSelect(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        # Handle changes in the component's state and return the new state
-        target_types = []
-        if component.properties.boolTypeChecked:
-            target_types.append("Boolean")
-        if component.properties.strTypeChecked:
-            target_types.append("String")
-        if component.properties.intTypeChecked:
-            target_types.append("Integer")
-        if component.properties.shortTypeChecked:
-            target_types.append("Short")
-        if component.properties.byteTypeChecked:
-            target_types.append("Byte")
-        if component.properties.longTypeChecked:
-            target_types.append("Long")
-        if component.properties.floatTypeChecked:
-            target_types.append("Float")
-        if component.properties.doubleTypeChecked:
-            target_types.append("Double")
-        if component.properties.decimalTypeChecked:
-            target_types.append("Decimal")
-        if component.properties.binaryTypeChecked:
-            target_types.append("Binary")
-        if component.properties.dateTypeChecked:
-            target_types.append("Date")
-        if component.properties.timestampTypeChecked:
-            target_types.append("Timestamp")
-        if component.properties.structTypeChecked:
-            target_types.append("Struct")
-
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            targetTypes=json.dumps(target_types),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh_derived_properties(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
 
