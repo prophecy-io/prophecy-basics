@@ -248,7 +248,9 @@ class Transpose(MacroSpec):
 
         return diagnostics
 
-    def _schema_and_relations(self, component: Component, context: SqlContext) -> Tuple[str, List[str]]:
+    def _schema_and_relations(
+        self, component: Component, context: SqlContext
+    ) -> Tuple[str, List[str]]:
         if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
         schema = self._parse_port_schema(component.ports.inputs[0].schema)
