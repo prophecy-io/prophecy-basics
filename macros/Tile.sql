@@ -19,7 +19,7 @@
     - manual_tile_column_name, manual_tiles_cutoff: Comma-separated cutoff string for manual_tile.
 
   Adapter Support:
-    - default__ (Spark SQL functions); other adapters may define tile__ macros if present.
+    - default__ only (Spark SQL functions, Databricks).
 
   Depends on schema parameter:
     No
@@ -29,7 +29,7 @@
       {'expression': {'expression': '`order_date`', 'format': 'sql'}, 'sortType': 'asc'},
       {'expression': {'expression': 'concat(`id`, `name`)', 'format': 'sql'}, 'sortType': 'desc_nulls_first'}
     ] %}
-    {{ prophecy_basics.Tile(['t'], '[{"name": "id"}, {"name": "name"}, {"name": "amt"}]', 'equal_records_tile', 4, '', orderByColumns, ['g'], '', 'no_output_column_smartTile', [], '', '', []) }}
+    {{ prophecy_basics.Tile(['t'], '[{"name": "id"}, {"name": "name"}, {"name": "amt"}]', 'equal_records_tile', '4', '', orderByColumns, ['g'], '', 'no_output_column_smartTile', [], '', '', []) }}
 
   CTE Usage Example:
     Macro call (orderByColumns uses the same expression + sortType shape as the Python property):
@@ -37,7 +37,7 @@
         {'expression': {'expression': '`order_date`', 'format': 'sql'}, 'sortType': 'asc'},
         {'expression': {'expression': 'concat(`id`, `name`)', 'format': 'sql'}, 'sortType': 'desc_nulls_first'}
       ] %}
-      {{ prophecy_basics.Tile(['t'], '[{"name": "id"}, {"name": "name"}, {"name": "amt"}]', 'equal_records_tile', 4, '', orderByColumns, ['g'], '', 'no_output_column_smartTile', [], '', '', []) }}
+      {{ prophecy_basics.Tile(['t'], '[{"name": "id"}, {"name": "name"}, {"name": "amt"}]', 'equal_records_tile', '4', '', orderByColumns, ['g'], '', 'no_output_column_smartTile', [], '', '', []) }}
 
     Resolved query (default__ — equal_records_tile; illustrative window fragment; full statement depends on tile_method branch):
       -- Window ORDER BY from orderByColumns:
@@ -244,7 +244,7 @@
                         ) as group_tile
                     from provisional
                 ),
-                renumbered as (
+                final as (
                     select
                         *,
                         {% if group_by_column %}
@@ -258,10 +258,6 @@
                             ) as Tile_Num
                         {% endif %}
                     from grouped
-                ),
-                final as (
-                    select *
-                    from renumbered
                 )
             {% else %}
                 final as (
@@ -340,18 +336,19 @@
                 final_named as (
                     select
                         n.*,
-                        case
-                            when '{{ column_output_method_smartTile }}' = 'output_verbose_column_smartTile'
-                                then concat(
-                                        SmartTile_BaseLabel,
-                                        ' (',
-                                        coalesce(cast(SmartTile_LowerBound as string), 'n/a'),
-                                        ' to ',
-                                        coalesce(cast(SmartTile_UpperBound as string), 'n/a'),
-                                        ')'
-                                    )
-                            else SmartTile_BaseLabel
-                        end as SmartTile_Num
+                        {% if column_output_method_smartTile == 'output_verbose_column_smartTile' %}
+                            concat(
+                                SmartTile_BaseLabel,
+                                ' (',
+                                coalesce(cast(SmartTile_LowerBound as string), 'n/a'),
+                                ' to ',
+                                coalesce(cast(SmartTile_UpperBound as string), 'n/a'),
+                                ')'
+                            )
+                        {% else %}
+                            SmartTile_BaseLabel
+                        {% endif %}
+                        as SmartTile_Num
                     from named n
                 )
                 select {{ schema_cols }}, {{ output_tile_col }}, SmartTile_Num,

@@ -79,7 +79,7 @@ class Tile(MacroSpec):
                                               description="Input records are divided into the specified amount of tiles so that each tile is assigned the same amount of records"
                                               )
                                    .addOption("Smart Tile", "smart_tile",
-                                              description="This option creates tiles based on the standard deviation of the values in the specified field. The tiles assigned indicate whether the record's value falls within the average range (=0), above the average (1), or below the average (-1)"
+                                              description="This option creates tiles based on the standard deviation of the values in the specified field. Each record gets the tile number of its distance from the average in standard deviations, rounded to a whole number (0 is average, positive is above, negative is below). Tiles go beyond -1 and 1 for outliers"
                                               )
                                    .addOption("Unique Value", "unique_value_tile",
                                               description="This option assign a unique tile for every unique value in a specified field or fields. If multiple fields are specified, a tile is assigned based on that combination of values"
@@ -160,7 +160,7 @@ class Tile(MacroSpec):
                         .bindProperty("groupby_column_names"))
             .addElement(RadioGroup("")
                         .addOption("Do not output name column", "no_output_column_smartTile",
-                                   description=("This option assigns tiles to cover a range of values where each tile has the same total of the Sum field based on the sort order of the incoming records"))
+                                   description="Only the tile number is added.")
                         .addOption("Output name column", "output_column_smartTile",
                                    description=("An additional descriptive output field name is appended to the output. Descriptors include Average, Above Average, High, Extremely High, Below Average, Low, and Extremely Low"))
                         .addOption("Output verbose name column", "output_verbose_column_smartTile",
@@ -365,19 +365,21 @@ class Tile(MacroSpec):
         return diagnostics
 
     def onChange(self, context: SqlContext, oldState: Component, newState: Component) -> Component:
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+        return self._refresh_from_input(newState, context)
+
+    def _refresh_from_input(self, component: Component, context: SqlContext) -> Component:
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [{"name": field["name"], "dataType": field["dataType"]["type"]} for field in schema["fields"]]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -543,15 +545,4 @@ class Tile(MacroSpec):
             ],
         )
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [{"name": field["name"], "dataType": field["dataType"]["type"]} for field in schema["fields"]]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh_from_input(component, context)
