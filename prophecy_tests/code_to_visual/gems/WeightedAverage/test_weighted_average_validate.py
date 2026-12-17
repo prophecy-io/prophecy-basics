@@ -45,6 +45,12 @@ def test_loaded_schema_still_reports_missing_column(validate):
         ("properties.weightFieldColumn", "Weight field is not present in input schema.")]
 
 
+def test_loaded_but_empty_schema_still_reports_missing_columns(validate):
+    paths = [path for path, _ in validate(schema="[]", **SELECTED)]
+    assert paths == ["properties.valueFieldColumn", "properties.weightFieldColumn",
+                     "properties.groupByColumnNames"]
+
+
 def test_nothing_selected_still_asks_for_value_and_weight(validate):
     errors = validate(schema=json.dumps(SCHEMA), outputFieldName="wavg")
     assert [message for _, message in errors] == ["Select a value field.", "Select a weight field."]

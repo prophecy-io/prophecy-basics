@@ -128,13 +128,14 @@ class WeightedAverage(MacroSpec):
                 )
             )
 
+        if not (component.properties.schema or "").strip():
+            return diagnostics
+
         try:
             schema_js = json.loads(component.properties.schema or "[]")
         except Exception:
             schema_js = []
         schema_cols_lower = set(f["name"].lower() for f in schema_js)
-        if not schema_cols_lower:
-            return diagnostics
 
         if component.properties.valueFieldColumn and component.properties.valueFieldColumn.lower() not in schema_cols_lower:
             diagnostics.append(
