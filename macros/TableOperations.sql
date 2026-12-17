@@ -187,10 +187,10 @@
     {%- if sql_command != '' -%}
         {{ log("Table Operation - Action: " ~ action ~ " on Table: " ~ target_table, info=true) }}
         {{ log("SQL Command: " ~ sql_command, info=true) }}
-        {%- if execute and flags.WHICH in ('run', 'build') -%}
+        {%- if execute and flags.WHICH in ('run', 'build', 'retry') -%}
             {% do run_query(sql_command) %}
         {%- else -%}
-            {{ log("Table Operation - skipped " ~ action ~ " on " ~ target_table ~ ": dbt " ~ flags.WHICH ~ " does not run table actions", info=true) }}
+            {{ log("Table Operation - skipped " ~ action ~ " on " ~ target_table ~ ": table actions run only during dbt run, build or retry", info=true) }}
         {%- endif %}
         {{ return("SELECT '" ~ action ~ "' as operation, '" ~ target_table ~ "' as target_table, 'Success' as status, current_timestamp() as executed_at") }}
     {%- else -%}
