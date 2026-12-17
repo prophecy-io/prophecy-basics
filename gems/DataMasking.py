@@ -72,8 +72,8 @@ class DataMasking(MacroSpec):
             else:
                 new_names = [col + props.prefix_suffix_added for col in props.column_names]
             path, advice = "component.properties.prefix_suffix_added", "prefix or suffix"
-        elif props.masked_column_add_method == "combinedHash_substitute" and props.masking_method == "hash":
-            if props.combined_hash_column_name == "":
+        elif props.masked_column_add_method == "combinedHash_substitute" and props.masking_method.lower() == "hash":
+            if props.combined_hash_column_name.strip() == "" or "{{" in props.combined_hash_column_name:
                 return []
             new_names = [props.combined_hash_column_name]
             path, advice = "component.properties.combined_hash_column_name", "name"
@@ -439,7 +439,7 @@ class DataMasking(MacroSpec):
                 )
         if (
             component.properties.masked_column_add_method == "combinedHash_substitute"
-            and component.properties.masking_method != "hash"
+            and component.properties.masking_method.lower() != "hash"
         ):
             diagnostics.append(
                 Diagnostic(
@@ -450,7 +450,7 @@ class DataMasking(MacroSpec):
             )
         diagnostics.extend(self._new_column_name_diagnostics(component.properties, schema_columns))
         if component.properties.masked_column_add_method == "combinedHash_substitute":
-            if component.properties.combined_hash_column_name == "":
+            if component.properties.combined_hash_column_name.strip() == "":
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.combined_hash_column_name",

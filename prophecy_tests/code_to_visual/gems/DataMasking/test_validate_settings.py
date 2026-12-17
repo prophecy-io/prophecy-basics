@@ -72,3 +72,19 @@ def test_prefix_of_only_spaces_is_treated_as_empty(errors, text):
 
 def test_collision_is_not_checked_when_the_option_is_a_config_reference(errors):
     assert errors(prefix_suffix_option="{{ var('affix') }}") == []
+
+
+def test_combined_hash_accepts_the_hash_method_in_any_case(errors):
+    assert errors(masking_method="Hash", masked_column_add_method="combinedHash_substitute",
+                  combined_hash_column_name="row_hash") == []
+
+
+def test_combined_hash_column_with_a_config_reference_is_not_checked_against_the_input(errors):
+    assert errors(masking_method="hash", masked_column_add_method="combinedHash_substitute",
+                  combined_hash_column_name="{{ var('hash_name') }}") == []
+
+
+def test_combined_hash_column_of_only_spaces_is_treated_as_empty(errors):
+    assert errors(masking_method="hash", masked_column_add_method="combinedHash_substitute",
+                  combined_hash_column_name="  ") == [
+        ("component.properties.combined_hash_column_name", "Enter the new column name for combined hash")]

@@ -91,6 +91,7 @@
 ) %}
 
     {{ log("Applying Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
     {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
         {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
     {%- endif -%}
@@ -393,6 +394,7 @@
 ) -%}
 
     {{ log("Applying Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
     {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
         {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
     {%- endif -%}
@@ -539,6 +541,7 @@
     combined_hash_column_name
 ) -%}
     {{ log("Applying BigQuery Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
     {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
         {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
     {%- endif -%}
