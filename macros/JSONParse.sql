@@ -71,6 +71,11 @@
 {%- endmacro -%}
 
 
+{%- macro _JSONParse_spark_string(value) -%}
+    {{ return("'" ~ (value | replace("\\", "\\\\") | replace("'", "\\'")) ~ "'") }}
+{%- endmacro -%}
+
+
 {% macro default__JSONParse(
     relation_name,
     columnName,
@@ -104,13 +109,13 @@
         {%- if parsingMethod == 'parseFromSchema' -%}
             select
                 *,
-                from_json({{ quoted_col }}, '{{ sampleSchema | replace("\n", " ") }}') as {{ alias_col }}
+                from_json({{ quoted_col }}, {{ prophecy_basics._JSONParse_spark_string(sampleSchema | replace("\n", " ")) }}) as {{ alias_col }}
             from {{ relation_list | join(', ') }}
 
         {%- elif parsingMethod == 'parseFromSampleRecord' -%}
             select
                 *,
-                from_json({{ quoted_col }}, schema_of_json('{{ sampleRecord | replace("\n", " ") }}')) as {{ alias_col }}
+                from_json({{ quoted_col }}, schema_of_json({{ prophecy_basics._JSONParse_spark_string(sampleRecord | replace("\n", " ")) }})) as {{ alias_col }}
             from {{ relation_list | join(', ') }}
 
         {%- elif parsingMethod == 'none' or not parsingMethod -%}

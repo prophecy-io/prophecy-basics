@@ -1,3 +1,4 @@
+import ast
 import dataclasses
 import json
 import re
@@ -456,23 +457,47 @@ class JSONParse(MacroSpec):
             return f"No schema, {column} is not parsed"
         return f"JSON in {column} parsed into {column}_parsed"
 
+    @staticmethod
+    def _quoted_literal(value) -> str:
+        # Single-quoted literal with backslash escapes: the same syntax in Jinja and in Spark SQL
+        return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    @staticmethod
+    def _decode_literal(raw: str) -> str:
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+            try:
+                decoded = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw
+            if isinstance(decoded, str):
+                return decoded
+        return raw
+
+    @staticmethod
+    def _decode_relation_names(raw):
+        try:
+            names = ast.literal_eval(raw)
+            if isinstance(names, list):
+                return names
+        except (ValueError, SyntaxError):
+            pass
+        return json.loads(raw.replace("'", '"'))
+
     def apply(self, props: JSONParseProperties) -> str:
-        # You can now access self.relation_name here
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
         if props.flatten_method == "vertical_flatten":
             return self._apply_vertical(props, resolved_macro_name)
 
-        # Get the Single Table Name
         sampleRecord: str = props.sampleRecord if props.sampleRecord is not None else ""
         sampleSchema: str = props.sampleSchema if props.sampleSchema is not None else ""
 
         arguments = [
             str(props.relation_name),
-            "'" + props.columnName + "'",
-            "'" + props.parsingMethod + "'",
-            "'" + sampleRecord + "'",
-            "'" + sampleSchema + "'",
+            self._quoted_literal(props.columnName),
+            self._quoted_literal(props.parsingMethod),
+            self._quoted_literal(sampleRecord),
+            self._quoted_literal(sampleSchema),
         ]
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
@@ -485,15 +510,15 @@ class JSONParse(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            "'" + js_col_name + "'",
-            "'" + props.verticalparsingMethod + "'",
+            self._quoted_literal(js_col_name),
+            self._quoted_literal(props.verticalparsingMethod),
             "''",
             "''",
             # Vertical-only arguments are passed by name so they reach the right parameter
             # even if the macro's optional arguments are added, removed or reordered.
             # The limit box is only shown (and validated) for these two methods, so a stale value isn't sent for the others.
-            "max_recurse_limit='" + ((props.max_recurse_limit or "").strip() if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field") else "") + "'",
-            "remaining_cols='" + remaining_cols + "'",
+            "max_recurse_limit=" + self._quoted_literal((props.max_recurse_limit or "").strip() if props.verticalparsingMethod in ("output_single_string_field", "output_datatype_specific_field") else ""),
+            "remaining_cols=" + self._quoted_literal(remaining_cols),
         ]
         if props.verticalparsingMethod in ("output_unnest_json_field", "output_flatten_array"):
             arguments.append("max_depth=1")
@@ -502,11 +527,10 @@ class JSONParse(MacroSpec):
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
-        print(f"The name of the parametersMap is {parametersMap}")
 
         def get(name, default=""):
             value = parametersMap.get(name)
-            return default if value is None else value.lstrip("'").rstrip("'")
+            return default if value is None else self._decode_literal(value)
 
         columnName = get('columnName')
         parsingMethod = get('parsingMethod')
@@ -527,7 +551,7 @@ class JSONParse(MacroSpec):
             includeJsonColumn = is_vertical_call and columnName in carried
 
         return JSONParse.JSONParseProperties(
-            relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
+            relation_name=self._decode_relation_names(parametersMap.get('relation_name')),
             columnName="" if is_vertical_call else columnName,
             parsingMethod="parseFromSampleRecord" if is_vertical_call else parsingMethod,
             sampleRecord=get('sampleRecord'),
@@ -573,12 +597,12 @@ class JSONParse(MacroSpec):
             if not self.props.sampleSchema or self.props.sampleSchema == "":
                 res = in0
             else:
-                schema_str = self.props.sampleSchema.replace("\n", " ").strip()
+                schema_str = self._quoted_literal(self.props.sampleSchema.replace("\n", " ").strip())
                 quoted_col = f"`{self.props.columnName}`"
                 alias_col = f"`{self.props.columnName}_parsed`"
                 res = in0.selectExpr(
                     "*",
-                    f"from_json({quoted_col}, '{schema_str}') as {alias_col}"
+                    f"from_json({quoted_col}, {schema_str}) as {alias_col}"
                 )
 
         elif self.props.parsingMethod == "parseFromSampleRecord":
