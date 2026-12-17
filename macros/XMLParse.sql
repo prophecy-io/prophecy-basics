@@ -45,6 +45,11 @@
 {% endmacro %}
 
 
+{%- macro _XMLParse_backtick(name) -%}
+    {{ return("`" ~ (name | string | replace("`", "``")) ~ "`") }}
+{%- endmacro -%}
+
+
 {% macro default__XMLParse(
     relation_name,
     columnName,
@@ -66,8 +71,8 @@
         select * from {{ relation_list | join(', ') }}
 
     {%- else -%}
-        {%- set quoted_col = "`" ~ columnName ~ "`" -%}
-        {%- set alias_col = "`" ~ columnName ~ "_parsed`" -%}
+        {%- set quoted_col = prophecy_basics._XMLParse_backtick(columnName) -%}
+        {%- set alias_col = prophecy_basics._XMLParse_backtick(columnName ~ '_parsed') -%}
 
         {%- if parsingMethod == 'parseFromSchema' -%}
             select
@@ -106,7 +111,7 @@
     {%- if columnName -%}
         select
             *,
-            PARSE_XML({{ '"' ~ columnName ~ '"' }}) as {{ '"' ~ columnName ~ '_parsed"' }}
+            PARSE_XML("{{ columnName | replace('"', '""') }}") as "{{ (columnName ~ '_parsed') | replace('"', '""') }}"
         from {{ relation_list | join(', ') }}
     {%- else -%}
         select * from {{ relation_list | join(', ') }}
