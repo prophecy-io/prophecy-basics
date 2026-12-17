@@ -24,6 +24,5 @@ Copy the test folders to `tests/` as described in `../README.md`, then run `dbt 
 
 ## Status
 
-Not yet run against a live Databricks warehouse. The same SQL was run on open-source Spark 3.5.3
-(with `SELECT * EXCEPT` replaced, which open-source Spark lacks): it fails before the fix with ANSI on
-and passes after it with ANSI on and off.
+Passes on the CI Databricks SQL warehouse. It also fails before the fix on open-source Spark 3.5.3 with ANSI on
+(with `SELECT * EXCEPT` replaced, which open-source Spark lacks).
