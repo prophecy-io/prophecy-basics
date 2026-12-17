@@ -427,9 +427,9 @@
                     *,
                     case
                         {% for i in range(cutoff_list | length) %}
-                            when cast({{ manual_tile_column_name }} as float) <= {{ cutoff_list[i] }} then {{ i }} + 1
+                            when {{ manual_tile_column_name }} <= {{ cutoff_list[i] }} then {{ i + 1 }}
                         {% endfor %}
-                        else {{ cutoff_list | length }} + 1
+                        else {{ (cutoff_list | length) + 1 }}
                     end as Tile_Num
                 from {{ relation_sql }}
             ),
