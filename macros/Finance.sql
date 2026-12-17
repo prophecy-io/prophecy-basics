@@ -5,7 +5,8 @@
   Computes a financial function over the columns of an input table and appends the
   result as a new column. Closed-form functions are evaluated in a single SELECT,
   while the iterative functions (IRR / RATE / XIRR) are solved with a bisection
-  method expressed as a chain of CTEs.
+  method: a chain of CTEs on Snowflake, BigQuery and DuckDB, and a single
+  aggregate() on Databricks.
 
   Parameters:
     - relation_name (list): Source relation(s).
@@ -28,12 +29,13 @@
   Adapter Support:
     - default__ (Databricks), snowflake__, bigquery__, duckdb__
 
-    Each adapter is self-contained. They differ in exactly two places: how many days
-    lie between two dates, and which keyword drops a column from SELECT *.
+    Each adapter is self-contained. They differ in how many days lie between two dates,
+    and in how the solver runs: Databricks uses one aggregate(); the others chain CTEs
+    and drop the working columns with the keyword below.
 
       Adapter      Day difference                              Drop column
       -----------  ------------------------------------------  -----------
-      default__    unix_date(a) - unix_date(b)                  EXCEPT
+      default__    unix_date(a) - unix_date(b)                  (none)
       snowflake__  datediff('day', b, a)                        EXCLUDE
       bigquery__   date_diff(a, b, day)                         EXCEPT
       duckdb__     date_diff('day', b, a)                       EXCLUDE
@@ -168,11 +170,15 @@
 {%- set n_req = (n_iter | trim | int) if (n_iter and n_iter | trim != '') else 60 -%}
 {%- set N = n_req if n_req > 0 else 60 -%}
 
-{# The objective the solver drives to zero, rendered once per bracket variable. #}
+{# The objective the solver drives to zero, rendered once for the starting lower bound
+   and once for the midpoint of the running bracket. #}
+{%- set lo_start = 'cast((' ~ (lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99') ~ ') as double)' -%}
+{%- set hi_start = 'cast((' ~ (hi_bound if (hi_bound and hi_bound | trim != '') else '10') ~ ') as double)' -%}
+{%- set mid = '((acc.lo + acc.hi) / 2.0)' -%}
 {%- set obj = {} -%}
-{%- for var in ['_fin_lo', '_fin_mid'] -%}
+{%- for key, var in {'lo': lo_start, 'mid': mid}.items() -%}
     {%- if fn == 'rate' -%}
-        {%- do obj.update({var:
+        {%- do obj.update({key:
             '( case when (' ~ var ~ ') = 0 then (' ~ pv_val ~ ') + (' ~ p_val ~ ') * (' ~ n_val ~ ') + (' ~ fv_val ~ ')'
             ~ ' else (' ~ pv_val ~ ') * power(1 + (' ~ var ~ '), (' ~ n_val ~ '))'
             ~ ' + (' ~ p_val ~ ') * (1 + (' ~ var ~ ') * (' ~ type_val ~ '))'
@@ -188,42 +194,26 @@
                 {%- do parts.append('(' ~ (c | trim) ~ ') / power(1 + (' ~ var ~ '), (' ~ gap ~ ') / 365.0)') -%}
             {%- endif -%}
         {%- endfor -%}
-        {%- do obj.update({var: '( ' ~ (parts | join(' + ') if parts else '0') ~ ' )'}) -%}
+        {%- do obj.update({key: '( ' ~ (parts | join(' + ') if parts else '0') ~ ' )'}) -%}
     {%- endif -%}
 {%- endfor -%}
 
-{# The bracket and the objective at its lower end sit in separate CTEs on purpose:
-   reading a SELECT-list alias from the same SELECT list is a lateral column alias,
-   which not every warehouse accepts. #}
+{# One aggregate() carries the bracket through every round, so the plan stays the same
+   size however many rounds are asked for. The bracket is cast to double so the
+   accumulator keeps one type from round to round. #}
 {%- set query -%}
-with _fin_seed as (
-    select *,
-        ({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }}) as _fin_lo,
-        ({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }}) as _fin_hi
-    from {{ src }}
-)
-, _fin_b0 as (
-    select *, ({{ obj['_fin_lo'] }}) as _fin_flo
-    from _fin_seed
-)
-{%- for i in range(N) %}
-, _fin_p{{ i }} as (
-    select *, ((_fin_lo + _fin_hi) / 2.0) as _fin_mid from _fin_b{{ i }}
-)
-, _fin_q{{ i }} as (
-    select *, ({{ obj['_fin_mid'] }}) as _fin_fmid from _fin_p{{ i }}
-)
-, _fin_b{{ i + 1 }} as (
-    select * EXCEPT (_fin_lo, _fin_hi, _fin_flo, _fin_mid, _fin_fmid),
-        case when sign(_fin_fmid) = sign(_fin_flo) then _fin_mid  else _fin_lo  end as _fin_lo,
-        case when sign(_fin_fmid) = sign(_fin_flo) then _fin_hi   else _fin_mid end as _fin_hi,
-        case when sign(_fin_fmid) = sign(_fin_flo) then _fin_fmid else _fin_flo end as _fin_flo
-    from _fin_q{{ i }}
-)
-{%- endfor %}
-select * EXCEPT (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
-from _fin_b{{ N }}
+select *,
+    aggregate(
+        sequence(1, {{ N }}),
+        named_struct('lo', {{ lo_start }}, 'hi', {{ hi_start }}, 'flo', cast({{ obj['lo'] }} as double)),
+        (acc, i) -> if(
+            sign({{ obj['mid'] }}) = sign(acc.flo),
+            named_struct('lo', {{ mid }}, 'hi', acc.hi, 'flo', cast({{ obj['mid'] }} as double)),
+            named_struct('lo', acc.lo, 'hi', {{ mid }}, 'flo', acc.flo)
+        ),
+        acc -> (acc.lo + acc.hi) / 2.0
+    ) as {{ out_col }}
+from {{ src }}
 {%- endset -%}
 {{ return(query) }}
 
