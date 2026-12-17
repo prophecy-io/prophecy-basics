@@ -15,3 +15,21 @@ cases:
       orderByColumns:
         - { expression: { expression: created_at, format: sql }, sortType: desc }
         - { expression: { expression: id, format: sql }, sortType: asc_nulls_last }
+  - name: prefix_with_apostrophe
+    properties:
+      runningTotalColumnNames: [amount]
+      outputPrefix: "it's_"
+      orderByColumns:
+        - { expression: { expression: created_at, format: sql }, sortType: asc }
+  - name: prefix_with_backslash
+    properties:
+      runningTotalColumnNames: [amount]
+      outputPrefix: 'a\b_'
+      orderByColumns:
+        - { expression: { expression: created_at, format: sql }, sortType: asc }
+  - name: prefix_with_both_quote_kinds
+    properties:
+      runningTotalColumnNames: [amount]
+      outputPrefix: 'x"y''z_'
+      orderByColumns:
+        - { expression: { expression: created_at, format: sql }, sortType: asc }
