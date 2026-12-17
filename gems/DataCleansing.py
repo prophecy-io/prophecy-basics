@@ -257,7 +257,7 @@ class DataCleansing(MacroSpec):
                                 )
                                 .then(
                                     TextBox(
-                                        "Value to replace Time field in YYYY-MM-DD HH:MM:SS.s format",
+                                        "Value to replace Time field in YYYY-MM-DD HH:MM:SS format",
                                         placeholder="1970-01-01 00:00:00.0",
                                     ).bindProperty("replaceNullTimeWith"),
                                 )
@@ -274,7 +274,7 @@ class DataCleansing(MacroSpec):
         try:
             dt.datetime.strptime(date_string, str_format)
             return True
-        except ValueError:
+        except (TypeError, ValueError):
             return False
 
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
@@ -293,29 +293,67 @@ class DataCleansing(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.columnNames",
-                        f"Selected columns {missingKeyColumns} are not present in input schema.",
+                        f"Columns {', '.join(missingKeyColumns)} are not in the input. "
+                        "Remove them from the selected columns or reconnect the input.",
                         SeverityLevelEnum.Error,
                     )
                 )
 
-        if component.properties.replaceNullDateFields and not self.is_valid_date(
-            component.properties.replaceNullDateWith, "%Y-%m-%d"
+        props = component.properties
+        cleaning_options_on = any(
+            [
+                props.replaceNullTextFields,
+                props.replaceNullForNumericFields,
+                props.replaceNullDateFields,
+                props.replaceNullTimeFields,
+                props.trimWhiteSpace,
+                props.removeTabsLineBreaksAndDuplicateWhitespace,
+                props.allWhiteSpace,
+                props.cleanLetters,
+                props.cleanPunctuations,
+                props.cleanNumbers,
+                props.modifyCase in ("makeLowercase", "makeUppercase", "makeTitlecase"),
+            ]
+        )
+        if cleaning_options_on and not props.columnNames:
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.columnNames",
+                    "Select at least one column to clean; the cleaning options are not applied to any column.",
+                    SeverityLevelEnum.Warning,
+                )
+            )
+
+        numeric_with = props.replaceNullNumericWith
+        if props.replaceNullForNumericFields and (numeric_with is None or str(numeric_with).strip() == ""):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.replaceNullNumericWith",
+                    "Enter a number to replace null values in numeric columns.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        if props.replaceNullDateFields and not self.is_valid_date(
+            props.replaceNullDateWith, "%Y-%m-%d"
         ):
             diagnostics.append(
                 Diagnostic(
-                    "component.properties.replaceNullDateFields",
+                    "component.properties.replaceNullDateWith",
                     "Enter a valid date in YYYY-MM-DD format (e.g., 1970-01-01).",
                     SeverityLevelEnum.Error,
                 )
             )
 
-        if component.properties.replaceNullTimeFields and not self.is_valid_date(
-            component.properties.replaceNullTimeWith, "%Y-%m-%d %H:%M:%S.%f"
+        if props.replaceNullTimeFields and not any(
+            self.is_valid_date(props.replaceNullTimeWith, time_format)
+            for time_format in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f")
         ):
             diagnostics.append(
                 Diagnostic(
-                    "component.properties.replaceNullTimeFields",
-                    "Enter a valid timestamp in YYYY-MM-DD HH:MM:SS.sss format (e.g., 1970-01-01 00:00:00.000).",
+                    "component.properties.replaceNullTimeWith",
+                    "Enter a valid timestamp as YYYY-MM-DD HH:MM:SS, optionally with fractional seconds "
+                    "(e.g. 1970-01-01 00:00:00).",
                     SeverityLevelEnum.Error,
                 )
             )
