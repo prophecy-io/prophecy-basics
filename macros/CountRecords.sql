@@ -94,7 +94,12 @@
     
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {{ log("Computing record count from the table " ~ relation_name, info=True) }}
-    {%- set from_clause = "`" ~ (relation_list | join('`, `')) ~ "`" -%}
+    {%- set quoted_relations = [] -%}
+    {%- for relation in relation_list -%}
+        {%- set name = relation | string -%}
+        {%- do quoted_relations.append(name if name.startswith('`') else '`' ~ name ~ '`') -%}
+    {%- endfor -%}
+    {%- set from_clause = quoted_relations | join(', ') -%}
     {%- set select_query = "SELECT COUNT(*) AS total_records FROM " ~ from_clause -%}
 
     {%- if count_method == "count_non_null_records" -%}
