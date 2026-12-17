@@ -146,10 +146,14 @@
 
       {%- set json_col = prophecy_basics._JSONParse_backtick(json_column) -%}
       {%- set carried_cols = [] -%}
-      {%- for col in remaining_cols.split(',') | map('trim') | reject('equalto', '') -%}
-          {#- hand-written calls may already quote their columns -#}
-          {%- do carried_cols.append(col if col.startswith('`') and col.endswith('`') else prophecy_basics._JSONParse_backtick(col)) -%}
-      {%- endfor -%}
+      {%- if '`' in remaining_cols -%}
+          {#- hand-written calls that quote their own columns are used as written -#}
+          {%- do carried_cols.append(remaining_cols | trim) -%}
+      {%- else -%}
+          {%- for col in remaining_cols.split(',') | map('trim') | reject('equalto', '') -%}
+              {%- do carried_cols.append(prophecy_basics._JSONParse_backtick(col)) -%}
+          {%- endfor -%}
+      {%- endif -%}
       {%- set remaining_cols_param = "" -%}
       {%- if carried_cols -%}
           {%- set remaining_cols_param = carried_cols | join(", ") ~ ", " -%}
