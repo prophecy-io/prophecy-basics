@@ -1,5 +1,6 @@
 import dataclasses
 import re
+import warnings
 from dataclasses import dataclass
 from collections import defaultdict
 from prophecy.cb.sql.Component import *
@@ -552,12 +553,17 @@ class TableOperations(MacroSpec):
         parametersMap = self.convertToParameterMap(properties.parameters)
 
         def text(name):
-            # apply() writes '<value>' with \ and ' escaped (as \\ and \'); saved state holds the bare value
+            # A quoted argument becomes the value the macro receives: decoded as jinja's lexer decodes it
             raw = parametersMap.get(name)
             if not raw:
                 return ""
-            if re.fullmatch(r"'(?:[^\\']|\\.)*'", raw, re.DOTALL):
-                return re.sub(r"\\([\\'])", r"\1", raw[1:-1])
+            if re.fullmatch(r"'(?:[^\\']|\\.)*'|\"(?:[^\\\"]|\\.)*\"", raw, re.DOTALL):
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", DeprecationWarning)
+                        return raw[1:-1].encode("ascii", "backslashreplace").decode("unicode-escape")
+                except UnicodeDecodeError:
+                    return raw
             return raw
 
         # Convert optimiseZOrderColumns from comma-separated string to List[StringColName]

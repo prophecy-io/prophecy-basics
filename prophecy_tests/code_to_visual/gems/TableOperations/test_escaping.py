@@ -72,3 +72,17 @@ def test_default_optimise_where_unloads_as_blank(project):
     gem = gem_of(project)
     unloaded = gem.unloadProperties(props(gem, optimiseWhere=None))
     assert {p.name: p.value for p in unloaded.parameters}["optimiseWhere"] == ""
+
+
+def test_hand_written_double_quoted_condition_keeps_its_value(project, reopen):
+    code = OLD_CODE.replace(r"'note rlike \'\\d+\' and note != \'it\'\'s\''", r'"note rlike \'\\d+\' and note = \"x\""')
+    gem, back = reopen(code)
+    assert back.deleteCondition == 'note rlike \'\\d+\' and note = "x"'
+    assert render(code) == render(gem.apply(back))
+
+
+def test_old_code_with_newline_escape_keeps_its_value(project, reopen):
+    code = OLD_CODE.replace(r"'note rlike \'\\d+\' and note != \'it\'\'s\''", r"'note = \'a\nb\''")
+    gem, back = reopen(code)
+    assert back.deleteCondition == "note = 'a\nb'"
+    assert render(code) == render(gem.apply(back))
