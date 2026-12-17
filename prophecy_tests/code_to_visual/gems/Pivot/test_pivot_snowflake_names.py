@@ -6,6 +6,7 @@ gave ('active'_SUM_AMOUNT). Other warehouses name cells as before.
 The names are read by running the rendered SQL on DuckDB, which reports a column as written (bare or quoted).
 """
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -162,25 +163,22 @@ def gem():
     return module.Pivot()
 
 
-def _migrate(gem, v1):
-    try:
-        from prophecy.cb.sql.MacroBuilderBase import MigrateContext, OldGem
-        from prophecy.cb.sql.providerTypes import ProviderTypeEnum
-    except ImportError:
-        pytest.skip("needs ComponentBuilderPython 1.8.88 (migrate API)")
-    result = gem.migrateUp(OldGem("Pivot", None, v1),
-                           MigrateContext(ProviderTypeEnum.Snowflake, [pc.port_schema("snowflake")]))
-    assert result.isOk, result
-    return result.properties
-
-
-SF_V1 = {"aggregateExpression": pc.e("SUM(amount)"), "pivotColumn": pc.e("quarter"),
-         "pivotColumnValues": [pc.e("'Q1'"), pc.e("'Q2'")], "expressions": [], "inputAlias": "in0"}
+def _upgraded_snowflake_pivot(gem):
+    """A Pivot upgraded from the native Snowflake Pivot SUM(amount) FOR quarter IN ('Q1', 'Q2'): Rows *, no grand
+    totals, and output.nativeNames set."""
+    m = sys.modules[type(gem).__module__]
+    return m.Pivot.PivotProperties(
+        relation_name=["in0"], schema=json.dumps(pc.schema("snowflake")),
+        rows=[m.PExpr(expression=m.ExprText("*"))],
+        columns=[m.PivotColumn(column=m.PExpr(expression=m.ExprText("quarter")), valuesMode="fixed",
+                               values=[m.PExpr(expression=m.ExprText("Q1")), m.PExpr(expression=m.ExprText("Q2"))])],
+        values=[m.PivotValue(calculation="sum", column=m.PExpr(expression=m.ExprText("amount")))],
+        filters=[], separator=", ", output=m.PivotOutput(grandTotals=False, nativeNames=True))
 
 
 def test_upgraded_snowflake_pivot_carries_the_marker_through_its_macro_call(gem):
     from prophecy.cb.sql.Component import BasicMacroProperties
-    props = _migrate(gem, SF_V1)
+    props = _upgraded_snowflake_pivot(gem)
     assert props.output.nativeNames is True
     code = gem.apply(props)
     assert "'nativeNames': True" in code, code

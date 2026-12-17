@@ -12,8 +12,8 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import col, lit
 
 # The dialog's atoms (PortColumnMapping with labels, PortDatasetLabel, ToggleGroup, ...) arrived in
-# ComponentBuilderPython 1.8.88.dev4, the rules / migrate API in 1.8.88. On an older CBP the module still imports (so
-# the rest of prophecy_basics loads); the dialog and the migration say what they need.
+# ComponentBuilderPython 1.8.88.dev4, the rules API in 1.8.88. On an older CBP the module still imports (so the rest
+# of prophecy_basics loads); the dialog says what it needs.
 _NEEDS_CBP = "The Union gem needs ComponentBuilderPython 1.8.88.dev4 or later"
 try:
     from prophecy.cb.ui.uispec import (ConditionTableToolbar, PortColumnMapping, PortDatasetLabel, ResetProperty,
@@ -22,12 +22,11 @@ try:
 except ImportError:  # CBP older than 1.8.88.dev4
     _HAS_DIALOG_ATOMS = False
 try:
-    from prophecy.cb.sql.MacroBuilderBase import (GemRef, InputPortRule, MigrateContext, MigrateResult, OldGem,
-                                                  PropertyRule, all_of, any_of)
-    _HAS_MIGRATE_API = True
+    from prophecy.cb.sql.MacroBuilderBase import InputPortRule, PropertyRule, all_of, any_of
+    _HAS_RULES_API = True
 except ImportError:  # older CBP
-    GemRef = InputPortRule = MigrateContext = MigrateResult = OldGem = PropertyRule = all_of = any_of = None
-    _HAS_MIGRATE_API = False
+    InputPortRule = PropertyRule = all_of = any_of = None
+    _HAS_RULES_API = False
 
 
 # Properties. Settings are Optional and None when absent, so an absent key stays absent; the defaults of a new gem live
@@ -69,14 +68,10 @@ DEFAULTS = {
     "dynamicColumns": True,
 }
 
-# Old gems this gem migrates up from (migrateUp).
-V1_NATIVE = ("Union", "SFUnion", "BQUnion")
-V1_UNION_BY_NAME = "UnionByName"
-
 _JINJA = ("{{", "{%", "{#")
 _BAD_NAME_CHARS = ('"', "`", "\n", "\r")
 
-if _HAS_MIGRATE_API:
+if _HAS_RULES_API:
     # Run-time columns: the output depends on what the inputs hold when the model runs. Manually never reads them.
     # dynamicColumns absent (None) is a new gem, whose default is on: "!= False" holds for it.
     _DYNAMIC = PropertyRule("dynamicColumns", "!=", False)
@@ -90,11 +85,8 @@ if _HAS_MIGRATE_API:
         when=all_of(_DYNAMIC, _NOT_MANUAL,
                     any_of(PropertyRule("columnMatch", "!=", MATCH_POSITION),
                            PropertyRule("onMismatch", "!=", MISMATCH_ERROR))))
-    _REPLACES = [GemRef("Union"), GemRef("SFUnion"), GemRef("BQUnion"),
-                 GemRef("UnionByName", "prophecy_basics", "UnionByName")]
 else:
     _IS_DYNAMIC_OUTPUT = _MATERIALIZED = None
-    _REPLACES = []
 
 
 def _setting(value, key):
@@ -285,7 +277,6 @@ class Union(MacroSpec):
 
     isDynamicOutput = _IS_DYNAMIC_OUTPUT
     materializedInputPorts = _MATERIALIZED
-    replaces = _REPLACES
 
     @dataclass(frozen=True)
     class UnionProperties(MacroProperties):
@@ -777,58 +768,6 @@ class Union(MacroSpec):
             projectName=self.projectName,
             parameters=[MacroParameter(name, value) for name, value in self._arguments(properties)],
         )
-
-    # -------------------------------------------------------------------------------------- migrate up
-
-    def migrateUp(self, old: OldGem, context: MigrateContext) -> MigrateResult:
-        """
-        An old gem as this gem, with the same rows and columns:
-        - native Union / SFUnion / BQUnion (union only): By position, all columns, stop the run on a mismatch, the
-          old duplicate setting, input columns as shown in the ports (dynamicColumns off). Intersect / Except /
-          useMinus are refused: this gem only stacks rows.
-        - prophecy_basics.UnionByName: By name, all columns; allowMissingColumns -> continue quietly,
-          nameBasedUnionOperation -> stop the run; duplicates kept (it wrote UNION ALL).
-        """
-        if not _HAS_MIGRATE_API:
-            raise RuntimeError(_NEEDS_CBP + " (migrateUp).")
-        plain = old.plainProperties() if hasattr(old, "plainProperties") else old.properties
-        plain = plain if isinstance(plain, dict) else {}
-        info = old.componentInfo or {}
-        schemas = [_schema_json(s) for s in (getattr(context, "inputSchemas", None) or [])]
-
-        if info.get("name") == V1_UNION_BY_NAME or (not info and old.component == V1_UNION_BY_NAME):
-            ops = str(plain.get("missingColumnOps") or "allowMissingColumns").strip("'\"")
-            if ops not in ("allowMissingColumns", "nameBasedUnionOperation"):
-                return MigrateResult.refused("unsupportedSetting",
-                                             f"This UnionByName has an unknown setting ({ops}).", ["missingColumnOps"])
-            relations = [str(r) for r in (plain.get("relation_name") or [])]
-            slugs = [f"in{i}" for i in range(max(len(relations), len(schemas)))]
-            return MigrateResult.ok(Union.UnionProperties(
-                relation_name=relations, schemas=schemas, slugs=slugs,
-                columnMatch=MATCH_NAME, keepColumns=KEEP_ALL,
-                onMismatch=MISMATCH_IGNORE if ops == "allowMissingColumns" else MISMATCH_ERROR,
-                setStackOrder=False, preserveDuplicates=True, addSourceColumn=False, dynamicColumns=False))
-
-        if old.component in V1_NATIVE and not info:
-            operation = str(plain.get("operationType") or "union").strip().lower()
-            refused = []
-            if operation != "union":
-                refused.append("operationType")
-            if plain.get("useMinus") is True:
-                refused.append("useMinus")
-            if refused:
-                what = {"intersect": "an Intersect", "except": "an Except"}.get(operation, f"a {operation}")
-                reason = f"This gem is {what}; the new Union only stacks rows." if operation != "union" else \
-                    "This gem writes MINUS, which the new Union doesn't support."
-                return MigrateResult.refused("unsupportedSetting", reason, refused)
-            slugs = [str(s) for s in (plain.get("inputAliases") or [])] or [f"in{i}" for i in range(len(schemas))]
-            return MigrateResult.ok(Union.UnionProperties(
-                relation_name=list(slugs), schemas=schemas, slugs=slugs,
-                columnMatch=MATCH_POSITION, keepColumns=KEEP_ALL, onMismatch=MISMATCH_ERROR,
-                setStackOrder=False, preserveDuplicates=bool(plain.get("preserveDuplicates") or False),
-                addSourceColumn=False, dynamicColumns=False))
-
-        return MigrateResult.refused("notSupported", f"A {old.component} gem can't be upgraded to Union.")
 
     # ------------------------------------------------------------------------------------------ PySpark
 

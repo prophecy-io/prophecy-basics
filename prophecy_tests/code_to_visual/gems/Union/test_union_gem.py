@@ -1,6 +1,6 @@
 """Union gem (gems/Union.py): the dialog against the frontend's uiSpec, the rules the backend reads, apply /
-loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate, migrateUp and
-applyPython. Needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules, migrate API); skipped on an older CBP.
+loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate and applyPython.
+Needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules); skipped on an older CBP.
 """
 import ast
 import dataclasses
@@ -15,11 +15,10 @@ import pytest
 
 pytest.importorskip("prophecy")
 try:
-    from prophecy.cb.sql.MacroBuilderBase import MigrateContext, MigrateResult, OldGem
+    from prophecy.cb.sql.MacroBuilderBase import InputPortRule, PropertyRule  # noqa: F401  (the rules API)
     from prophecy.cb.ui.uispec import PortDatasetLabel  # noqa: F401  (new in 1.8.88.dev4)
-    from prophecy.cb.sql.providerTypes import ProviderTypeEnum
 except ImportError:
-    pytest.skip("needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules, migrate API)", allow_module_level=True)
+    pytest.skip("needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules)", allow_module_level=True)
 
 from prophecy.cb.sql.Component import (BasicMacroProperties, Component, MacroParameter, NodePort, NodePorts,
                                        SqlNodeMetadata)
@@ -202,8 +201,7 @@ def test_opening_writes_nothing(gem, mod, settings):
 
 def test_rules_json(gem):
     attrs = gem.staticAttributesJson()
-    assert attrs["replaces"] == [{"component": "Union"}, {"component": "SFUnion"}, {"component": "BQUnion"},
-                                 {"component": "UnionByName", "projectName": "prophecy_basics", "name": "UnionByName"}]
+    assert not attrs.get("replaces")  # CBP before 1.8.88.dev6 still exports "replaces": []
     assert attrs["isDynamicOutput"] == {"op": "allOf", "rules": [
         {"op": "!=", "path": "dynamicColumns", "value": False},
         {"op": "!=", "path": "columnMatch", "value": "manual"}]}
@@ -506,107 +504,30 @@ def test_validate_refuses_jinja_in_labels(gem, mod):
     assert any("Jinja" in m for m in messages(ds, "Error"))
 
 
-# ---------------------------------------------------------------------------------------------- migrateUp
+# ---------------------------------------------------------------------------------------------- warehouses
 
-def context(*schemas, dialect=ProviderTypeEnum.Databricks):
-    return MigrateContext(dialect, [json.loads(port_schema(*s)) for s in schemas])
-
-
-@pytest.mark.parametrize("component_name", ["Union", "SFUnion", "BQUnion"])
-@pytest.mark.parametrize("preserve", [True, False, None])
-def test_migrate_up_native_union(gem, component_name, preserve):
-    v1 = {"operationType": "union", "useMinus": False, "inputAliases": ["in0", "in1"]}
-    if preserve is not None:
-        v1["preserveDuplicates"] = preserve
-    result = gem.migrateUp(OldGem(component_name, None, v1), context(["id"], ["id"]))
-    assert result.isOk, result
-    p = result.properties
-    assert (p.columnMatch, p.keepColumns, p.onMismatch, p.preserveDuplicates, p.addSourceColumn, p.setStackOrder,
-            p.dynamicColumns) == ("position", "all", "error", bool(preserve), False, False, False)
-    assert p.slugs == ["in0", "in1"] and json.loads(p.schemas[0]) == [{"name": "id", "dataType": "string"}]
-
-
-@pytest.mark.parametrize("v1,settings", [
-    ({"operationType": "intersect", "preserveDuplicates": False}, ["operationType"]),
-    ({"operationType": "except"}, ["operationType"]),
-    ({"operationType": "union", "useMinus": True}, ["useMinus"]),
-    ({"operationType": "except", "useMinus": True}, ["operationType", "useMinus"]),
-])
-def test_migrate_up_native_refusals(gem, v1, settings):
-    result = gem.migrateUp(OldGem("SFUnion", None, v1), context())
-    assert not result.isOk
-    assert (result.code, result.settings) == ("unsupportedSetting", settings)
-    assert result.message
-
-
-@pytest.mark.parametrize("ops,on_mismatch", [("allowMissingColumns", "ignore"),
-                                             ("nameBasedUnionOperation", "error")])
-def test_migrate_up_union_by_name(gem, ops, on_mismatch):
-    info = {"projectName": "prophecy_basics", "name": "UnionByName"}
-    # a package gem's properties as stored: the sandbox encoder's {"_type", "value"} wrappers
-    stored = {"_type": "UnionByName.UnionByNameProperties",
-              "value": {"relation_name": ["a", "b"], "schemas": [], "missingColumnOps": ops}}
-    result = gem.migrateUp(OldGem("UnionByName", info, stored), context(["id"], ["id", "x"]))
-    assert result.isOk, result
-    p = result.properties
-    assert (p.columnMatch, p.keepColumns, p.onMismatch, p.preserveDuplicates, p.dynamicColumns) == \
-        ("name", "all", on_mismatch, True, False)
-    assert p.relation_name == ["a", "b"] and p.slugs == ["in0", "in1"]
-
-
-def test_migrate_up_other_gems_refused(gem):
-    result = gem.migrateUp(OldGem("Join", None, {}), context())
-    assert isinstance(result, MigrateResult)
-    assert (result.isOk, result.code) == (False, "notSupported")
-
-
-def test_migrate_down_is_the_default(gem):
-    """Migrating Union down to an older kind isn't defined: the framework's default refuses it."""
-    assert "migrateDown" not in type(gem).__dict__
-    from prophecy.cb.sql.MacroBuilderBase import GemRef
-    result = gem.migrateDown(GemRef("Union"), context())
-    assert (result.isOk, result.code) == (False, "notSupported")
-
-
-def test_replaces_and_warehouses(gem):
-    """The gems Union migrates up from, and the warehouses it (and so migrating to it) is offered on."""
-    assert gem.staticAttributesJson()["replaces"] == [
-        {"component": "Union"}, {"component": "SFUnion"}, {"component": "BQUnion"},
-        {"component": "UnionByName", "projectName": "prophecy_basics", "name": "UnionByName"}]
+def test_warehouses(gem):
+    """The warehouses Union is offered on."""
     assert {p.name for p in gem.supportedProviderTypes} == {"Databricks", "Snowflake", "BigQuery", "ProphecyManaged"}
 
 
-def test_sandbox_entry_point(gem):
-    from prophecy.cb.sql.MacroBuilderBase import full_migrate
-    out = full_migrate(gem, "up", {"component": "BQUnion", "componentInfo": None,
-                                   "properties": {"operationType": "union", "preserveDuplicates": True,
-                                                  "inputAliases": ["in0", "in1"]}},
-                       None, {"dialect": "BigQuery", "inputSchemas": [json.loads(port_schema("id"))] * 2})
-    assert out["status"] == "ok", out
-    assert (out["gem"]["component"], out["gem"]["componentInfo"]) == \
-        ("Union", {"projectName": "prophecy_basics", "name": "Union"})
-    assert "_oldMacroProperties" in json.dumps(out["gem"]["properties"])
-    by_name = full_migrate(gem, "up", json.dumps({
-        "component": "UnionByName", "componentInfo": {"projectName": "prophecy_basics", "name": "UnionByName"},
-        "properties": {"relation_name": ["a", "b"], "missingColumnOps": "nameBasedUnionOperation"}}),
-        None, json.dumps({"dialect": "Snowflake"}))
-    assert by_name["status"] == "ok", by_name
-    assert '"onMismatch": "error"' in json.dumps(by_name["gem"]["properties"])
-    refused = full_migrate(gem, "up", {"component": "Union", "properties": {"operationType": "intersect"}},
-                           None, {"dialect": "Databricks"})
-    assert refused["status"] == "refused" and refused["refusal"]["settings"] == ["operationType"]
-    unknown = full_migrate(gem, "up", {"component": "UnionByName",
-                                       "componentInfo": {"projectName": "prophecy_basics", "name": "UnionByName"},
-                                       "properties": {"missingColumnOps": "somethingElse"}},
-                           None, {"dialect": "Databricks"})
-    assert unknown["status"] == "refused" and unknown["refusal"]["settings"] == ["missingColumnOps"]
-    down = full_migrate(gem, "down", {"component": "Union", "componentInfo": {"projectName": "prophecy_basics",
-                                                                              "name": "Union"}, "properties": {}},
-                        {"component": "Union"}, {"dialect": "Databricks"})
-    assert down["status"] == "refused" and down["refusal"]["code"] == "notSupported"
+def test_no_replace_a_gem_hooks(gem):
+    """Union declares no replace-a-gem contract: no `replaces`, and no migrateUp / migrateDown of its own (those names
+    are the per-gem versioning hooks the sandbox calls)."""
+    for name in ("replaces", "migrateUp", "migrateDown"):
+        assert name not in type(gem).__dict__, name
 
 
-# ---------------------------------------------------------------------------------------------- same rows after migrateUp
+def _union(mod, relations, schemas, slugs=None, **settings):
+    """Union properties with input columns as shown in the ports (dynamicColumns off), all columns, no stacking order
+    and no source column; `schemas` are port schemas (JSON objects or field lists)."""
+    return mod.Union.UnionProperties(
+        relation_name=list(relations), schemas=[mod._schema_json(s) for s in schemas],
+        slugs=list(slugs if slugs is not None else [f"in{i}" for i in range(len(relations))]),
+        keepColumns="all", setStackOrder=False, addSourceColumn=False, dynamicColumns=False, **settings)
+
+
+# ---------------------------------------------------------------------------------------------- same rows as the old gems
 
 def _duckdb():
     duckdb = pytest.importorskip("duckdb")
@@ -623,30 +544,32 @@ def _rows(con, sql):
 
 
 @pytest.mark.parametrize("preserve", [True, False])
-def test_migrated_native_union_gives_the_same_rows(gem, preserve):
+def test_by_position_union_gives_the_native_union_rows(gem, mod, preserve):
+    """By position, all columns, stop the run on a mismatch: the rows of the native Union."""
     con = _duckdb()
     v1_sql = "SELECT * FROM in0 UNION ALL SELECT * FROM in2" if preserve else \
         "SELECT * FROM in0 UNION SELECT * FROM in2"
-    result = gem.migrateUp(OldGem("Union", None, {"operationType": "union", "preserveDuplicates": preserve,
-                                                     "inputAliases": ["in0", "in2"]}),
-                             context(["id", "Name", "amt"], ["id", "Name", "amt"]))
-    sql = render_code("duckdb", gem.apply(result.properties))
+    cols = json.loads(port_schema("id", "Name", "amt"))
+    props = _union(mod, ["in0", "in2"], [cols, cols], slugs=["in0", "in2"], columnMatch="position",
+                   onMismatch="error", preserveDuplicates=preserve)
+    sql = render_code("duckdb", gem.apply(props))
     assert sql == v1_sql.replace(" UNION", "\nUNION")
     assert _rows(con, sql) == _rows(con, v1_sql)
 
 
 @pytest.mark.parametrize("ops", ["allowMissingColumns", "nameBasedUnionOperation"])
-def test_migrated_union_by_name_gives_the_same_rows(gem, ops):
+def test_by_name_union_gives_the_union_by_name_rows(gem, mod, ops):
+    """By name, all columns, duplicates kept; continue quietly (allowMissingColumns) or stop the run
+    (nameBasedUnionOperation) on a mismatch: the rows of prophecy_basics.UnionByName."""
     con = _duckdb()
     schemas = [json.dumps([{"name": n, "dataType": "x"} for n in cols]) for cols in
                (["id", "Name", "amt"], ["id", "Name", "amt"] if ops != "allowMissingColumns" else ["NAME", "id", "extra"])]
     second = "in2" if ops != "allowMissingColumns" else "in1"
     old_code = "{{ prophecy_basics.UnionByName(['in0', '%s'], %s, '%s') }}" % (second, schemas, ops)
     old_sql = render_code("duckdb", old_code, macro_files=("UnionByName.sql",))
-    info = {"projectName": "prophecy_basics", "name": "UnionByName"}
-    result = gem.migrateUp(OldGem("UnionByName", info, {"relation_name": ["in0", second], "missingColumnOps": ops}),
-                             MigrateContext(ProviderTypeEnum.ProphecyManaged, [json.loads(s) for s in schemas]))
-    new_sql = render_code("duckdb", gem.apply(result.properties))
+    props = _union(mod, ["in0", second], [json.loads(s) for s in schemas], columnMatch="name",
+                   onMismatch="ignore" if ops == "allowMissingColumns" else "error", preserveDuplicates=True)
+    new_sql = render_code("duckdb", gem.apply(props))
     assert _rows(con, new_sql) == _rows(con, old_sql)
 
 
@@ -701,26 +624,25 @@ def _resolved_slugs(component, connections, multi_output_ports):
 
 
 @pytest.mark.parametrize("preserve", [True, False])
-def test_migrated_union_fed_by_gems_reads_their_ctes(gem, preserve):
-    """Regression (union_demo): a native Union whose inputs are a seed, a gem (formula_1) and
-    Filter's `out` port is migrated with the native gem's slugs (here stale: customers_2023 on every port). Prophecy's
+def test_migrated_union_fed_by_gems_reads_their_ctes(gem, mod, preserve):
+    """Regression (union_demo): a Union migrated from a native Union whose inputs are a seed, a gem (formula_1) and
+    Filter's `out` port carries the native gem's slugs (here stale: customers_2023 on every port). Prophecy's
     gem/migrate then runs updateInputPortSlug and onChange with the graph that holds the gem, as an edit does: each
     input reads its upstream CTE (customers_2023, formula_1, filter_1_out), not the native slug, and the model gives
     the old gem's rows on DuckDB."""
     duckdb = pytest.importorskip("duckdb")
     cols = ["id", "Name", "amt"]
     stale = ["customers_2023", "customers_2023", "customers_2023"]
-    result = gem.migrateUp(OldGem("Union", None, {"operationType": "union", "preserveDuplicates": preserve,
-                                                     "inputAliases": stale}), context(cols, cols, cols))
-    assert result.isOk, result
-    assert result.properties.relation_name == stale  # what the gem had before Prophecy resolves the ports
+    port = json.loads(port_schema(*cols))
+    migrated_props = _union(mod, stale, [port, port, port], slugs=stale, columnMatch="position", onMismatch="error",
+                            preserveDuplicates=preserve)
 
     port_ids = ["p0", "p1", "p2"]
     sources = [("seed", "out", "customers_2023"), ("formula", "out", "formula_1"), ("filter", "f_out", "filter_1")]
     ports = [NodePort(id=pid, slug=slug, schema=port_schema(*cols)) for pid, slug in zip(port_ids, stale)]
     migrated = Component(id="u", component="Union", metadata=SqlNodeMetadata(label="customers_all"),
                          ports=NodePorts(inputs=ports, outputs=[NodePort(id="o", slug="out")]),
-                         properties=result.properties)
+                         properties=migrated_props)
     connections = [NodeConnection(id=f"c{i}", source=src, sourcePort=sport, target="u", targetPort=pid)
                    for i, ((src, sport, _), pid) in enumerate(zip(sources, port_ids))]
     context_ = SqlContext(graph=SqlGraph(connections=connections,
@@ -743,5 +665,5 @@ def test_migrated_union_fed_by_gems_reads_their_ctes(gem, preserve):
     new_sql = render_code("duckdb", gem.apply(props))
     assert _rows(con, model.format(sql=new_sql)) == _rows(con, model.format(sql=v1_sql))
     # before the fix: the migrated gem read the native slug for every input, never formula_1
-    stale_sql = render_code("duckdb", gem.apply(result.properties))
+    stale_sql = render_code("duckdb", gem.apply(migrated_props))
     assert "formula_1" not in stale_sql

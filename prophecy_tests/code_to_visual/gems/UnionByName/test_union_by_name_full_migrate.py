@@ -1,5 +1,5 @@
 """UnionByName is replaced by prophecy_basics.Union through its fullMigrate (the old gem owns the migration through
-its gem versions): the same rows and columns as the Union migrateUp produced before (by name, all columns, duplicates kept)."""
+its gem versions): the same rows and columns as UnionByName (by name, all columns, duplicates kept)."""
 import importlib.util
 import os
 import sys
