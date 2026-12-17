@@ -432,6 +432,7 @@ class Finance(MacroSpec):
     FUNCTIONS_WITH_TYPE = ("FV", "PV", "PMT", "NPER", "Rate")
     FUNCTIONS_WITH_SOLVER = ("IRR", "XIRR", "Rate")
     PLAIN_COLUMN_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+    SQL_KEYWORDS = ("null", "true", "false", "current_date", "current_timestamp")
 
     @staticmethod
     def _as_number(text):
@@ -499,9 +500,13 @@ class Finance(MacroSpec):
             selected = [getattr(p, prop) for prop, _ in self.REQUIRED_FIELDS_BY_FUNCTION.get(ft, [])]
             selected += list(p.valueColumns) + list(p.dateColumns)
             missing = [name for name in (str(s).strip() for s in selected)
-                       if self.PLAIN_COLUMN_NAME.match(name) and name.lower() not in input_names]
+                       if self.PLAIN_COLUMN_NAME.match(name)
+                       and name.lower() not in input_names | set(self.SQL_KEYWORDS)]
             if missing:
-                err("relation_name", f"Columns not found in the input: {', '.join(dict.fromkeys(missing))}.")
+                diagnostics.append(Diagnostic(
+                    "properties.relation_name",
+                    f"Columns not found in the input: {', '.join(dict.fromkeys(missing))}.",
+                    SeverityLevelEnum.Warning))
 
         return diagnostics
 

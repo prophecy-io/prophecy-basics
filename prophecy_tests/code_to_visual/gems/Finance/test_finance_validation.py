@@ -13,7 +13,7 @@ RATE_CONFIG = dict(functionType="Rate", nperCol="nper", pmtCol="pmt", pvCol="pv"
 
 
 @pytest.fixture
-def messages(project):
+def diagnostics(project):
     gem = project.gems[("prophecy_basics", "Finance")].instance
     context = SimpleNamespace(dependencyProjectMacros={}, projectMacros=[SimpleNamespace(name="Finance")], projectName="prophecy_basics")
 
@@ -22,9 +22,14 @@ def messages(project):
         fields = [{"name": name, "dataType": {"type": "Double"}} for name in columns]
         port = SimpleNamespace(schema=json.dumps({"fields": fields}))
         component = SimpleNamespace(properties=props, ports=SimpleNamespace(inputs=[port]))
-        return [d.message for d in gem.validate(context, component)]
+        return gem.validate(context, component)
 
     return run
+
+
+@pytest.fixture
+def messages(diagnostics):
+    return lambda **kwargs: [d.message for d in diagnostics(**kwargs)]
 
 
 @pytest.mark.parametrize("config", [
@@ -101,6 +106,21 @@ def test_output_name_check_is_skipped_without_a_schema(messages):
 def test_selected_columns_must_exist_in_the_input(messages):
     config = {**FV_CONFIG, "rateCol": "rte", "pmtCol": "PMT"}
     assert "Columns not found in the input: rte." in messages(**config)
+
+
+def test_missing_column_is_a_warning_not_an_error(diagnostics):
+    found = diagnostics(**{**FV_CONFIG, "rateCol": "rte"})
+    assert [(d.message, d.severity.name) for d in found] == [("Columns not found in the input: rte.", "Warning")]
+
+
+def test_output_name_clash_stays_an_error(diagnostics):
+    found = diagnostics(**FV_CONFIG, outputColumn="rate")
+    assert [d.severity.name for d in found] == ["Error"]
+
+
+@pytest.mark.parametrize("word", ["null", "NULL", "true", "False", "current_date", "Current_Timestamp"])
+def test_sql_keywords_are_not_checked_against_the_schema(messages, word):
+    assert messages(**{**FV_CONFIG, "rateCol": word}) == []
 
 
 def test_missing_cash_flow_and_date_columns_are_reported(messages):
