@@ -76,3 +76,10 @@ def test_null_input_yields_null(many_rows):
         functionType="FV", rateCol="rate", nperCol="nper", pmtCol="pmt", pvCol="pv")
     assert got[0] is not None
     assert got[1] is None
+
+
+def test_number_of_periods_is_null_when_the_payment_can_never_reach_the_target(one_row):
+    got = one_row({"rate": 0.05, "pmt": 100.0, "pv": -10000.0, "fv": 0.0},
+                  functionType="NPER",
+                  rateCol="rate", pmtCol="pmt", pvCol="pv", fvCol="fv")
+    assert got is None

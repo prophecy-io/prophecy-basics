@@ -76,3 +76,10 @@ def test_mirr_separates_inflows_from_outflows(one_row):
                     functionType="MIRR", valueColumns=["out", "f1", "f2", "f3"],
                     financeRateCol="fin", reinvestRateCol="rei")
     assert large < small
+
+
+def test_mirr_without_an_inflow_is_null(one_row):
+    got = one_row({"f0": -1000.0, "f1": -500.0, "f2": -10.0},
+                  functionType="MIRR", valueColumns=["f0", "f1", "f2"],
+                  financeRateCol="0.10", reinvestRateCol="0.12")
+    assert got is None

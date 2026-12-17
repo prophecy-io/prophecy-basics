@@ -702,9 +702,17 @@ class Finance(MacroSpec):
             " acc -> (acc.lo + acc.hi) / 2.0)",
         ])
 
+        def solve(objective):
+            f_lo, f_hi = objective(lo_text), objective(hi_text)
+            solved = F.expr(bisect_text.format(rounds=rounds_text, lo=lo_text, hi=hi_text,
+                                               mid=mid_text, f_lo=f_lo, f_mid=objective(mid_text)))
+            no_root = F.expr(f"coalesce(sign({f_lo}) = sign({f_hi}), true)")
+            return F.when(no_root, null).otherwise(solved)
+
         if fn == "cagr":
-            result = F.pow(end_value / F.when(begin_value == 0, null).otherwise(begin_value),
-                           F.lit(1.0) / periods) - 1
+            growth = end_value / F.when(begin_value == 0, null).otherwise(begin_value)
+            result = F.when(growth <= 0, null).otherwise(
+                F.pow(growth, F.lit(1.0) / F.when(periods == 0, null).otherwise(periods)) - 1)
 
         elif fn == "effectiverate":
             result = F.pow(1 + nominal_rate / F.when(npery == 0, null).otherwise(npery),
@@ -734,11 +742,11 @@ class Finance(MacroSpec):
         elif fn == "nper":
             due = pmt * (1 + rate * pay_type)
             base = due + pv * rate
-            result = F.when(rate == 0,
-                            (zero - (pv + fv))
-                            / F.when(pmt == 0, null).otherwise(pmt)).otherwise(
-                F.log((due - fv * rate) / F.when(base == 0, null).otherwise(base))
-                / F.log(1 + rate))
+            ratio = (due - fv * rate) / F.when(base == 0, null).otherwise(base)
+            result = (F.when(rate == 0,
+                             (zero - (pv + fv)) / F.when(pmt == 0, null).otherwise(pmt))
+                      .when((1 + rate <= 0) | (ratio <= 0), null)
+                      .otherwise(F.log(ratio) / F.log(1 + rate)))
 
         elif fn == "npv":
             result = sum([v / F.pow(1 + rate, F.lit(float(i + 1)))
@@ -760,8 +768,9 @@ class Finance(MacroSpec):
                          .otherwise(zero) for i, v in enumerate(values)], zero)
             costs = sum([F.when(v < 0, v / F.pow(1 + finance_rate, F.lit(float(i))))
                          .otherwise(zero) for i, v in enumerate(values)], zero)
-            result = F.pow((zero - gains) / F.when(costs == 0, null).otherwise(costs),
-                           F.lit(1.0 / (len(values) - 1))) - 1
+            ratio = (zero - gains) / F.when(costs == 0, null).otherwise(costs)
+            result = F.when(ratio <= 0, null).otherwise(
+                F.pow(ratio, F.lit(1.0 / (len(values) - 1))) - 1)
 
         elif fn == "mxirr":
             span = gaps[len(values) - 1]
@@ -769,27 +778,19 @@ class Finance(MacroSpec):
                          .otherwise(zero) for i, v in enumerate(values)], zero)
             costs = sum([F.when(v < 0, v / F.pow(1 + finance_rate, gaps[i] / 365.0))
                          .otherwise(zero) for i, v in enumerate(values)], zero)
-            result = F.pow((zero - gains) / F.when(costs == 0, null).otherwise(costs),
-                           F.lit(365.0) / F.when(span == 0, null).otherwise(span)) - 1
+            ratio = (zero - gains) / F.when(costs == 0, null).otherwise(costs)
+            result = F.when(ratio <= 0, null).otherwise(
+                F.pow(ratio, F.lit(365.0) / F.when(span == 0, null).otherwise(span)) - 1)
 
         elif fn == "irr":
-            f_lo = " + ".join([f"({c}) / power(1 + ({lo_text}), {i})"
-                               for i, c in enumerate(value_text)] or ["0"])
-            f_mid = " + ".join([f"({c}) / power(1 + {mid_text}, {i})"
-                                for i, c in enumerate(value_text)] or ["0"])
-            solved = F.expr(bisect_text.format(rounds=rounds_text, lo=lo_text, hi=hi_text,
-                                               mid=mid_text, f_lo=f_lo, f_mid=f_mid))
-            result = F.when(sum(values, zero).isNull(), null).otherwise(solved)
+            result = solve(lambda x: " + ".join(
+                [f"({c}) / power(1 + ({x}), {i})" for i, c in enumerate(value_text)] or ["0"]))
 
         elif fn == "xirr":
             offsets = gap_text + ["0"] * (len(value_text) - len(gap_text))
-            f_lo = " + ".join([f"({c}) / power(1 + ({lo_text}), ({g}) / 365.0)"
-                               for c, g in zip(value_text, offsets)] or ["0"])
-            f_mid = " + ".join([f"({c}) / power(1 + {mid_text}, ({g}) / 365.0)"
-                                for c, g in zip(value_text, offsets)] or ["0"])
-            solved = F.expr(bisect_text.format(rounds=rounds_text, lo=lo_text, hi=hi_text,
-                                               mid=mid_text, f_lo=f_lo, f_mid=f_mid))
-            result = F.when(sum(values, zero).isNull(), null).otherwise(solved)
+            result = solve(lambda x: " + ".join(
+                [f"({c}) / power(1 + ({x}), ({g}) / 365.0)"
+                 for c, g in zip(value_text, offsets)] or ["0"]))
 
         elif fn == "rate":
             nper_text = (props.nperCol or "").strip() or "0"
@@ -797,21 +798,13 @@ class Finance(MacroSpec):
             pv_text = (props.pvCol or "").strip() or "0"
             fv_text = (props.fvCol or "").strip() or "0"
             type_text = (props.paymentType or "").strip() or "0"
-            f_lo = (f"case when ({lo_text}) = 0"
-                    + f" then ({pv_text}) + ({pmt_text}) * ({nper_text}) + ({fv_text})"
-                    + f" else ({pv_text}) * power(1 + ({lo_text}), ({nper_text}))"
-                    + f" + ({pmt_text}) * (1 + ({lo_text}) * ({type_text}))"
-                    + f" * (power(1 + ({lo_text}), ({nper_text})) - 1) / ({lo_text})"
-                    + f" + ({fv_text}) end")
-            f_mid = (f"case when {mid_text} = 0"
-                     + f" then ({pv_text}) + ({pmt_text}) * ({nper_text}) + ({fv_text})"
-                     + f" else ({pv_text}) * power(1 + {mid_text}, ({nper_text}))"
-                     + f" + ({pmt_text}) * (1 + {mid_text} * ({type_text}))"
-                     + f" * (power(1 + {mid_text}, ({nper_text})) - 1) / {mid_text}"
-                     + f" + ({fv_text}) end")
-            solved = F.expr(bisect_text.format(rounds=rounds_text, lo=lo_text, hi=hi_text,
-                                               mid=mid_text, f_lo=f_lo, f_mid=f_mid))
-            result = F.when((nper + pmt + pv + fv + pay_type).isNull(), null).otherwise(solved)
+            result = solve(lambda x: (
+                f"case when ({x}) = 0"
+                + f" then ({pv_text}) + ({pmt_text}) * ({nper_text}) + ({fv_text})"
+                + f" else ({pv_text}) * power(1 + ({x}), ({nper_text}))"
+                + f" + ({pmt_text}) * (1 + ({x}) * ({type_text}))"
+                + f" * (power(1 + ({x}), ({nper_text})) - 1) / ({x})"
+                + f" + ({fv_text}) end"))
 
         else:
             result = F.lit(None).cast("double")

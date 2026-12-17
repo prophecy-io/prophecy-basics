@@ -76,3 +76,24 @@ def test_null_cash_flow_yields_null(many_rows):
         functionType="IRR", valueColumns=["out", "f1", "f2", "f3"])
     assert got[0] == pytest.approx(0.233752, abs=1e-5)
     assert got[1] is None
+
+
+def test_flows_with_no_sign_change_yield_null(one_row):
+    """All inflows have no rate that nets them to zero, so there is no answer."""
+    got = one_row({"f0": 100.0, "f1": 200.0, "f2": 300.0, "f3": 400.0},
+                  functionType="IRR", valueColumns=["f0", "f1", "f2", "f3"])
+    assert got is None
+
+
+def test_a_single_cash_flow_yields_null(one_row):
+    got = one_row({"out": -1000.0}, functionType="IRR", valueColumns=["out"])
+    assert got is None
+
+
+def test_rate_with_a_null_input_yields_null(many_rows):
+    got = many_rows(
+        [{"nper": 10.0, "pmt": -1295.05, "pv": 10000.0, "fv": 0.0},
+         {"nper": 10.0, "pmt": None, "pv": 10000.0, "fv": 0.0}],
+        functionType="Rate", nperCol="nper", pmtCol="pmt", pvCol="pv", fvCol="fv")
+    assert got[0] == pytest.approx(0.05, abs=1e-4)
+    assert got[1] is None

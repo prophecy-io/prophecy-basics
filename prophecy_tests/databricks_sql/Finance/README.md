@@ -10,7 +10,8 @@ Runs on a real Databricks cluster; the default__ adapter emits unix_date() arith
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
-4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate
+4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate, including NULL and no-root inputs
+5. **`test_no_answer_returns_null.sql`** - CAGR, NPER, MIRR, MXIRR return NULL when there is no real answer
 
 IRR, XIRR and Rate are solved by bisection. The Databricks adapter emits it as a single
 `aggregate(sequence(1, N), ...)` projection, so the plan stays the same size however many
@@ -58,4 +59,4 @@ See parent README (`../README.md`) for full setup instructions.
 
 ## Status
 
-✅ The 3 closed-form tests pass. `test_iterative_solvers.sql` is new and has not yet run on a Databricks cluster (it was checked on local OSS Spark 3.5).
+✅ The 3 closed-form tests pass. `test_iterative_solvers.sql` and `test_no_answer_returns_null.sql` have not yet run on a Databricks cluster (it was checked on local OSS Spark 3.5).
