@@ -20,3 +20,19 @@ def test_plain_call_loads_unchanged(reopen):
     gem, props = reopen(CALL % "amount")
     assert props.sum_column_name == "amount"
     assert gem.apply(props) == CALL % "amount"
+
+
+def test_saved_state_round_trips_raw_values(reopen, saved_state):
+    gem, props = reopen(CALL % "amount")
+    props = replace(
+        props,
+        schema='[{"name": "Feb\' 24", "dataType": "Double"}, {"name": "flag", "dataType": "Boolean"}]',
+        sum_column_name="Feb' 24",
+        manual_tile_column_name="back\\slash",
+        number_of_tiles="4",
+        manual_tiles_cutoff="100,500",
+        tile_method="equal_sum_tile",
+    )
+    loaded = saved_state.load(gem, saved_state.unload(gem, props))
+    fields = ["schema", "sum_column_name", "manual_tile_column_name", "number_of_tiles", "manual_tiles_cutoff", "tile_method"]
+    assert [getattr(loaded, f) for f in fields] == [getattr(props, f) for f in fields]
