@@ -160,7 +160,7 @@
         {%- set update_cmd = 'UPDATE ' ~ target_table ~ ' SET ' -%}
         {%- set update_cmd = update_cmd ~ updateSetClause -%}
         
-        {%- if updateCondition != '' -%}
+        {%- if updateCondition | trim != '' -%}
             {%- set update_cmd = update_cmd ~ ' WHERE ' ~ updateCondition -%}
         {%- endif -%}
         
