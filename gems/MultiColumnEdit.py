@@ -197,8 +197,8 @@ class MultiColumnEdit(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.expressionToBeApplied",
-                    "A config variable must be the whole expression, for example {{ var('my_expression') }}. "
-                    "It cannot be combined with column_value or column_name.",
+                    "The expression can't combine a config variable with column_value or column_name. "
+                    "Use the config variable as the whole expression, for example {{ var('my_expression') }}.",
                     SeverityLevelEnum.Error,
                 )
             )
