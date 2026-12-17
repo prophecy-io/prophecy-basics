@@ -1,0 +1,37 @@
+-- Test: FuzzyMatch MERGE mode with id columns whose names need quoting (Databricks SQL)
+-- A name with a space (`source system`) and a reserved word (`order`) must work as id columns.
+-- Rows 1 (system A) and 2 (system B) have the same name, so they match at 100.
+
+WITH test_data AS (
+    SELECT 1 AS `order`, 'A' AS `source system`, 'ANNA' AS name
+    UNION ALL
+    SELECT 2 AS `order`, 'B' AS `source system`, 'ANNA' AS name
+),
+
+actual AS (
+    {{ prophecy_basics.FuzzyMatch(
+        'test_data',
+        'MERGE',
+        'source system',
+        'order',
+        [{'columnName': 'name', 'matchFunction': 'custom'}],
+        0,
+        true
+    ) }}
+),
+
+expected AS (
+    SELECT '2' AS record_id1, '1' AS record_id2, 100.0 AS similarity_score
+)
+
+SELECT 'rows missing from actual' AS problem, * FROM (
+    SELECT record_id1, record_id2, CAST(similarity_score AS DOUBLE) AS similarity_score FROM expected
+    EXCEPT
+    SELECT record_id1, record_id2, CAST(similarity_score AS DOUBLE) FROM actual
+)
+UNION ALL
+SELECT 'unexpected rows in actual' AS problem, * FROM (
+    SELECT record_id1, record_id2, CAST(similarity_score AS DOUBLE) FROM actual
+    EXCEPT
+    SELECT record_id1, record_id2, CAST(similarity_score AS DOUBLE) FROM expected
+)

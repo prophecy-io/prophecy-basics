@@ -91,15 +91,18 @@
         {%- endif -%}
 
         {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
+        {%- set escaped_col = col | replace('\\', '\\\\') | replace("'", "\\'") -%}
+        {%- set quoted_record_id_col = prophecy_basics.quote_identifier(recordIdCol) -%}
+        {%- set quoted_source_id_col = prophecy_basics.quote_identifier(sourceIdCol) -%}
         {%- if key in ('custom', 'name', 'address') -%}
             {%- set column_value_expr = "UPPER(CAST(" ~ quoted_col ~ " AS STRING))" -%}
         {%- else -%}
             {%- set column_value_expr = "CAST(" ~ quoted_col ~ " AS STRING)" -%}
         {%- endif -%}
         {%- if mode == 'PURGE' -%}
-            {%- set select_stmt = "select CAST(" ~ recordIdCol ~ " AS STRING) as record_id, upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- elif mode == 'MERGE' -%}
-            {%- set select_stmt = "select CAST(" ~ recordIdCol ~ " AS STRING) as record_id, CAST(" ~ sourceIdCol ~ " AS STRING) as source_id , upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, CAST(" ~ quoted_source_id_col ~ " AS STRING) as source_id , upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- endif -%}
 
         {%- do selects.append(select_stmt) -%}
@@ -235,6 +238,7 @@ final_output as (
         {%- endif -%}
 
         {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
+        {%- set escaped_col = col | replace('\\', '\\\\') | replace("'", "\\'") -%}
         {%- if key in ('custom', 'name', 'address') -%}
             {%- set column_value_expr = "UPPER(CAST(" ~ quoted_col ~ " AS STRING))" -%}
         {%- else -%}
@@ -246,9 +250,9 @@ final_output as (
         {%- set quoted_source_id_col = prophecy_basics.quote_identifier(sourceIdCol) -%}
 
         {%- if mode == 'PURGE' -%}
-            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- elif mode == 'MERGE' -%}
-            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, CAST(" ~ quoted_source_id_col ~ " AS STRING) as source_id , upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS STRING) as record_id, CAST(" ~ quoted_source_id_col ~ " AS STRING) as source_id , upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- endif -%}
 
         {%- do selects.append(select_stmt) -%}
@@ -384,6 +388,7 @@ final_output as (
         {%- endif -%}
 
         {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
+        {%- set escaped_col = col | replace('\\', '\\\\') | replace("'", "''") -%}
         {%- if key in ('custom', 'name', 'address') -%}
             {%- set column_value_expr = "UPPER(CAST(" ~ quoted_col ~ " AS VARCHAR))" -%}
         {%- else -%}
@@ -394,9 +399,9 @@ final_output as (
         {%- set quoted_source_id_col = prophecy_basics.quote_identifier(sourceIdCol) -%}
 
         {%- if mode == 'PURGE' -%}
-            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- elif mode == 'MERGE' -%}
-            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, CAST(" ~ quoted_source_id_col ~ " AS VARCHAR) as source_id, upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, CAST(" ~ quoted_source_id_col ~ " AS VARCHAR) as source_id, upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- endif -%}
 
         {%- do selects.append(select_stmt) -%}
@@ -534,6 +539,9 @@ final_output as (
         {%- endif -%}
 
         {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
+        {%- set escaped_col = col | replace("'", "''") -%}
+        {%- set quoted_record_id_col = prophecy_basics.quote_identifier(recordIdCol) -%}
+        {%- set quoted_source_id_col = prophecy_basics.quote_identifier(sourceIdCol) -%}
         {%- if key in ('custom', 'name', 'address') -%}
             {%- set column_value_expr = "UPPER(CAST(" ~ quoted_col ~ " AS VARCHAR))" -%}
         {%- else -%}
@@ -541,9 +549,9 @@ final_output as (
         {%- endif -%}
 
         {%- if mode == 'PURGE' -%}
-            {%- set select_stmt = "select CAST(" ~ recordIdCol ~ " AS VARCHAR) as record_id, upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- elif mode == 'MERGE' -%}
-            {%- set select_stmt = "select CAST(" ~ recordIdCol ~ " AS VARCHAR) as record_id, CAST(" ~ sourceIdCol ~ " AS VARCHAR) as source_id , upper('" ~ col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
+            {%- set select_stmt = "select CAST(" ~ quoted_record_id_col ~ " AS VARCHAR) as record_id, CAST(" ~ quoted_source_id_col ~ " AS VARCHAR) as source_id , upper('" ~ escaped_col ~ "') as column_name, " ~ column_value_expr ~ " as column_value, '" ~ func_name ~ "' as function_name from " ~ (relation_list | join(', ')) -%}
         {%- endif -%}
 
         {%- do selects.append(select_stmt) -%}

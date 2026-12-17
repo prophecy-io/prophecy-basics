@@ -19,3 +19,9 @@ cases:
         - { columnName: address, matchFunction: address }
         - { columnName: phone, matchFunction: phone }
         - { columnName: name, matchFunction: exact }
+  - name: record_id_with_space
+    properties:
+      mode: PURGE
+      recordIdCol: rec id
+      matchFields:
+        - { columnName: name, matchFunction: name }
