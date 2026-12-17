@@ -212,6 +212,11 @@ class XMLParse(MacroSpec):
             return None
         return [field.get("name") for field in fields if isinstance(field, dict)]
 
+    _NON_TEXT_TYPES = (
+        "int", "integer", "long", "bigint", "smallint", "tinyint", "short", "byte", "double", "float", "real",
+        "decimal", "numeric", "number", "boolean", "date", "timestamp", "binary", "array", "map", "struct",
+    )
+
     @classmethod
     def _is_non_text_column(cls, component: Component, column: str) -> bool:
         for field in cls._input_schema_fields(component):
@@ -221,7 +226,7 @@ class XMLParse(MacroSpec):
                     data_type = field.get("dataType")
                     type_name = data_type.get("type") if isinstance(data_type, dict) else data_type
                 if isinstance(type_name, str):
-                    return not type_name.lower().startswith(("string", "varchar", "char", "text"))
+                    return type_name.lower().startswith(cls._NON_TEXT_TYPES)
         return False
 
     @staticmethod

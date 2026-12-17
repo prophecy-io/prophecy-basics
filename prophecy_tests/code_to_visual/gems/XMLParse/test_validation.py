@@ -37,7 +37,7 @@ def messages(diagnostics, path=COLUMN):
     return [m for p, m, _ in diagnostics if p == path]
 
 
-@pytest.mark.parametrize("schema", ["missing_port", None, "", {}, "not json", {"fields": None}])
+@pytest.mark.parametrize("schema", ["missing_port", None, "", {}, "not json", "[]", {"fields": None}, {"fields": "x"}])
 def test_missing_or_unusable_input_schema_gives_the_empty_schema_warning(validate, schema):
     result = validate(schema, columnName="xml_col")
     assert [(p, m, s) for p, m, s in result] == [(COLUMN, EMPTY_SCHEMA, "Warning")]
@@ -75,7 +75,7 @@ def test_no_collision_warning_without_an_existing_parsed_column(validate):
     assert validate(fields("xml_col"), columnName="xml_col", sampleRecord=SAMPLE) == []
 
 
-@pytest.mark.parametrize("type_name", ["integer", "long", "double", "date", "timestamp", "boolean", "Integer"])
+@pytest.mark.parametrize("type_name", ["integer", "long", "double", "date", "timestamp", "boolean", "Integer", "NUMBER(38,0)", "TIMESTAMP_NTZ", "decimal(10,2)"])
 def test_non_text_column_warns(validate, type_name):
     result = validate(fields("xml_col", xml_col=type_name), columnName="xml_col", sampleRecord=SAMPLE)
     assert result == [(COLUMN, "Column xml_col is not a text column; XML can only be parsed from text.", "Warning")]
@@ -87,6 +87,12 @@ def test_non_text_column_is_read_from_a_data_type_key(validate):
         "Column xml_col is not a text column; XML can only be parsed from text."]
 
 
-@pytest.mark.parametrize("type_name", ["string", "String", "varchar(20)", "char(3)", "TEXT", {"type": "struct"}, None])
+@pytest.mark.parametrize("type_name", ["string", "String", "varchar(20)", "char(3)", "TEXT", "VARIANT", "some_unknown_type", {"type": "struct"}, None])
 def test_text_or_unknown_type_column_has_no_warning(validate, type_name):
     assert validate(fields("xml_col", xml_col=type_name), columnName="xml_col", sampleRecord=SAMPLE) == []
+
+
+def test_non_text_column_is_read_from_a_flat_data_type(validate):
+    schema = {"fields": [{"name": "xml_col", "dataType": "Integer"}]}
+    assert messages(validate(schema, columnName="xml_col", sampleRecord=SAMPLE)) == [
+        "Column xml_col is not a text column; XML can only be parsed from text."]
