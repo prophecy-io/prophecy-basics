@@ -1,4 +1,4 @@
-"""MultiColumnEdit: onChange and updateInputPortSlug refresh the component from its input port the same way."""
+"""MultiColumnEdit: onChange and updateInputPortSlug set the same schema and relation_name from the input port."""
 import json
 from types import SimpleNamespace
 
