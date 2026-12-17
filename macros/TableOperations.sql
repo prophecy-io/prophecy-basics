@@ -12,7 +12,8 @@
     - action: 'registerTableInCatalog' | 'vacuumTable' | 'optimiseTable' | 'restoreTable' |
         'deleteFromTable' | 'updateTable' | 'dropTable' | 'fsckRepairTable' | 'runDDL'.
     - path: External DELTA location for registerTableInCatalog.
-    - useExternalFilePath: unused in default__ snippet.
+    - useExternalFilePath: only selects whether the form shows the file location; the macro does not read it.
+      `path` is used by registerTableInCatalog only.
     - vacuumRetainNumHours: RETAIN clause for vacuum.
     - useOptimiseWhere, optimiseWhere, useOptimiseZOrder, optimiseZOrderColumns: OPTIMIZE options.
     - restoreVia: 'restoreViaVersion' | 'restoreViaTimestamp'; restoreValue: version or timestamp literal.
@@ -21,18 +22,18 @@
     - runDDL: Custom DDL; {table_name} replaced with target_table.
 
   Adapter Support:
-    - default__ (Databricks Delta); other adapters may override.
+    - default__ only (Databricks Delta); the gem is offered for Databricks only.
 
   Depends on schema parameter:
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.TableOperations('cat', 'db', 't', 'vacuumTable', '', false, '168', false, '', false, '', '', '', 'true', '', '', '') }}
+    {{ prophecy_basics.TableOperations('cat', 'db', 't', 'vacuumTable', '', false, '168', false, '', false, '', '', '', '', '', '', '') }}
     {{ prophecy_basics.TableOperations('cat', 'db', 't', 'deleteFromTable', '', false, '', false, '', false, '', '', '', 'id < 0', '', '', '') }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.TableOperations('cat', 'db', 't', 'vacuumTable', '', false, '168', false, '', false, '', '', '', 'true', '', '', '') }}
+      {{ prophecy_basics.TableOperations('cat', 'db', 't', 'vacuumTable', '', false, '168', false, '', false, '', '', '', '', '', '', '') }}
 
     Resolved behavior (default__):
       -- run_query executes:
