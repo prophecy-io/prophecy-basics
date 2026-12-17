@@ -55,7 +55,7 @@
     optimiseZOrderColumns='',
     restoreVia='',
     restoreValue='',
-    deleteCondition='true',
+    deleteCondition='',
     updateSetClause='',
     updateCondition='',
     runDDL=''    
@@ -95,7 +95,7 @@
     optimiseZOrderColumns='',
     restoreVia='',
     restoreValue='',
-    deleteCondition='true',
+    deleteCondition='',
     updateSetClause='',
     updateCondition='',
     runDDL=''
@@ -151,6 +151,9 @@
 
     {#- Delete from Table -#}
     {%- elif action == 'deleteFromTable' -%}
+        {%- if execute and deleteCondition | trim == '' -%}
+            {{ exceptions.raise_compiler_error("TableOperations: Delete from table needs a condition. Use 'true' to delete every row.") }}
+        {%- endif -%}
         {%- set sql_command -%}
             DELETE FROM {{ target_table }} WHERE {{ deleteCondition }}
         {%- endset -%}
@@ -190,8 +193,11 @@
         {% do run_query(sql_command) %}
         {{ return("SELECT '" ~ action ~ "' as operation, '" ~ target_table ~ "' as target_table, 'Success' as status, current_timestamp() as executed_at") }}
     {%- else -%}
-        {{ log("No SQL command generated for action: " ~ action, info=true) }}
-        {{ return("SELECT 'No Action' as operation, '" ~ target_table ~ "' as target_table, 'Failed' as status, current_timestamp() as executed_at") }}
+        {%- if execute -%}
+            {{ exceptions.raise_compiler_error("TableOperations: nothing to run for action '" ~ action ~ "'. Check the action and its settings.") }}
+        {%- else -%}
+            {{ return("SELECT 'No Action' as operation, '" ~ target_table ~ "' as target_table, 'Failed' as status, current_timestamp() as executed_at") }}
+        {%- endif -%}
     {%- endif -%}
 
 {% endmacro %}
