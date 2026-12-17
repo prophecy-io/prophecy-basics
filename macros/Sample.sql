@@ -11,9 +11,9 @@
     - schema (string): JSON-serialized upstream schema as stored on the Python properties object.
     - sampleLevelSelection (string): 'sampleDataset' or 'sampleGroup'; carried for round-trip reconstruction.
     - dataColumns (list): Partition columns; [] samples whole table.
-    - randomSeed: Seed for rand() / deterministic random modes (default 42).
+    - randomSeed: Seed for rand() / deterministic random modes (gem default 1002).
     - currentModeSelection: 'firstN' | 'lastN' | 'skipN' | 'oneOfN' | 'oneInN' | 'randomN' | 'nPercent' | 'randomNPercent'.
-    - numberN: Count N or percent depending on mode (defaults 100 or 10 for percent modes).
+    - numberN: Count N or percent depending on mode (gem default 80).
 
   Adapter Support:
     - default__ (Spark * except), bigquery__ (FARM_FINGERPRINT, MOD), snowflake__ (* exclude)
@@ -161,14 +161,14 @@
         from (
             {{ innerQuery }}
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, group_rows)
+        where random_rn <= {{ sample_size }}
     {%- else -%}
         -- For ungrouped data, take N random rows from entire dataset
         select * except (rn, random_rn, total_rows)
         from (
             {{ innerQuery }}
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, total_rows)
+        where random_rn <= {{ sample_size }}
     {%- endif -%}
 
 {%- elif currentModeSelection == 'nPercent' -%}
@@ -372,26 +372,23 @@
 
 {%- elif currentModeSelection == 'randomN' -%}
     {%- if dataColumns | length > 0 -%}
-        select * except (rn, random_rn, group_rows, total_rows)
+        select * except (rn, random_rn)
         from (
             select *,
                 row_number() over (partition by {{ quoted_group_cols }} order by {{ quoted_group_cols }}) as rn,
-                row_number() over (partition by {{ quoted_group_cols }} order by FARM_FINGERPRINT(CONCAT(TO_JSON_STRING(STRUCT(t)), '-', CAST({{ seed_value }} AS STRING)))) as random_rn,
-                count(*) over (partition by {{ quoted_group_cols }}) as group_rows,
-                count(*) over () as total_rows
+                row_number() over (partition by {{ quoted_group_cols }} order by FARM_FINGERPRINT(CONCAT(TO_JSON_STRING(STRUCT(t)), '-', CAST({{ seed_value }} AS STRING)))) as random_rn
             from {{ relation_sql }} as t
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, group_rows)
+        where random_rn <= {{ sample_size }}
     {%- else -%}
-        select * except (rn, random_rn, total_rows)
+        select * except (rn, random_rn)
         from (
             select *,
                 row_number() over (order by 1) as rn,
-                row_number() over (order by FARM_FINGERPRINT(CONCAT(TO_JSON_STRING(STRUCT(t)), '-', CAST({{ seed_value }} AS STRING)))) as random_rn,
-                count(*) over () as total_rows
+                row_number() over (order by FARM_FINGERPRINT(CONCAT(TO_JSON_STRING(STRUCT(t)), '-', CAST({{ seed_value }} AS STRING)))) as random_rn
             from {{ relation_sql }} as t
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, total_rows)
+        where random_rn <= {{ sample_size }}
     {%- endif -%}
 
 {%- elif currentModeSelection == 'nPercent' -%}
@@ -561,13 +558,13 @@
         from (
             {{ innerQuery }}
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, group_rows)
+        where random_rn <= {{ sample_size }}
     {%- else -%}
         select * exclude (rn, random_rn, total_rows)
         from (
             {{ innerQuery }}
         ) numbered_data
-        where random_rn <= least({{ sample_size }}, total_rows)
+        where random_rn <= {{ sample_size }}
     {%- endif -%}
 
 {%- elif currentModeSelection == 'nPercent' -%}
