@@ -95,6 +95,11 @@ def test_run_ddl_with_placeholder_needs_database_and_table(project):
     assert errors(gem, p) == NAME_ERRORS
 
 
+def test_unknown_action_does_not_ask_for_table_names(project):
+    gem = gem_of(project)
+    assert errors(gem, props(gem, action="", database="", tableName="")) == []
+
+
 def test_table_name_with_backtick_is_doubled(project):
     gem = gem_of(project)
     sql = run_sql(gem, props(gem, action="dropTable", tableName="or`ders"))

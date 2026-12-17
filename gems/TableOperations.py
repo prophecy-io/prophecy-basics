@@ -25,6 +25,8 @@ class TableOperations(MacroSpec):
         # ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = False
+    TABLE_ACTIONS = ("registerTableInCatalog", "vacuumTable", "optimiseTable", "restoreTable",
+                     "deleteFromTable", "updateTable", "dropTable", "fsckRepairTable")
 
     @dataclass(frozen=True)
     class TableOperationsProperties(MacroProperties):
@@ -399,7 +401,8 @@ class TableOperations(MacroSpec):
 
         diagnostics = []
 
-        needs_table_name = component.properties.action != "runDDL" or "{table_name}" in component.properties.runDDL
+        action = component.properties.action
+        needs_table_name = action in self.TABLE_ACTIONS or (action == "runDDL" and "{table_name}" in component.properties.runDDL)
         if needs_table_name:
             if component.properties.isCatalogEnabled and isBlank(component.properties.catalog):
                 diagnostics.append(
