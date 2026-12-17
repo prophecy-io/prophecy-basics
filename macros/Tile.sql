@@ -416,7 +416,10 @@
     {%- elif tile_method == 'manual_tile' -%}
         {% set cutoff_list = manual_tiles_cutoff.split(',') if manual_tiles_cutoff else [] %}
         {% set cutoff_list = cutoff_list | map('trim') | list %}
-        {% set cutoff_list = cutoff_list | map('float') | list %}
+        {% set cutoff_literals = [] %}
+        {% for cutoff in cutoff_list %}
+            {% do cutoff_literals.append(cutoff if cutoff.isascii() and cutoff.isdigit() else cutoff | float) %}
+        {% endfor %}
 
         {% if (cutoff_list | length == 0) or manual_tile_column_name == '' %}
             select * from {{ relation_sql }}
@@ -427,7 +430,7 @@
                     *,
                     case
                         {% for i in range(cutoff_list | length) %}
-                            when {{ manual_tile_column_name }} <= {{ cutoff_list[i] }} then {{ i + 1 }}
+                            when {{ manual_tile_column_name }} <= {{ cutoff_literals[i] }} then {{ i + 1 }}
                         {% endfor %}
                         else {{ (cutoff_list | length) + 1 }}
                     end as Tile_Num
