@@ -245,7 +245,4 @@ class ToDo(MacroSpec):
         return self._with_port_hints(component.bindProperties(newProperties))
 
     def applyPython(self, spark: SparkSession, *inDFs: DataFrame) -> DataFrame:
-        message = self.props.diag_message
-        if message is not None:
-            raise Exception(f"ToDo: {message}")
-        return spark.sql("select 1")
+        raise Exception(f"ToDo: {self.props.diag_message or 'No diagnostic provided.'}")
