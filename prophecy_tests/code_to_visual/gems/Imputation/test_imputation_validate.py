@@ -95,3 +95,26 @@ def test_average_or_median_on_a_text_column_is_a_warning(check):
 def test_average_on_a_numeric_column_has_no_warning(check):
     assert check(columnNames=["qty"], replaceWithType="average") == []
     assert check(columnNames=["qty"], replaceWithType="median") == []
+
+
+def test_boolean_with_average_warns_but_decimal_with_median_does_not(check):
+    schema = json.dumps([{"name": "flag", "dataType": "Boolean"}, {"name": "amt", "dataType": "Decimal(10,2)"}])
+    message = only(check(schema=schema, columnNames=["flag"], replaceWithType="average"),
+                   SeverityLevelEnum.Warning, "component.properties.replaceWithType")
+    assert "flag" in message
+    assert check(schema=schema, columnNames=["amt"], replaceWithType="median") == []
+
+
+def test_type_name_merely_containing_int_is_not_numeric(check):
+    schema = json.dumps([{"name": "gap", "dataType": "Interval"}])
+    message = only(check(schema=schema, columnNames=["gap"], replaceWithType="average"),
+                   SeverityLevelEnum.Warning, "component.properties.replaceWithType")
+    assert "gap" in message
+
+
+def test_all_clashing_columns_are_named_in_one_error(check):
+    schema = json.dumps([{"name": "qty", "dataType": "Integer"}, {"name": "amt", "dataType": "Integer"},
+                         {"name": "qty_Indicator", "dataType": "Integer"}, {"name": "AMT_indicator", "dataType": "Integer"}])
+    message = only(check(schema=schema, columnNames=["qty", "amt"], includeImputedIndicator=True),
+                   SeverityLevelEnum.Error, "component.properties.includeImputedIndicator")
+    assert "qty_Indicator" in message and "AMT_indicator" in message

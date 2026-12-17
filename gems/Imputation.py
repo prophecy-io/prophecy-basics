@@ -9,7 +9,15 @@ from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import *
 from pyspark.sql.types import *
-        
+
+NUMERIC_TYPES = frozenset({"byte", "short", "integer", "int", "long", "bigint", "smallint", "tinyint",
+                           "float", "double", "real", "decimal", "numeric", "number"})
+TEXT_TYPES = frozenset({"string", "varchar", "char", "text"})
+
+
+def _base_type(data_type: str) -> str:
+    return data_type.lower().split("(")[0].strip()
+
 
 class Imputation(MacroSpec):
     name: str = "Imputation"
@@ -175,18 +183,16 @@ class Imputation(MacroSpec):
             ):
                 if not enabled:
                     continue
-                for name, _ in found:
-                    clash = columns.get((name + suffix).lower())
-                    if clash:
-                        diagnostics.append(Diagnostic(
-                            f"component.properties.{option}",
-                            f"The input already has a column named {clash[0]}, which clashes with {hint} for {name}. "
-                            "Rename that input column or turn this option off.",
-                            SeverityLevelEnum.Error,
-                        ))
-                        break
+                clashes = [columns[(name + suffix).lower()][0] for name, _ in found if (name + suffix).lower() in columns]
+                if clashes:
+                    diagnostics.append(Diagnostic(
+                        f"component.properties.{option}",
+                        f"The input already has {'a column' if len(clashes) == 1 else 'columns'} named {', '.join(clashes)}, "
+                        f"which clash with {hint}. Rename the input column or turn this option off.",
+                        SeverityLevelEnum.Error,
+                    ))
 
-            text_selected = any(any(t in dtype.lower() for t in ("string", "char", "text")) for _, dtype in found)
+            text_selected = any(_base_type(dtype) in TEXT_TYPES for _, dtype in found)
             for active, prop, value in (
                 (props.replaceIncomingType == "user", "incomingUserValue", props.incomingUserValue),
                 (props.replaceWithType == "user", "replaceWithUserValue", props.replaceWithUserValue),
@@ -200,8 +206,7 @@ class Imputation(MacroSpec):
                     ))
 
             if props.replaceWithType in ("average", "median"):
-                numeric = ("int", "long", "short", "byte", "double", "float", "decimal", "number")
-                non_numeric = [n for n, dtype in found if not any(t in dtype.lower() for t in numeric)]
+                non_numeric = [n for n, dtype in found if _base_type(dtype) not in NUMERIC_TYPES]
                 if non_numeric:
                     diagnostics.append(Diagnostic(
                         "component.properties.replaceWithType",
