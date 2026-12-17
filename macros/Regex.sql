@@ -253,11 +253,7 @@
                 case
                     when size(regex_matches) = 0 then cast(null as string)
                     when size(regex_matches) < {{ noOfColumns }} then
-                        case
-                            when regex_matches[{{ noOfColumns - 1 }}] = '' then
-                                case when {{ allowBlankTokens }} then '' else cast(null as string) end
-                            else regex_matches[{{ noOfColumns - 1 }}]
-                        end
+                        case when {{ allowBlankTokens }} then '' else cast(null as string) end
                     else
                         {# Concatenate remaining matches using array_join and slice #}
                         array_join(
@@ -293,21 +289,14 @@
         exploded_tokens as (
             select
                 * except (split_tokens),
-                explode(split_tokens) as token_value_new
+                posexplode(split_tokens) as (token_index, token_value_new)
             from regex_matches
-        ),
-        numbered_tokens as (
-            select
-                *,
-                token_value_new,
-                row_number() over (partition by {{ quoted_selected }} order by monotonically_increasing_id()) as token_position
-            from exploded_tokens
         )
         select
-            * except (token_value_new, token_position),
+            * except (token_index, token_value_new),
             token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }},
-            token_position
-        from numbered_tokens
+            cast(token_index + 1 as bigint) as token_position
+        from exploded_tokens
         {% if not allowBlankTokens %}
         where token_value_new != '' and token_value_new is not null
         {% endif %}
@@ -781,7 +770,7 @@
                     when ARRAY_LENGTH(regex_matches) < {{ noOfColumns }} then
                         case when {{ allowBlankTokens }} then '' else CAST(NULL AS STRING) end
                     when ARRAY_LENGTH(regex_matches) > {{ noOfColumns }} then
-                        ARRAY_TO_STRING(ARRAY(SELECT regex_matches[OFFSET(i)] FROM UNNEST(GENERATE_ARRAY({{ noOfColumns }}, GREATEST({{ noOfColumns }}, ARRAY_LENGTH(regex_matches) - 1))) AS i), '')
+                        ARRAY_TO_STRING(ARRAY(SELECT token FROM UNNEST(regex_matches) AS token WITH OFFSET AS token_index WHERE token_index >= {{ noOfColumns - 1 }} ORDER BY token_index), '')
                     when ARRAY_LENGTH(regex_matches) = {{ noOfColumns }} then
                         case
                             when regex_matches[OFFSET({{ noOfColumns - 1 }})] = '' then
@@ -836,23 +825,18 @@
         exploded_tokens as (
             select
                 regex_matches.* EXCEPT (split_tokens),
-                token_value_new
+                token_value_new,
+                token_index
             from regex_matches,
-            UNNEST(split_tokens) as token_value_new
-        ),
-        numbered_tokens as (
-            select
-                exploded_tokens.*,
-                ROW_NUMBER() OVER (PARTITION BY {{ quoted_selected }} ORDER BY (SELECT NULL)) as token_position
-            from exploded_tokens
+            UNNEST(split_tokens) as token_value_new WITH OFFSET as token_index
         )
         select
-            numbered_tokens.* EXCEPT (token_value_new, token_position),
-            numbered_tokens.token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }},
-            numbered_tokens.token_position
-        from numbered_tokens
+            exploded_tokens.* EXCEPT (token_value_new, token_index),
+            exploded_tokens.token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }},
+            exploded_tokens.token_index + 1 as token_position
+        from exploded_tokens
         {% if not allowBlankTokens %}
-        where numbered_tokens.token_value_new != '' and numbered_tokens.token_value_new is not null
+        where exploded_tokens.token_value_new != '' and exploded_tokens.token_value_new is not null
         {% endif %}
 
     {%- else -%}
@@ -1122,19 +1106,14 @@
         exploded_tokens as (
             select
                 * EXCLUDE (split_tokens),
-                unnest(split_tokens) as token_value_new
+                unnest(split_tokens) as token_value_new,
+                generate_subscripts(split_tokens, 1) as token_position
             from regex_matches
-        ),
-        numbered_tokens as (
-            select
-                *,
-                ROW_NUMBER() OVER (PARTITION BY {{ quoted_selected }} ORDER BY (SELECT NULL)) as token_position
-            from exploded_tokens
         )
         select
             * EXCLUDE (token_value_new),
             token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }}
-        from numbered_tokens
+        from exploded_tokens
         {% if not allowBlankTokens %}
         where token_value_new != '' and token_value_new is not null
         {% endif %}
