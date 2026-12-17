@@ -73,6 +73,14 @@
     donot_split_tile_column_names)) }}
 {% endmacro %}
 
+{%- macro tile_quote_identifier(name) -%}
+    {%- set q = adapter.quote('x')[0] -%}
+    {%- if name | length >= 2 and name.startswith(q) and name.endswith(q) -%}
+        {{- return(name) -}}
+    {%- endif -%}
+    {{- return(q ~ (name | replace(q, q ~ q)) ~ q) -}}
+{%- endmacro -%}
+
 {%- macro default__Tile(
     relation_name,
     schema,
@@ -93,7 +101,7 @@
     {%- set schema_col_parts = [] -%}
     {%- for field in schema_fields -%}
         {%- if field.name is defined and field.name | trim != '' -%}
-            {%- do schema_col_parts.append(field.name) -%}
+            {%- do schema_col_parts.append(prophecy_basics.tile_quote_identifier(field.name)) -%}
         {%- endif -%}
     {%- endfor -%}
     {%- set schema_cols = schema_col_parts | join(', ') -%}
@@ -123,8 +131,19 @@
 
     {%- set window_order_by_str = order_parts | join(', ')-%}
 
-    {% set group_by_column = groupby_column_names | join(', ') %}
-    {%- set no_split_column = donot_split_tile_column_names | join(', ') -%}
+    {%- set quoted_group_columns = [] -%}
+    {%- for name in groupby_column_names -%}
+        {%- do quoted_group_columns.append(prophecy_basics.tile_quote_identifier(name)) -%}
+    {%- endfor -%}
+    {%- set quoted_no_split_columns = [] -%}
+    {%- for name in donot_split_tile_column_names -%}
+        {%- do quoted_no_split_columns.append(prophecy_basics.tile_quote_identifier(name)) -%}
+    {%- endfor -%}
+    {% set group_by_column = quoted_group_columns | join(', ') %}
+    {%- set no_split_column = quoted_no_split_columns | join(', ') -%}
+    {%- set sum_col = prophecy_basics.tile_quote_identifier(sum_column_name) if sum_column_name != '' else '' -%}
+    {%- set smart_col = prophecy_basics.tile_quote_identifier(smart_tile_column_name) if smart_tile_column_name != '' else '' -%}
+    {%- set manual_col = prophecy_basics.tile_quote_identifier(manual_tile_column_name) if manual_tile_column_name != '' else '' -%}
     {%- set window_stat = 'partition by ' ~ group_by_column -%}
 
     {%- if group_by_column == '' -%}
@@ -140,14 +159,14 @@
             with sorted_data as (
                 select
                     *,
-                    sum({{ sum_column_name }}) over (
+                    sum({{ sum_col }}) over (
                         {% if group_by_column %} partition by {{ group_by_column }} {% endif %}
                     ) as total_sum,
                     row_number() over (
                         {% if group_by_column %} partition by {{ group_by_column }} {% endif %}
-                        order by {% if window_order_by_str == '' %} {{ sum_column_name }}
+                        order by {% if window_order_by_str == '' %} {{ sum_col }}
                                 {% else %}
-                                    {% if isSumColInOrderBy == true %} {{ window_order_by_str }} {% else %} {{ window_order_by_str }}, {{ sum_column_name }} asc {% endif %}
+                                    {% if isSumColInOrderBy == true %} {{ window_order_by_str }} {% else %} {{ window_order_by_str }}, {{ sum_col }} asc {% endif %}
                                 {% endif %}
                     ) as sort_pos
                 from {{ relation_sql }}
@@ -156,7 +175,7 @@
             running_totals as (
                 select
                     *,
-                    sum({{ sum_column_name }}) over (
+                    sum({{ sum_col }}) over (
                         {% if group_by_column %} partition by {{ group_by_column }} {% endif %}
                         order by sort_pos
                         rows between unbounded preceding and current row
@@ -198,15 +217,15 @@
                 from prelim_tiles p
                 join tile_map m
                     on p.prelim_tile = m.prelim_tile
-                    {% if group_by_column %}
-                        and p.{{ group_by_column }} = m.{{ group_by_column }}
-                    {% endif %}
+                    {% for group_col in quoted_group_columns %}
+                        and p.{{ group_col }} = m.{{ group_col }}
+                    {% endfor %}
             ),
 
             final as (
                 select
                     *,
-                    sum({{ sum_column_name }}) over (
+                    sum({{ sum_col }}) over (
                         {% if group_by_column %} partition by {{ group_by_column }}, Tile_Num {% else %} partition by Tile_Num {% endif %}
                     ) as tile_sum,
                     row_number() over (
@@ -299,8 +318,8 @@
             with base as (
                 select
                     *,
-                    avg({{ smart_tile_column_name }}) over ({{ window_stat }}) as mean_val,
-                    stddev_samp({{ smart_tile_column_name }}) over ({{ window_stat }}) as stddev_val
+                    avg({{ smart_col }}) over ({{ window_stat }}) as mean_val,
+                    stddev_samp({{ smart_col }}) over ({{ window_stat }}) as stddev_val
                 from {{ relation_sql }}
             ),
             scored as (
@@ -308,7 +327,7 @@
                     *,
                     case
                         when stddev_val = 0 then 0
-                        else cast(floor( (({{ smart_tile_column_name }} - mean_val) / stddev_val) + 0.5) as int)
+                        else cast(floor( (({{ smart_col }} - mean_val) / stddev_val) + 0.5) as int)
                     end as {{ output_tile_col }}
                 from base
             )
@@ -362,7 +381,7 @@
                             partition by
                         {% endif %}
                         {{ output_tile_col }}
-                        order by {{ smart_tile_column_name }}
+                        order by {{ smart_col }}
                     ) as TileSequence_Num
                 from final_named
 
@@ -375,7 +394,7 @@
                             partition by
                         {% endif %}
                         {{ output_tile_col }}
-                        order by {{ smart_tile_column_name }}
+                        order by {{ smart_col }}
                     ) as TileSequence_Num
                 from scored
             {% endif %}
@@ -383,7 +402,11 @@
         {% endif %}
 
     {%- elif tile_method == 'unique_value_tile' -%}
-        {%- set unique_tile_cols = unique_value_column_name | join(', ') -%}
+        {%- set quoted_unique_columns = [] -%}
+        {%- for name in unique_value_column_name -%}
+            {%- do quoted_unique_columns.append(prophecy_basics.tile_quote_identifier(name)) -%}
+        {%- endfor -%}
+        {%- set unique_tile_cols = quoted_unique_columns | join(', ') -%}
 
         {% if unique_tile_cols == '' %}
             select * from {{ relation_sql }}
@@ -427,7 +450,7 @@
                     *,
                     case
                         {% for i in range(cutoff_list | length) %}
-                            when cast({{ manual_tile_column_name }} as float) <= {{ cutoff_list[i] }} then {{ i }} + 1
+                            when cast({{ manual_col }} as float) <= {{ cutoff_list[i] }} then {{ i }} + 1
                         {% endfor %}
                         else {{ cutoff_list | length }} + 1
                     end as Tile_Num
