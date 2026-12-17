@@ -30,19 +30,19 @@ desc_totals AS (
 ),
 
 checks AS (
-    SELECT 'asc (ascending nulls first): NULL row total should be 20' AS failed_check, 20 AS expected_total, "RunTot_amt" AS actual_total
-    FROM asc_totals WHERE v IS NULL
+    SELECT 'asc (ascending nulls first): NULL row total should be 20' AS failed_check, 20 AS expected_total,
+           (SELECT max("RunTot_amt") FROM asc_totals WHERE v IS NULL) AS actual_total
     UNION ALL
-    SELECT 'asc_nulls_last (ascending nulls last): NULL row total should be 60' AS failed_check, 60 AS expected_total, "RunTot_amt" AS actual_total
-    FROM asc_nulls_last_totals WHERE v IS NULL
+    SELECT 'asc_nulls_last (ascending nulls last): NULL row total should be 60', 60,
+           (SELECT max("RunTot_amt") FROM asc_nulls_last_totals WHERE v IS NULL)
     UNION ALL
-    SELECT 'desc_nulls_first (descending nulls first): NULL row total should be 20' AS failed_check, 20 AS expected_total, "RunTot_amt" AS actual_total
-    FROM desc_nulls_first_totals WHERE v IS NULL
+    SELECT 'desc_nulls_first (descending nulls first): NULL row total should be 20', 20,
+           (SELECT max("RunTot_amt") FROM desc_nulls_first_totals WHERE v IS NULL)
     UNION ALL
-    SELECT 'desc (descending nulls last): NULL row total should be 60' AS failed_check, 60 AS expected_total, "RunTot_amt" AS actual_total
-    FROM desc_totals WHERE v IS NULL
+    SELECT 'desc (descending nulls last): NULL row total should be 60', 60,
+           (SELECT max("RunTot_amt") FROM desc_totals WHERE v IS NULL)
 )
 
 SELECT failed_check, expected_total, actual_total
 FROM checks
-WHERE actual_total != expected_total
+WHERE actual_total IS DISTINCT FROM expected_total

@@ -33,11 +33,13 @@ UNION ALL SELECT 3 AS id, 1 AS v, 30 AS amt
 ) }}
 {% endset %}
 {% set results = run_query(macro_query) %}
-{% for row in results.rows %}
-    {% if row[1] is none and row[3] != expected_total %}
-        {{ exceptions.raise_compiler_error("RunningTotal null ordering test FAILED for sortType '" ~ sort_type ~ "': NULL row total should be " ~ expected_total ~ ", got " ~ row[3]) }}
-    {% endif %}
+{% set null_row_totals = [] %}
+{% for row in results.rows if row[1] is none %}
+    {% do null_row_totals.append(row[3]) %}
 {% endfor %}
+{% if null_row_totals != [expected_total] %}
+    {{ exceptions.raise_compiler_error("RunningTotal null ordering test FAILED for sortType '" ~ sort_type ~ "': expected one NULL row with total " ~ expected_total ~ ", got " ~ null_row_totals) }}
+{% endif %}
 {% endfor %}
 {% endif %}
 
