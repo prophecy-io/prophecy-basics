@@ -412,7 +412,7 @@
             {%- set char_case = prophecy_basics.datamasking_duckdb_char_case(upper_char_substitute, lower_char_substitute, digit_char_substitute, other_char_substitute) -%}
             {%- set mask_expr = "array_to_string([" ~ char_case ~ " for ch in string_split(CAST(" ~ quoted_column ~ " AS VARCHAR), '')], '')" -%}
 
-            {%- set mask_expr = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL ELSE " ~ mask_expr ~ " END" -%}
+            {%- set mask_expr = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL WHEN CAST(" ~ quoted_column ~ " AS VARCHAR) = '' THEN '' ELSE " ~ mask_expr ~ " END" -%}
 
             {%- if masked_column_add_method == "inplace_substitute" -%}
                 {%- do withColumn_clause.append(mask_expr ~ " AS " ~ prophecy_basics.quote_identifier(column)) -%}

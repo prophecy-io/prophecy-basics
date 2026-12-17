@@ -13,7 +13,7 @@
 {% if execute %}
 {% set create_src %}
 CREATE OR REPLACE TEMPORARY TABLE data_masking_mask_src AS
-SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io', 'Ab', 'a-b', 123, 'Ab9#', 'José Ñúñez 42 ٣', 'a\b c'), (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) AS t(id, full_name, email, word, dashed, num, mixed, accented, backslashed)
+SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io', 'Ab', 'a-b', 123, 'Ab9#', 'José Ñúñez 42 ٣', 'a\b c', ''), (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) AS t(id, full_name, email, word, dashed, num, mixed, accented, backslashed, empty_text)
 {% endset %}
 {% do run_query(create_src) %}
 
@@ -258,6 +258,26 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 ) }}) AS masked ORDER BY id
 {% endset %}
 {% do cases.append({"name": "backslash is an other character", "expect": {"backslashed_masked": ["x*x*x", none]}, "sql": macro_query}) %}
+
+-- an empty string stays empty
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['data_masking_mask_src'],
+    column_names=['empty_text'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='*',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_masked',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY id
+{% endset %}
+{% do cases.append({"name": "an empty string stays empty", "expect": {"empty_text_masked": ["", none]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
