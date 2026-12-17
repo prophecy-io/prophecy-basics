@@ -89,3 +89,8 @@ def test_tokenize_column_clashing_with_an_input_column_is_a_warning_in_any_case(
                  outputRootName="part",
                  schema=json.dumps([{"name": "text"}, {"name": "PART2"}])) == [
         ("outputRootName", SeverityLevelEnum.Warning)]
+
+
+def test_split_rows_output_named_token_position_is_a_warning(check):
+    assert check(outputMethod="tokenize", tokenizeOutputMethod="splitRows", outputRootName="Token_Position") == [
+        ("outputRootName", SeverityLevelEnum.Warning)]

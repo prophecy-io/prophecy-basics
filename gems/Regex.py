@@ -495,6 +495,9 @@ class Regex(MacroSpec):
                 diagnostics.append(
                     Diagnostic("component.properties.outputRootName", "Output column name is required and cannot be empty", SeverityLevelEnum.Error))
             if props.tokenizeOutputMethod == "splitRows":
+                if root.casefold() == "token_position":
+                    diagnostics.append(
+                        Diagnostic("component.properties.outputRootName", "Output column name 'token_position' is already used for the token position", SeverityLevelEnum.Warning))
                 output_names = [("outputRootName", root), ("outputRootName", "token_position")]
             else:
                 if props.noOfColumns < 1:
