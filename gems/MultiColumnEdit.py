@@ -236,16 +236,18 @@ class MultiColumnEdit(MacroSpec):
                     )
                 )
 
-            for col in component.properties.columnNames:
-                actual = schema_by_lower.get(col.lower())
-                if actual is not None and col not in schema_names:
-                    diagnostics.append(
-                        Diagnostic(
-                            "component.properties.columnNames",
-                            f"Column '{col}' is called '{actual}' in the input. Select it again.",
-                            SeverityLevelEnum.Error,
+            edits_in_place = not component.properties.changeOutputFieldName
+            if edits_in_place:
+                for col in component.properties.columnNames:
+                    actual = schema_by_lower.get(col.lower())
+                    if actual is not None and col not in schema_names:
+                        diagnostics.append(
+                            Diagnostic(
+                                "component.properties.columnNames",
+                                f"Column '{col}' is called '{actual}' in the input. Select it again.",
+                                SeverityLevelEnum.Error,
+                            )
                         )
-                    )
 
             if component.properties.changeOutputFieldName and len(component.properties.prefixSuffixToBeAdded) > 0:
                 taken = {name.strip().lower() for name in schema_names}
@@ -263,7 +265,7 @@ class MultiColumnEdit(MacroSpec):
                         Diagnostic(
                             "component.properties.prefixSuffixToBeAdded",
                             f"Adding {kind} '{component.properties.prefixSuffixToBeAdded}' gives {shown}, "
-                            f"which another column already has. Choose a different {kind}.",
+                            f"a name another output column also has. Choose a different {kind}.",
                             SeverityLevelEnum.Error,
                         )
                     )

@@ -70,8 +70,8 @@ def test_selection_that_differs_only_in_case_is_an_error_naming_both(validate):
     assert found == ["Column 'Country' is called 'country' in the input. Select it again."]
 
 
-def test_case_only_mismatch_is_an_error_when_renaming_outputs_too(validate):
-    assert errors(validate(["Country"], ["country"], text="new_"), SELECTION)
+def test_case_only_mismatch_is_allowed_when_adding_new_columns(validate):
+    assert errors(validate(["Country"], ["country"], text="new_"), SELECTION) == []
 
 
 def test_exact_match_is_fine(validate):
