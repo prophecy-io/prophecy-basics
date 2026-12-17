@@ -425,6 +425,25 @@ class Sample(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _scalar(raw, default):
+            raw = (raw or "").strip()
+            if not raw:
+                return default
+            try:
+                return ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw
+
+        def _text(raw, default):
+            value = _scalar(raw, default)
+            return value if isinstance(value, str) else raw.strip()
+
+        def _int(raw, default):
+            value = _scalar(raw, default)
+            if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                value = int(value)
+            return value if isinstance(value, int) and not isinstance(value, bool) else default
+
         def _parse_order_columns(raw: str) -> List[OrderByRule]:
             order_list = _parse_py_literal(raw, [])
             return [
@@ -439,20 +458,18 @@ class Sample(MacroSpec):
             ]
 
         data_columns = _parse_py_literal(parametersMap.get("dataColumns"), [])
-        sample_level_selection = (
-            (parametersMap.get("sampleLevelSelection") or "").lstrip("'").rstrip("'")
-        )
+        sample_level_selection = _text(parametersMap.get("sampleLevelSelection"), "")
         if sample_level_selection == "":
             sample_level_selection = "sampleGroup" if data_columns else "sampleDataset"
 
         props = Sample.SampleProperties(
             relation_name=_parse_py_literal(parametersMap.get("relation_name"), []),
-            schema=(parametersMap.get("schema") or "").lstrip("'").rstrip("'"),
+            schema=_text(parametersMap.get("schema"), ""),
             sampleLevelSelection=sample_level_selection,
             dataColumns=data_columns,
-            randomSeed=int(str(parametersMap.get("randomSeed", 1002)).lstrip("'").rstrip("'")),
-            currentModeSelection=(parametersMap.get("currentModeSelection") or "''").lstrip("'").rstrip("'"),
-            numberN=int(str(parametersMap.get("numberN", 80)).lstrip("'").rstrip("'")),
+            randomSeed=_int(parametersMap.get("randomSeed"), 1002),
+            currentModeSelection=_text(parametersMap.get("currentModeSelection"), "firstN"),
+            numberN=_int(parametersMap.get("numberN"), 80),
             orderByColumns=_parse_order_columns(parametersMap.get("orderByColumns")),
         )
         return props
