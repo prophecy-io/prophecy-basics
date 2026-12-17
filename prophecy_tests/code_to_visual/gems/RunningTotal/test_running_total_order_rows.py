@@ -9,9 +9,9 @@ CODE = "{{ prophecy_basics.RunningTotal(['src'], [], ['amount'], 'RunTot_', []) 
 FIELDS = c2v.port_fields([{"name": n, "dataType": "Integer"} for n in ["id", "amount", "created_at"]])
 
 
-def order_row(gem, expression):
+def order_row(gem, expression, sort_type="asc"):
     module = sys.modules[type(gem).__module__]
-    return module.OrderByRule(expression=module.ColumnExpr(expression=expression, format="sql"), sortType="asc")
+    return module.OrderByRule(expression=module.ColumnExpr(expression=expression, format="sql"), sortType=sort_type)
 
 
 def component_and_context(props):
@@ -40,6 +40,16 @@ def test_blank_second_row_is_reported_by_position(reopen):
     assert len(errors) == 1
     assert errors[0].message.startswith("Order row 2 has no column or expression")
     assert "orderByColumns[1]" in errors[0].path
+
+
+def test_blank_row_without_sort_type_is_reported(reopen):
+    gem, props = reopen(CODE)
+    props = replace(props, orderByColumns=[order_row(gem, "", sort_type="")])
+    component, context = component_and_context(props)
+
+    errors = [d for d in gem.validate(context, component) if "orderByColumns" in d.path]
+
+    assert [e.message for e in errors] == ["Order row 1 has no column or expression. Enter one, or remove the row."]
 
 
 def test_filled_rows_have_no_order_row_error(reopen):
