@@ -10,7 +10,7 @@ def call(method):
 def test_quoted_method_loads_without_quotes(reopen, method):
     gem, props = reopen(call(method))
     assert props.count_method == "count_non_null_records"
-    assert "'count_non_null_records'" in gem.apply(props)
+    assert gem.apply(props) == "{{ prophecy_basics.CountRecords(['source'],['name'],'count_non_null_records') }}"
 
 
 def test_missing_method_is_count_all_records(reopen):
