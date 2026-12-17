@@ -16,15 +16,15 @@
     - split_strategy: 'splitColumns' | 'splitRows' | other → SELECT * pass-through.
     - noOfColumns: Number of output pieces for splitColumns.
     - leaveExtraCharLastCol: 'Leave extra in last column' merges overflow into the last column.
-      Databricks (default__) always leaves the extra text in the last column and ignores this
-      argument; bigquery__, snowflake__ and duckdb__ honour it.
+      Databricks (default__) ignores this argument: SPLIT(col, regex, N) always puts the rest of
+      the text into the Nth column. bigquery__, snowflake__ and duckdb__ honour it.
     - splitColumnPrefix, splitColumnSuffix: Name pattern prefix_i_suffix for split columns.
     - splitRowsColumnName: Output token column for splitRows.
 
   Behavior:
     - Split tokens are returned verbatim (no quote stripping / no character replacement).
-    - default__ (Databricks) uses native SPLIT(col, regex, N); the other adapters use
-      REGEXP_REPLACE(col, <delimiter>, '%%DELIM%%') and split on the '%%DELIM%%' sentinel.
+    - default__ (Databricks) uses native SPLIT(col, regex, N); the other adapters replace each
+      delimiter match with a '%%DELIM%%' sentinel and split on it.
 
   Adapter Support:
     - default__ (Spark/Databricks), bigquery__, snowflake__, duckdb__
@@ -45,7 +45,7 @@
     final AS (
         SELECT * EXCEPT(delimiter, num_cols, parts),
             parts[0] AS `c_1_out`, parts[1] AS `c_2_out`,
-            parts[2] AS `c_3_out`, parts[3] AS `c_4_out`
+            parts[2] AS `c_3_out`, parts[3] AS `c_4_out`   -- parts[3] holds the rest of the text
         FROM split_result
     )
     SELECT * FROM final
