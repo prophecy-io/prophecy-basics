@@ -9,6 +9,8 @@ recursive `duckdb__` adapter.
 - order quantities expanded into one row per unit; a quantity of 0 yields no rows
 - weekly billing dates from `payload.start_date` through `payload.end_date`
 - a repayment schedule whose generated `balance` replaces the source `balance` column
+- a condition reading a mixed-case source column through a double-quoted name (`payload."Qty"`)
+- a condition comparing a source column to a single-quoted text literal
 2. **`test_generate_sequence.sql`** - sequences without a source table
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
@@ -22,8 +24,7 @@ mismatch raises a compiler error naming the case.
 
 **Tests pass when they return 0 rows** and raise no error.
 
-Every call passes `max_rows` as a string and keeps quotes out of the expressions, so it
-also round-trips through the code-to-visual tester.
+Every call passes `max_rows` as a string.
 
 ## Running These Tests
 
