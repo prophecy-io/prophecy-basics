@@ -441,32 +441,78 @@ class Regex(MacroSpec):
         diagnostics = super().validate(context, component)
         props = component.properties
 
-        # Check if columnName is provided
-        if not hasattr(props, 'selectedColumnName') or not props.selectedColumnName or len(props.selectedColumnName.strip()) == 0:
+        selected = props.selectedColumnName.strip() if props.selectedColumnName else ""
+        regex = props.regexExpression.strip() if props.regexExpression else ""
+
+        if not selected:
             diagnostics.append(
                 Diagnostic("component.properties.selectedColumnName", "Column Name is required and cannot be empty", SeverityLevelEnum.Error))
 
-        # Check if regexExpression is provided
-        if not hasattr(props, 'regexExpression') or not props.regexExpression or len(props.regexExpression.strip()) == 0:
+        compiled = None
+        if not regex:
             diagnostics.append(
                 Diagnostic("component.properties.regexExpression", "Regex Expression is required and cannot be empty", SeverityLevelEnum.Error))
-
-        # Validate regex pattern
-        if len(props.regexExpression.strip()) > 0:
-            import re
+        else:
             try:
-                re.compile(props.regexExpression)
-            except re.error as e:
+                compiled = re.compile(props.regexExpression)
+            except re.error:
                 diagnostics.append(
                     Diagnostic("component.properties.regexExpression", "Invalid regular expression", SeverityLevelEnum.Error))
 
+        input_columns = None
+        if props.schema:
+            try:
+                input_columns = [column["name"] for column in json.loads(props.schema)]
+            except (ValueError, TypeError, KeyError):
+                pass
+        input_names = {name.casefold() for name in input_columns or []}
 
-        # Validate that columnName exists in input schema
-        if (hasattr(props, 'selectedColumnName') and props.selectedColumnName and
-                hasattr(props, 'schema') and props.schema):
-            if props.selectedColumnName not in props.schema:
+        if selected and input_columns is not None and props.selectedColumnName.casefold() not in input_names:
+            diagnostics.append(
+                Diagnostic("component.properties.selectedColumnName", f"Selected column '{props.selectedColumnName}' is not present in input schema.", SeverityLevelEnum.Error))
+
+        output_names = []
+        if props.outputMethod == "replace":
+            output_names = [("replaceOutputSuffix", (props.selectedColumnName or "") + (props.replaceOutputSuffix or "_replaced"))]
+        elif props.outputMethod == "parse":
+            if compiled is not None and compiled.groups == 0:
                 diagnostics.append(
-                    Diagnostic("component.properties.selectedColumnName", f"Selected column '{props.selectedColumnName}' is not present in input schema.", SeverityLevelEnum.Error))
+                    Diagnostic("component.properties.regexExpression", "Parse needs at least one group in parentheses, for example (\\d+)", SeverityLevelEnum.Error))
+            if not props.parseColumns:
+                diagnostics.append(
+                    Diagnostic("component.properties.parseColumns", "Add at least one column to parse", SeverityLevelEnum.Error))
+            names = [(row.columnName or "").strip() for row in props.parseColumns]
+            if "" in names:
+                diagnostics.append(
+                    Diagnostic("component.properties.parseColumns", "Every parse column needs a name", SeverityLevelEnum.Error))
+            if len({name.casefold() for name in names if name}) < len([name for name in names if name]):
+                diagnostics.append(
+                    Diagnostic("component.properties.parseColumns", "Parse column names should be unique", SeverityLevelEnum.Warning))
+            output_names = [("parseColumns", name) for name in names if name]
+        elif props.outputMethod == "tokenize":
+            root = (props.outputRootName or "").strip()
+            if not root:
+                diagnostics.append(
+                    Diagnostic("component.properties.outputRootName", "Output column name is required and cannot be empty", SeverityLevelEnum.Error))
+            if props.tokenizeOutputMethod == "splitRows":
+                output_names = [("outputRootName", root), ("outputRootName", "token_position")]
+            else:
+                if props.noOfColumns < 1:
+                    diagnostics.append(
+                        Diagnostic("component.properties.noOfColumns", "Number of columns must be at least 1", SeverityLevelEnum.Error))
+                output_names = [("outputRootName", f"{root}{i}") for i in range(1, props.noOfColumns + 1)]
+        elif props.outputMethod == "match":
+            if not (props.matchColumnName or "").strip():
+                diagnostics.append(
+                    Diagnostic("component.properties.matchColumnName", "Output column name is required and cannot be empty", SeverityLevelEnum.Error))
+            output_names = [("matchColumnName", props.matchColumnName or "")]
+
+        reported = set()
+        for path, name in output_names:
+            if name and name.casefold() in input_names and path not in reported:
+                reported.add(path)
+                diagnostics.append(
+                    Diagnostic(f"component.properties.{path}", f"Output column '{name}' has the same name as an input column", SeverityLevelEnum.Warning))
 
         return diagnostics
 
