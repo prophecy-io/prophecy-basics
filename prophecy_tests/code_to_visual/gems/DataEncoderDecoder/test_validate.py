@@ -105,3 +105,14 @@ def test_messages_read_plainly(validate):
         ("component.properties.column_names", "Select at least one column from the input port dataset dropdown")]
     assert validate(column_names=["a", "b"]) == [
         ("component.properties.column_names", "Selected columns a, b are not present in the input schema.")]
+
+
+@pytest.mark.parametrize("scope, key, field", [
+    ("  ", "k", "aes_enc_dec_secretScope_iv"),
+    ("s", "  ", "aes_enc_dec_secretKey_iv"),
+    ("  ", "k", "aes_enc_dec_secretScope_aad"),
+])
+def test_blank_half_of_an_iv_or_aad_pair_is_an_error(validate, scope, key, field):
+    pair = "iv" if field.endswith("_iv") else "aad"
+    errors = validate(**{f"aes_enc_dec_secretScope_{pair}": scope, f"aes_enc_dec_secretKey_{pair}": key})
+    assert [p for p, _ in errors] == [f"component.properties.{field}"]

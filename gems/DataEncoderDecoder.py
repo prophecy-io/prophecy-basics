@@ -622,7 +622,7 @@ class DataEncoderDecoder(MacroSpec):
                     )
                 )
 
-            if aes_enc_dec_secretScope_aad == "" and aes_enc_dec_secretKey_aad != "":
+            if self._is_blank(aes_enc_dec_secretScope_aad) and not self._is_blank(aes_enc_dec_secretKey_aad):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretScope_aad",
@@ -630,7 +630,7 @@ class DataEncoderDecoder(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if aes_enc_dec_secretScope_aad != "" and aes_enc_dec_secretKey_aad == "":
+            if not self._is_blank(aes_enc_dec_secretScope_aad) and self._is_blank(aes_enc_dec_secretKey_aad):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretKey_aad",
@@ -639,7 +639,7 @@ class DataEncoderDecoder(MacroSpec):
                     )
                 )
 
-            if aes_enc_dec_secretScope_iv == "" and aes_enc_dec_secretKey_iv != "":
+            if self._is_blank(aes_enc_dec_secretScope_iv) and not self._is_blank(aes_enc_dec_secretKey_iv):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretScope_iv",
@@ -647,7 +647,7 @@ class DataEncoderDecoder(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if aes_enc_dec_secretScope_iv != "" and aes_enc_dec_secretKey_iv == "":
+            if not self._is_blank(aes_enc_dec_secretScope_iv) and self._is_blank(aes_enc_dec_secretKey_iv):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretKey_iv",
