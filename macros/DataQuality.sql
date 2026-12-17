@@ -501,7 +501,7 @@ from dq_result
 
 {# Matches when the whole text matches the pattern, not just part of it. #}
 {% macro default__data_quality_full_match(text_expr, pattern) -%}
-    {{ return(text_expr ~ ' rlike ' ~ adapter.dispatch('data_quality_quote', 'prophecy_basics')('^(?:' ~ pattern ~ ')$')) }}
+    {{ return(text_expr ~ ' rlike ' ~ adapter.dispatch('data_quality_quote', 'prophecy_basics')('^(?:' ~ pattern ~ ')\\z')) }}
 {%- endmacro %}
 
 {% macro duckdb__data_quality_full_match(text_expr, pattern) -%}
