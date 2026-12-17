@@ -128,7 +128,7 @@ class WeightedAverage(MacroSpec):
                 )
             )
 
-        group_names = [c.strip().lower() for c in component.properties.groupByColumnNames]
+        group_names = [c.lower() for c in component.properties.groupByColumnNames]
         output_name = (component.properties.outputFieldName or "").strip()
         if output_name and output_name.lower() in group_names:
             diagnostics.append(
@@ -141,7 +141,7 @@ class WeightedAverage(MacroSpec):
 
         seen = set()
         for name in component.properties.groupByColumnNames:
-            key = name.strip().lower()
+            key = name.lower()
             if key in seen:
                 diagnostics.append(
                     Diagnostic(
