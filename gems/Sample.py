@@ -259,6 +259,20 @@ class Sample(MacroSpec):
                                 ).bindProperty("randomSeed")
                             )
                         )
+                        .otherwise(
+                            Condition()
+                            .ifEqual(
+                                PropExpr("component.properties.currentModeSelection"),
+                                StringExpr("oneInN"),
+                            )
+                            .then(
+                                Step().addElement(
+                                    NumberBox(
+                                        "Random Seed for Sample", placeholder=1002
+                                    ).bindProperty("randomSeed")
+                                )
+                            )
+                        )
                     )
                 )
             )
