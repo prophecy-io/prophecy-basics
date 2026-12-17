@@ -34,3 +34,13 @@ cases:
     properties: { functionType: NominalRate, effectRateCol: effect_rate, nperyCol: npery }
   - name: expression_input
     properties: { functionType: PMT, rateCol: rate / 12, nperCol: nper * 12, pvCol: pv, fvCol: "0" }
+  - name: quote_in_column
+    properties: { functionType: FV, rateCol: "it's", nperCol: nper, pmtCol: pmt, pvCol: pv }
+  - name: backslash_in_expression
+    properties: { functionType: FV, rateCol: rate, nperCol: "length(regexp_replace(x, '\\d', ''))", pmtCol: pmt, pvCol: pv }
+  - name: quote_in_date_expression
+    properties: { functionType: XNPV, rateCol: rate, valueColumns: [cf0, cf1], dateColumns: ["cast(d0 || '-01' as date)", d1] }
+  - name: quote_in_output_name
+    properties: { functionType: FV, outputColumn: "o'k", rateCol: rate, nperCol: nper, pmtCol: pmt, pvCol: pv }
+  - name: value_wrapped_in_quotes
+    properties: { functionType: FV, rateCol: "'0.05'", nperCol: nper, pmtCol: pmt, pvCol: pv }
