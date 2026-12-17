@@ -40,9 +40,10 @@ def test_reopened_code_shows_what_was_typed(reopen, typed):
     assert reopened.replacementText == typed
 
 
-def test_saved_state_keeps_a_regex_wrapped_in_quotes(reopen, saved_state):
+@pytest.mark.parametrize("typed", ["'[a-z]+'", "O'Neil\\1", "\\b[A-Z]{2,}\\b", "a\\\\b", "first\nsecond"])
+def test_saved_state_keeps_raw_values_unchanged(reopen, saved_state, typed):
     gem, props = reopen(ORDINARY_CALL)
-    typed = replace(props, regexExpression="'[a-z]+'", replacementText="O'Neil\\1")
+    typed = replace(props, regexExpression=typed, replacementText=typed)
     assert saved_state.load(gem, saved_state.unload(gem, typed)) == typed
 
 
