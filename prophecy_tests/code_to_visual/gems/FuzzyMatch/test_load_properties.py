@@ -1,5 +1,4 @@
 """FuzzyMatch: loadProperties accepts hand-written calls and saved state keeps every match field."""
-import json
 from dataclasses import replace
 
 MATCH = "[{'columnName': 'name', 'matchFunction': 'name'}]"
@@ -44,6 +43,12 @@ def test_record_id_with_a_quote_is_written_so_it_loads_back(reopen):
     assert "'o\\'id'" in code
     _, reloaded = reopen(code)
     assert reloaded.recordIdCol == "o'id"
+
+
+def test_record_id_with_a_backslash_is_written_so_it_loads_back(reopen):
+    gem, props = reopen(NO_OPTIONAL_ARGS)
+    _, reloaded = reopen(gem.apply(replace(props, recordIdCol="a\\b")))
+    assert reloaded.recordIdCol == "a\\b"
 
 
 def test_saved_state_keeps_match_fields_when_one_has_no_column(reopen, saved_state):
