@@ -17,8 +17,9 @@ def build(props, slug="in0"):
     from prophecy.cb.sql.SqlContext import NodeConnection, SqlContext, SqlGraph
 
     port = NodePort(id="in0", slug=slug, schema=json.dumps({"fields": FIELDS}))
+    out = NodePort(id="out0", slug="out")
     component = Component(id="c1", component="Imputation", metadata=SqlNodeMetadata(label="Imputation"),
-                          ports=NodePorts(inputs=[port], outputs=[]), properties=props)
+                          ports=NodePorts(inputs=[port], outputs=[out]), properties=props)
     context = SqlContext(
         graph=SqlGraph(
             connections=[NodeConnection(id="k", source="n0", sourcePort="out0", target="c1", targetPort="in0")],
@@ -40,3 +41,7 @@ def test_schema_and_relation_come_from_the_input_port(reopen, refresh, slug, rel
     assert after.relation_name == relation
     for name in USER_PROPS:
         assert getattr(after, name) == getattr(props, name)
+    [out] = result.ports.outputs
+    if hasattr(out, "incomingAliases"):
+        assert out.incomingAliases == relation
+        assert out.description == "Values -1 in age replaced with the mode"
