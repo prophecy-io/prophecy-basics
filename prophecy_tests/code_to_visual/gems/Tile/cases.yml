@@ -17,3 +17,7 @@ cases:
     properties: { tile_method: unique_value_tile, unique_value_column_name: [city] }
   - name: manual_cutoffs
     properties: { tile_method: manual_tile, manual_tile_column_name: amount, manual_tiles_cutoff: "100,500,1000" }
+  - name: equal_sum_quoted_column
+    properties: { tile_method: equal_sum_tile, number_of_tiles: "4", sum_column_name: "Feb' 24" }
+  - name: manual_backslash_column
+    properties: { tile_method: manual_tile, manual_tile_column_name: "back\\slash", manual_tiles_cutoff: "10" }

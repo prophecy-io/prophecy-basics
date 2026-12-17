@@ -1,5 +1,7 @@
 [
   { "name": "id", "dataType": "Integer" },
   { "name": "city", "dataType": "String" },
-  { "name": "amount", "dataType": "Double" }
+  { "name": "amount", "dataType": "Double" },
+  { "name": "Feb' 24", "dataType": "Double" },
+  { "name": "back\\slash", "dataType": "Double" }
 ]

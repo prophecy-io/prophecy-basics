@@ -467,6 +467,14 @@ class Tile(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _parse_string(name):
+            raw = parametersMap.get(name) or "''"
+            try:
+                value = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw.lstrip("'").rstrip("'")
+            return value if isinstance(value, str) else raw.lstrip("'").rstrip("'")
+
         def _parse_order_columns(raw: str) -> List[OrderByRule]:
             order_list = _parse_py_literal(raw, [])
             return [
@@ -481,7 +489,6 @@ class Tile(MacroSpec):
             ]
 
         raw_rel = parametersMap.get("relation_name") or "[]"
-        raw_schema = parametersMap.get("schema") or ""
         raw_order = parametersMap.get("orderByColumns") or "[]"
         raw_group = parametersMap.get("groupby_column_names") or "[]"
         raw_unique = parametersMap.get("unique_value_column_name") or "[]"
@@ -489,21 +496,17 @@ class Tile(MacroSpec):
 
         return Tile.TileProperties(
             relation_name=_parse_py_literal(raw_rel, []),
-            schema=raw_schema.lstrip("'").rstrip("'"),
+            schema=_parse_string("schema"),
             orderByColumns=_parse_order_columns(raw_order),
             groupby_column_names=_parse_py_literal(raw_group, []),
             unique_value_column_name=_parse_py_literal(raw_unique, []),
-            tile_method=(parametersMap.get("tile_method") or "''").lstrip("'").rstrip("'"),
-            number_of_tiles=(parametersMap.get("number_of_tiles") or "''").lstrip("'").rstrip("'"),
-            sum_column_name=(parametersMap.get("sum_column_name") or "''").lstrip("'").rstrip("'"),
-            smart_tile_column_name=(parametersMap.get("smart_tile_column_name") or "''").lstrip("'").rstrip("'"),
-            column_output_method_smartTile=parametersMap.get(
-                "column_output_method_smartTile", "''"
-            ).lstrip("'").rstrip("'"),
-            manual_tile_column_name=parametersMap.get(
-                "manual_tile_column_name", "''"
-            ).lstrip("'").rstrip("'"),
-            manual_tiles_cutoff=(parametersMap.get("manual_tiles_cutoff") or "''").lstrip("'").rstrip("'"),
+            tile_method=_parse_string("tile_method"),
+            number_of_tiles=_parse_string("number_of_tiles"),
+            sum_column_name=_parse_string("sum_column_name"),
+            smart_tile_column_name=_parse_string("smart_tile_column_name"),
+            column_output_method_smartTile=_parse_string("column_output_method_smartTile"),
+            manual_tile_column_name=_parse_string("manual_tile_column_name"),
+            manual_tiles_cutoff=_parse_string("manual_tiles_cutoff"),
             donot_split_tile_column_names=_parse_py_literal(raw_donot_split, []),
         )
 
