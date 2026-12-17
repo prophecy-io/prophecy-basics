@@ -119,15 +119,6 @@ class WeightedAverage(MacroSpec):
                 )
             )
 
-        if not (component.properties.outputFieldName or "").strip():
-            diagnostics.append(
-                Diagnostic(
-                    "properties.outputFieldName",
-                    "Output field name is required.",
-                    SeverityLevelEnum.Error,
-                )
-            )
-
         group_names = [c.lower() for c in component.properties.groupByColumnNames]
         output_name = (component.properties.outputFieldName or "").strip()
         if output_name and output_name.lower() in group_names:
@@ -151,6 +142,15 @@ class WeightedAverage(MacroSpec):
                     )
                 )
             seen.add(key)
+
+        if not (component.properties.outputFieldName or "").strip():
+            diagnostics.append(
+                Diagnostic(
+                    "properties.outputFieldName",
+                    "Output field name is required.",
+                    SeverityLevelEnum.Error,
+                )
+            )
 
         try:
             schema_js = json.loads(component.properties.schema or "[]")
