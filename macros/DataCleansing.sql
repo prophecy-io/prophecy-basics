@@ -160,6 +160,10 @@
     {# ───────────── 3) Build per-column override expressions ───────────── #}
     {% set override_map = {} %}
 
+    {% set escaped_null_text = (replaceNullTextWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+    {% set escaped_null_date = (replaceNullDateWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+    {% set escaped_null_time = (replaceNullTimeWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+
     {% for col_name in columnNames %}
         {% set lookup_key = col_name | lower %}
         {% set actual_name = col_name_map.get(lookup_key, col_name) %}
@@ -175,7 +179,7 @@
         {# string rules #}
         {% if base_type == "string" %}
             {% if replaceNullTextFields %}
-                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
+                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ escaped_null_text ~ "')" %}
             {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
@@ -207,10 +211,10 @@
 
         {# date / timestamp null replacement #}
         {% if base_type == 'date' and replaceNullDateFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ escaped_null_date ~ "')" %}
         {% endif %}
         {% if base_type == 'timestamp' and replaceNullTimeFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ escaped_null_time ~ "')" %}
         {% endif %}
 
         {# final cast back to original dtype; store override #}
@@ -302,6 +306,10 @@
         {%- endfor -%}
         {%- set numeric_types = ["number", "float"] -%}
 
+        {%- set escaped_null_text = (replaceNullTextWith | string).replace('\\', '\\\\').replace("'", "\\'") -%}
+        {%- set escaped_null_date = (replaceNullDateWith | string).replace('\\', '\\\\').replace("'", "\\'") -%}
+        {%- set escaped_null_time = (replaceNullTimeWith | string).replace('\\', '\\\\').replace("'", "\\'") -%}
+
         {{ log(col_type_map, info = True) }}
         {%- for col_name in columnNames -%}
             {%- set lookup_key = col_name | lower -%}
@@ -319,7 +327,7 @@
             {%- if base_type == "string" -%}
 
                 {%- if replaceNullTextFields -%}
-                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" -%}
+                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ escaped_null_text ~ "')" -%}
                 {%- endif -%}
 
                 {%- if trimWhiteSpace -%}
@@ -362,13 +370,13 @@
 
             {%- if base_type == "date" -%}
                 {%- if replaceNullDateFields -%}
-                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" -%}
+                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ escaped_null_date ~ "')" -%}
                 {%- endif -%}
             {%- endif -%}
 
             {%- if base_type == "timestamp" -%}
                 {%- if replaceNullTimeFields -%}
-                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" -%}
+                    {%- set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ escaped_null_time ~ "')" -%}
                 {%- endif -%}
             {%- endif -%}
 
@@ -484,6 +492,10 @@
     {# ───────────── 3) Build per-column override expressions ───────────── #}
     {% set override_map = {} %}
 
+    {% set escaped_null_text = (replaceNullTextWith | string).replace("'", "''") %}
+    {% set escaped_null_date = (replaceNullDateWith | string).replace("'", "''") %}
+    {% set escaped_null_time = (replaceNullTimeWith | string).replace("'", "''") %}
+
     {% for col_name in columnNames %}
         {% set lookup_key = col_name | lower %}
         {% set actual_name = col_name_map.get(lookup_key, col_name) %}
@@ -499,7 +511,7 @@
         {# string rules #}
         {% if base_type == "string" %}
             {% if replaceNullTextFields %}
-                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
+                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ escaped_null_text ~ "')" %}
             {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
@@ -535,10 +547,10 @@
 
         {# date / timestamp null replacement #}
         {% if base_type == 'date' and replaceNullDateFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ escaped_null_date ~ "')" %}
         {% endif %}
         {% if base_type == 'timestamp' and replaceNullTimeFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", CAST('" ~ replaceNullTimeWith ~ "' AS TIMESTAMP))" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", CAST('" ~ escaped_null_time ~ "' AS TIMESTAMP))" %}
         {% endif %}
 
         {# final cast back to original dtype; store override #}
@@ -628,6 +640,10 @@
     {# ───────────── 3) Build per-column override expressions ───────────── #}
     {% set override_map = {} %}
 
+    {% set escaped_null_text = (replaceNullTextWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+    {% set escaped_null_date = (replaceNullDateWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+    {% set escaped_null_time = (replaceNullTimeWith | string).replace('\\', '\\\\').replace("'", "\\'") %}
+
     {% for col_name in columnNames %}
         {% set lookup_key = col_name | lower %}
         {% set actual_name = col_name_map.get(lookup_key, col_name) %}
@@ -643,7 +659,7 @@
         {# string rules #}
         {% if base_type == "string" %}
             {% if replaceNullTextFields %}
-                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
+                {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ escaped_null_text ~ "')" %}
             {% endif %}
             {% if trimWhiteSpace %}
                 {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
@@ -675,15 +691,15 @@
 
         {# date null replacement #}
         {% if base_type == 'date' and replaceNullDateFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ escaped_null_date ~ "')" %}
         {% endif %}
 
         {# timestamp / datetime null replacement #}
         {% if base_type == 'timestamp' and replaceNullTimeFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ escaped_null_time ~ "')" %}
         {% endif %}
         {% if base_type == 'datetime' and replaceNullTimeFields %}
-            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATETIME '" ~ replaceNullTimeWith ~ "')" %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATETIME '" ~ escaped_null_time ~ "')" %}
         {% endif %}
 
         {# BigQuery requires FLOAT64, not FLOAT #}
