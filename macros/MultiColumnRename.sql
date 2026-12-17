@@ -66,6 +66,42 @@
 {% endmacro %}
 
 
+{% macro _mcr_output_columns(schema, columnNames, renamed_by_column) %}
+    {%- set schema_names = [] -%}
+    {%- for col_name_val in schema -%}
+        {%- do schema_names.append(prophecy_basics.unquote_identifier(col_name_val)) -%}
+    {%- endfor -%}
+    {%- set selected_names = [] -%}
+    {%- for column in columnNames -%}
+        {%- do selected_names.append(prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim)) -%}
+    {%- endfor -%}
+    {%- set claimed = [] -%}
+    {%- set output_columns = [] -%}
+    {%- for col_name_val in schema -%}
+        {%- set schema_name = schema_names[loop.index0] -%}
+        {%- set match = {"column": none} -%}
+        {%- if schema_name in renamed_by_column and schema_name not in claimed -%}
+            {%- do match.update({"column": schema_name}) -%}
+        {%- else -%}
+            {%- for column in selected_names -%}
+                {%- if column | upper == schema_name | upper and column not in schema_names and column not in claimed -%}
+                    {%- do match.update({"column": column}) -%}
+                    {%- break -%}
+                {%- endif -%}
+            {%- endfor -%}
+        {%- endif -%}
+
+        {%- if match.column is not none -%}
+            {%- do claimed.append(match.column) -%}
+            {%- do output_columns.append(renamed_by_column[match.column]) -%}
+        {%- else -%}
+            {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{ return(output_columns) }}
+{% endmacro %}
+
+
 {% macro default__MultiColumnRename(
     relation_name,
     columnNames,
@@ -75,7 +111,7 @@
     editWith = '',
     customExpression='')
 %}
-    {%- set renamed_columns = [] -%}
+    {%- set renamed_columns = {} -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
@@ -93,31 +129,13 @@
                 {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
         
-        {%- do renamed_columns.append(renamed_column) -%}
-    {%- endfor -%}
-
-    {# Get the schema of cleansed data #}
-    {%- set output_columns = [] -%}
-    {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {# Split on 'AS' to get the orig column name; assumes expression contains "AS" #}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-            
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}    
-            {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
+        {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
+        {%- if selected_name not in renamed_columns -%}
+            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
         {%- endif -%}
     {%- endfor -%}
+
+    {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 
     select 
         {{ output_columns | join(',\n    ') }}
@@ -135,7 +153,7 @@
     editWith = '',
     customExpression='')
 %}
-    {%- set renamed_columns = [] -%}
+    {%- set renamed_columns = {} -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
@@ -153,29 +171,13 @@
                 {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
 
-        {%- do renamed_columns.append(renamed_column) -%}
-    {%- endfor -%}
-
-    {%- set output_columns = [] -%}
-    {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}
-            {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
+        {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
+        {%- if selected_name not in renamed_columns -%}
+            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
         {%- endif -%}
     {%- endfor -%}
+
+    {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 
     select
         {{ output_columns | join(',\n    ') }}
@@ -191,7 +193,7 @@
     editWith = '',
     customExpression='')
 %}
-    {%- set renamed_columns = [] -%}
+    {%- set renamed_columns = {} -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
@@ -209,31 +211,13 @@
                 {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
         
-        {%- do renamed_columns.append(renamed_column) -%}
-    {%- endfor -%}
-
-    {# Get the schema of cleansed data #}
-    {%- set output_columns = [] -%}
-    {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {# Split on 'AS' to get the orig column name; assumes expression contains "AS" #}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-            
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}    
-            {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
+        {%- set selected_name = prophecy_basics.unquote_identifier(prophecy_basics.quote_identifier(column) | trim) -%}
+        {%- if selected_name not in renamed_columns -%}
+            {%- do renamed_columns.update({selected_name: renamed_column}) -%}
         {%- endif -%}
     {%- endfor -%}
+
+    {%- set output_columns = prophecy_basics._mcr_output_columns(schema, columnNames, renamed_columns) -%}
 
     select 
         {{ output_columns | join(',\n    ') }}
