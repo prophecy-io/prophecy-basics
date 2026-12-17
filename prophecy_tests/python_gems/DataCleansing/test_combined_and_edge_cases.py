@@ -49,3 +49,21 @@ def test_empty_dataframe(spark, create_gem):
 
     assert result.count() == 0
     assert result.columns == empty_df.columns
+
+
+def test_trim_applies_after_collapsing_whitespace(spark, create_gem):
+    """Trim runs after whitespace runs are collapsed, so no space is left at the ends."""
+    schema = StructType([StructField("text", StringType(), True)])
+    df = spark.createDataFrame([("\t a   b\n ",), ("  x  ",), (None,)], schema)
+
+    gem = create_gem(
+        columnNames=["text"],
+        trimWhiteSpace=True,
+        removeTabsLineBreaksAndDuplicateWhitespace=True
+    )
+    result = gem.applyPython(spark, df)
+
+    rows = result.collect()
+    assert rows[0].text == "a b"
+    assert rows[1].text == "x"
+    assert rows[2].text is None
