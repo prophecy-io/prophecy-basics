@@ -281,7 +281,7 @@ class Tile(MacroSpec):
             )
             return diagnostics
         schema_js = json.loads(component.properties.schema)
-        input_types = {col["name"]: col["dataType"] for col in schema_js}
+        input_types = {col["name"].lower(): col["dataType"] for col in schema_js}
         props = component.properties
         method = props.tile_method
 
@@ -293,7 +293,7 @@ class Tile(MacroSpec):
             generated = list(self.GENERATED_COLUMNS[method])
             if method == "smart_tile" and props.column_output_method_smartTile != "no_output_column_smartTile":
                 generated += self.SMART_TILE_LABEL_COLUMNS
-            input_names = {name.lower(): name for name in input_types}
+            input_names = {col["name"].lower(): col["name"] for col in schema_js}
             for name in generated:
                 if name.lower() in input_names:
                     diagnostics.append(
@@ -362,21 +362,21 @@ class Tile(MacroSpec):
 
     def _check_numeric_column(self, diagnostics, prop, column, empty_message, label, input_types):
         path = f"component.properties.{prop}"
-        if column == "":
+        if not column:
             diagnostics.append(Diagnostic(path, empty_message, SeverityLevelEnum.Error))
-        elif column not in input_types:
+        elif column.lower() not in input_types:
             diagnostics.append(
                 Diagnostic(path, f"Column '{column}' is not in the input. Choose another column.", SeverityLevelEnum.Error)
             )
         else:
-            data_type = input_types[column]
+            data_type = input_types[column.lower()]
             if data_type.split("(")[0].strip() not in self.NUMERIC_TYPES:
                 diagnostics.append(
                     Diagnostic(path, f"The {label} must be numeric; '{column}' is {data_type}.", SeverityLevelEnum.Error)
                 )
 
     def _check_columns_exist(self, diagnostics, prop, columns, input_types):
-        missing = [col for col in columns if col not in input_types]
+        missing = [col for col in columns if col.lower() not in input_types]
         if missing:
             diagnostics.append(
                 Diagnostic(

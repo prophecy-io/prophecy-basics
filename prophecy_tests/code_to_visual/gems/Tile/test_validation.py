@@ -111,3 +111,26 @@ def test_input_column_used_only_by_another_method_is_fine(project):
 def test_unknown_method_is_an_error(project):
     got = messages(project, "component.properties.tile_method", tile_method="bogus")
     assert got == ["Choose a tiling method."]
+
+
+def test_column_names_are_matched_case_insensitively(project):
+    assert all_errors(project, tile_method="equal_sum_tile", number_of_tiles="4", sum_column_name="AMOUNT") == []
+
+
+def test_group_by_names_are_matched_case_insensitively(project):
+    assert all_errors(project, tile_method="unique_value_tile", unique_value_column_name=["city"],
+                      groupby_column_names=["CITY"]) == []
+
+
+def test_input_column_named_like_a_generated_column_in_unique_tile_is_an_error(project):
+    fields = FIELDS + c2v.port_fields([{"name": "Tile_SequenceNum", "dataType": "Integer"}])
+    got = messages(project, "component.properties.tile_method", fields=fields,
+                   tile_method="unique_value_tile", unique_value_column_name=["city"])
+    assert got == ["The input already has a column named Tile_SequenceNum, which this tiling method adds. "
+                   "Rename it before this gem."]
+
+
+def test_none_sum_column_is_treated_as_empty(project):
+    got = messages(project, "component.properties.sum_column_name",
+                   tile_method="equal_sum_tile", number_of_tiles="4", sum_column_name=None)
+    assert got == ["Select the column to sum."]
