@@ -272,6 +272,10 @@ class MultiColumnEdit(MacroSpec):
         items = [str(i) for i in (items or []) if str(i).strip()]
         return ", ".join(items[:3]) + (f" +{len(items) - 3} more" if len(items) > 3 else "")
 
+    @staticmethod
+    def _single_quoted_literal(value: str) -> str:
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
     def apply(self, props: MultiColumnEditProperties) -> str:
 
         # Get existing column names
@@ -294,8 +298,8 @@ class MultiColumnEdit(MacroSpec):
             str(allColumnNames),
             str(props.columnNames),
             str(props.changeOutputFieldName).lower(),
-            "'" + props.prefixSuffixOption + "'",
-            "'" + props.prefixSuffixToBeAdded + "'",
+            self._single_quoted_literal(props.prefixSuffixOption),
+            self._single_quoted_literal(props.prefixSuffixToBeAdded),
         ]
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
@@ -351,8 +355,19 @@ class MultiColumnEdit(MacroSpec):
                     return _jinja_string_literal(raw)
                 except ValueError:
                     pass
-                return raw.lstrip('"').rstrip('"')
+                if raw.startswith('"'):
+                    return raw.lstrip('"').rstrip('"')
+                return "{{ " + raw + " }}"
             return raw
+
+        def _affix(name):
+            raw = parametersMap.get(name)
+            if not _is_quoted(parametersMap.get("prefixSuffixOption")):
+                return raw
+            try:
+                return _jinja_string_literal(raw)
+            except ValueError:
+                return raw.lstrip("'").rstrip("'")
 
         return MultiColumnEdit.MultiColumnEditProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
@@ -361,8 +376,8 @@ class MultiColumnEdit(MacroSpec):
             expressionToBeApplied=_expression(),
             changeOutputFieldName=parametersMap.get("changeOutputFieldName").lower()
             == "true",
-            prefixSuffixOption=parametersMap.get('prefixSuffixOption').lstrip("'").rstrip("'"),
-            prefixSuffixToBeAdded=parametersMap.get('prefixSuffixToBeAdded').lstrip("'").rstrip("'"),
+            prefixSuffixOption=_affix("prefixSuffixOption"),
+            prefixSuffixToBeAdded=_affix("prefixSuffixToBeAdded"),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
