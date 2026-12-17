@@ -52,3 +52,8 @@ def test_properties_with_unset_samples_reopen_without_crashing(reopen, saved_sta
     props = replace(props, sampleRecord=None, sampleSchema=None)
     loaded = saved_state.load(gem, saved_state.unload(gem, props))
     assert loaded == replace(props, sampleRecord="", sampleSchema="")
+
+
+def test_older_call_with_a_backslash_escape_reopens_as_jinja_reads_it(reopen):
+    _, props = reopen("{{ prophecy_basics.XMLParse(['source'], 'xml_col', 'parseFromSampleRecord', '<p>a\\tb</p>', '') }}")
+    assert props.sampleRecord == "<p>a\tb</p>"

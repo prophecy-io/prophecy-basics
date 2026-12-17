@@ -1,9 +1,18 @@
 -- Test: XMLParse macro with quotes in the sample record and the schema (Databricks SQL)
 -- The sample record has an apostrophe in text and a single-quoted attribute; the schema has a quoted COMMENT.
--- Both must reach Spark intact, so the parsed values equal the originals (attribute x becomes field _x).
+-- A third case has a backslash in the sample record and the data.
+-- All must reach Spark intact, so the parsed values equal the originals (attribute x becomes field _x).
 
 WITH test_data AS (
     SELECT 1 AS id, '<a x=\'1\'><name>O\'Brien</name></a>' AS xml_col
+),
+
+backslash_data AS (
+    SELECT 1 AS id, '<a><p>C:\\tmp</p></a>' AS xml_col
+),
+
+parsed_with_backslash AS (
+    {{ prophecy_basics.XMLParse(['backslash_data'], 'xml_col', 'parseFromSampleRecord', '<a><p>C:\\tmp</p></a>', '') }}
 ),
 
 parsed_from_sample AS (
@@ -32,3 +41,12 @@ SELECT
 FROM parsed_from_schema
 WHERE xml_col_parsed._x IS DISTINCT FROM '1'
    OR xml_col_parsed.name IS DISTINCT FROM 'O\'Brien'
+
+UNION ALL
+
+SELECT
+    'XMLParse sample record with backslash test failed' AS test_name,
+    NULL AS actual_x,
+    xml_col_parsed.p AS actual_name
+FROM parsed_with_backslash
+WHERE xml_col_parsed.p IS DISTINCT FROM 'C:\\tmp'
