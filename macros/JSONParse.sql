@@ -66,6 +66,11 @@
 {% endmacro %}
 
 
+{%- macro _JSONParse_backtick(name) -%}
+    {{ return("`" ~ (name | string | replace("`", "``")) ~ "`") }}
+{%- endmacro -%}
+
+
 {%- macro _JSONParse_vertical_methods() -%}
     {{ return(['output_single_string_field', 'output_datatype_specific_field', 'output_unnest_json_field', 'output_flatten_array']) }}
 {%- endmacro -%}
@@ -98,8 +103,8 @@
         select * from {{ relation_list | join(', ') }}
 
     {%- else -%}
-        {%- set quoted_col = "`" ~ columnName ~ "`" -%}
-        {%- set alias_col = "`" ~ columnName ~ "_parsed`" -%}
+        {%- set quoted_col = prophecy_basics._JSONParse_backtick(columnName) -%}
+        {%- set alias_col = prophecy_basics._JSONParse_backtick(columnName ~ '_parsed') -%}
 
         {%- if parsingMethod == 'parseFromSchema' -%}
             select
@@ -139,16 +144,22 @@
         {% set array_condition = 'AND try_cast(value as array<variant>) is not null ' %}
       {%- endif -%}
 
+      {%- set json_col = prophecy_basics._JSONParse_backtick(json_column) -%}
+      {%- set carried_cols = [] -%}
+      {%- for col in remaining_cols.split(',') | map('trim') | reject('equalto', '') -%}
+          {#- hand-written calls may already quote their columns -#}
+          {%- do carried_cols.append(col if col.startswith('`') and col.endswith('`') else prophecy_basics._JSONParse_backtick(col)) -%}
+      {%- endfor -%}
       {%- set remaining_cols_param = "" -%}
-      {%- if remaining_cols != "" -%}
-          {%- set remaining_cols_param = remaining_cols ~ ", " -%}
+      {%- if carried_cols -%}
+          {%- set remaining_cols_param = carried_cols | join(", ") ~ ", " -%}
       {%- endif -%}
 
       {#- Record column: numbers the input records 1, 2, 3, ... so the flattened rows can be traced back to their record -#}
       {%- set record_id_col = '`index`' -%}
       {#- index goes first so the output starts with Record, index -#}
       {%- set remaining_cols_final_cols = record_id_col ~ ', ' ~ remaining_cols_param -%}
-      {%- set remaining_cols_param = 'row_number() over(order by ' ~ json_column ~ ') AS ' ~ record_id_col ~ ', ' ~ remaining_cols_param -%}
+      {%- set remaining_cols_param = 'row_number() over(order by ' ~ json_col ~ ') AS ' ~ record_id_col ~ ', ' ~ remaining_cols_param -%}
 
       {%- set recurse_max_level_cond = '' -%}
       {%- set recurse_limit = (max_recurse_limit or '') | string | trim -%}
@@ -163,7 +174,7 @@
       WITH RECURSIVE json_flatten_levels{{ recurse_max_level_cond }} AS (
       -- Base case: start from the root struct/array, at depth 0
       SELECT {{ remaining_cols_param }} '' as path, '' as op_path,
-      try_parse_json({{ json_column }}) AS value, try_parse_json({{ json_column }}) as parsed_variant_js,
+      try_parse_json({{ json_col }}) AS value, try_parse_json({{ json_col }}) as parsed_variant_js,
       0 AS depth
       FROM {{ model }}
       UNION ALL
@@ -207,7 +218,7 @@
 
       {#- Record column: numbers every output row 1, 2, 3, ... (ordered by input record, then position in it) -#}
       {%- if JSONParse_method == 'output_flatten_array' -%}
-        {%- set record_order = record_id_col ~ ', ' ~ json_column ~ '_idx' -%}
+        {%- set record_order = record_id_col ~ ', ' ~ prophecy_basics._JSONParse_backtick(json_column ~ '_idx') -%}
       {%- else -%}
         {%- set record_order = record_id_col ~ ', JSON_Name' -%}
       {%- endif -%}
@@ -230,10 +241,10 @@
         from all_levels_cte
 
       {%- elif JSONParse_method == 'output_flatten_array' -%}
-        select {{ remaining_cols_final_cols }} value::string as {{ json_column }}_flatten, try_cast(substring(path, 2, length(path)-2) as int) + 1 as {{ json_column }}_idx from all_levels_cte
+        select {{ remaining_cols_final_cols }} value::string as {{ prophecy_basics._JSONParse_backtick(json_column ~ '_flatten') }}, try_cast(substring(path, 2, length(path)-2) as int) + 1 as {{ prophecy_basics._JSONParse_backtick(json_column ~ '_idx') }} from all_levels_cte
           UNION ALL
         {# rows that are not arrays, NULL, or empty arrays ([]) produce no elements above: keep each as one row with NULLs #}
-        select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_column }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null or size(try_cast(tmp.parsed_variant_js as array<variant>)) = 0
+        select {{ remaining_cols_final_cols }} null, null from (select {{ remaining_cols_param }} try_parse_json({{ json_col }}) as parsed_variant_js from {{ model }}) as tmp where try_cast(tmp.parsed_variant_js as array<variant>) is null or size(try_cast(tmp.parsed_variant_js as array<variant>)) = 0
       {%- endif %}
       )
 
@@ -259,7 +270,7 @@
     {%- elif columnName -%}
         select
             *,
-            PARSE_JSON({{ '"' ~ columnName ~ '"' }}) as {{ '"' ~ columnName ~ '_parsed"' }}
+            PARSE_JSON("{{ columnName | replace('"', '""') }}") as "{{ (columnName ~ '_parsed') | replace('"', '""') }}"
         from {{ relation_list | join(', ') }}
     {%- else -%}
         select * from {{ relation_list | join(', ') }}
