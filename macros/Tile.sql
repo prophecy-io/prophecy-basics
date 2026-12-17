@@ -100,14 +100,10 @@
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {% set relation_sql = relation_list | join(', ') %}
-    {%- set isSumColInOrderBy = false -%}
     {%- set order_parts = [] -%}
     {%- for r in orderByColumns -%}
         {%- if r.expression.expression | trim != '' -%}
             {%- set part = r.expression.expression | trim ~ " " -%}
-            {%- if part | trim == sum_column_name -%}
-                {%- set isSumColInOrderBy = true -%}
-            {% endif %}
             {%- if r.sortType == 'asc' -%}
                 {%- set part = part ~ "asc" -%}
             {%- elif r.sortType == 'asc_nulls_last' -%}
@@ -147,7 +143,7 @@
                         {% if group_by_column %} partition by {{ group_by_column }} {% endif %}
                         order by {% if window_order_by_str == '' %} {{ sum_column_name }}
                                 {% else %}
-                                    {% if isSumColInOrderBy == true %} {{ window_order_by_str }} {% else %} {{ window_order_by_str }}, {{ sum_column_name }} asc {% endif %}
+                                    {{ window_order_by_str }}, {{ sum_column_name }} asc
                                 {% endif %}
                     ) as sort_pos
                 from {{ relation_sql }}
@@ -167,40 +163,18 @@
             prelim_tiles as (
                 select
                     *,
-                    ceil((running_sum / total_sum) * {{ number_of_tiles }}) as prelim_tile
+                    coalesce(ceil((running_sum / nullif(total_sum, 0)) * {{ number_of_tiles }}), 1) as prelim_tile
                 from running_totals
-            ),
-
-            distinct_tiles as (
-                select distinct
-                    prelim_tile
-                    {% if group_by_column %}, {{ group_by_column }} {% endif %}
-                from prelim_tiles
-            ),
-
-            tile_map as (
-                select
-                    prelim_tile,
-                    {% if group_by_column %} {{ group_by_column }}, {% endif %}
-                    row_number() over (
-                        {% if group_by_column %}
-                            partition by {{ group_by_column }}
-                        {% endif %}
-                        order by prelim_tile
-                    ) as Tile_Num
-                from distinct_tiles
             ),
 
             normalized_tiles as (
                 select
-                    p.*,
-                    m.Tile_Num
-                from prelim_tiles p
-                join tile_map m
-                    on p.prelim_tile = m.prelim_tile
-                    {% if group_by_column %}
-                        and p.{{ group_by_column }} = m.{{ group_by_column }}
-                    {% endif %}
+                    *,
+                    dense_rank() over (
+                        {% if group_by_column %} partition by {{ group_by_column }} {% endif %}
+                        order by prelim_tile
+                    ) as Tile_Num
+                from prelim_tiles
             ),
 
             final as (
