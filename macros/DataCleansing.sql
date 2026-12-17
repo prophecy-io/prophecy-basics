@@ -177,14 +177,14 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
-            {% if trimWhiteSpace %}
-                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
-            {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', ' ')" %}
             {% endif %}
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" %}
+            {% endif %}
+            {% if trimWhiteSpace %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" %}
@@ -322,16 +322,16 @@
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" -%}
                 {%- endif -%}
 
-                {%- if trimWhiteSpace -%}
-                    {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
-                {%- endif -%}
-
                 {%- if removeTabsLineBreaksAndDuplicateWhitespace -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', ' ')" -%}
                 {%- endif -%}
 
                 {%- if allWhiteSpace -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" -%}
+                {%- endif -%}
+
+                {%- if trimWhiteSpace -%}
+                    {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
                 {%- endif -%}
 
                 {%- if cleanLetters -%}
@@ -501,15 +501,15 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
-            {% if trimWhiteSpace %}
-                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
-            {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
                 -- Collapse multiple whitespaces/tabs/newlines into a single space
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]+', ' ', 'g')" %}
             {% endif %}
             {% if allWhiteSpace %}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]', '', 'g')" %}
+            {% endif %}
+            {% if trimWhiteSpace %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if cleanLetters %}
                 -- Remove ALL letters (a-z, A-Z)
@@ -645,14 +645,14 @@
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
-            {% if trimWhiteSpace %}
-                {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
-            {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\s+', ' ')" %}
             {% endif %}
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\s+', '')" %}
+            {% endif %}
+            {% if trimWhiteSpace %}
+                {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
             {% endif %}
             {% if cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[A-Za-z]+', '')" %}

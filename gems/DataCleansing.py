@@ -567,14 +567,14 @@ class DataCleansing(MacroSpec):
                     if replace_null_text_fields:
                         col_expr = coalesce(col_expr, lit(replace_null_text_with))
 
-                    if trim_whitespace:
-                        col_expr = trim(col_expr)
-
                     if remove_tabs_linebreaks:
                         col_expr = regexp_replace(col_expr, r'\s+', ' ')
 
                     if all_whitespace:
                         col_expr = regexp_replace(col_expr, r'\s+', '')
+
+                    if trim_whitespace:
+                        col_expr = trim(col_expr)
 
                     if clean_letters:
                         col_expr = regexp_replace(col_expr, r'[A-Za-z]', '')
