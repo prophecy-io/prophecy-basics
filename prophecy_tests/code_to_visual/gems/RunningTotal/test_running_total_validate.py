@@ -52,5 +52,9 @@ def test_two_totals_with_the_same_output_name_is_an_error(validate):
     assert len(errors) == 1
 
 
-def test_empty_schema_is_skipped(validate):
+def test_unknown_schema_skips_the_input_check(validate):
     assert validate([], ["amt"]) == []
+
+
+def test_unknown_schema_still_catches_two_totals_with_the_same_name(validate):
+    assert len(validate([], ["amt", "AMT"])) == 1

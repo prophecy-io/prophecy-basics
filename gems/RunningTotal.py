@@ -196,24 +196,23 @@ class RunningTotal(MacroSpec):
                     )
                 )
 
-        if schema_cols_lower:
-            prefix = self._effective_prefix(component.properties.outputPrefix)
-            seen = set()
-            clashing = []
-            for c in component.properties.runningTotalColumnNames:
-                out = prefix + c
-                if out.lower() in schema_cols_lower or out.lower() in seen:
-                    clashing.append(out)
-                seen.add(out.lower())
-            if clashing:
-                names = ", ".join(f"'{n}'" for n in dict.fromkeys(clashing))
-                diagnostics.append(
-                    Diagnostic(
-                        "properties.outputPrefix",
-                        f"Output column {names} already exists in the input or is produced twice. Change the output column prefix.",
-                        SeverityLevelEnum.Error,
-                    )
+        prefix = self._effective_prefix(component.properties.outputPrefix)
+        seen = set()
+        clashing = []
+        for c in component.properties.runningTotalColumnNames:
+            out = prefix + c
+            if out.lower() in schema_cols_lower or out.lower() in seen:
+                clashing.append(out)
+            seen.add(out.lower())
+        if clashing:
+            names = ", ".join(f"'{n}'" for n in dict.fromkeys(clashing))
+            diagnostics.append(
+                Diagnostic(
+                    "properties.outputPrefix",
+                    f"Output column {names} already exists in the input or is produced twice. Change the output column prefix.",
+                    SeverityLevelEnum.Error,
                 )
+            )
 
         for idx, rule in enumerate(component.properties.orderByColumns):
             expr_text = (rule.expression.expression or "").strip()
@@ -440,7 +439,7 @@ class RunningTotal(MacroSpec):
 
         result = in0
         for col_name in running_total_cols:
-            run_tot_col = str(self.props.outputPrefix) + col_name
+            run_tot_col = self._effective_prefix(self.props.outputPrefix) + col_name
             result = result.withColumn(
                 run_tot_col,
                 spark_sum(coalesce(col(col_name), lit(0))).over(window_spec),
