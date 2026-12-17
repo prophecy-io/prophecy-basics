@@ -44,3 +44,9 @@ def test_relation_name_with_apostrophe_survives_reopen(reopen, saved_state):
     _, reopened = reopen(gem.apply(props))
     assert reopened.relation_name == ["Bob's table"]
     assert saved_state.load(gem, saved_state.unload(gem, props)).relation_name == ["Bob's table"]
+
+
+def test_saved_sample_that_is_a_json_string_keeps_its_quotes(reopen, saved_state):
+    gem, props = reopen("{{ prophecy_basics.JSONParse(['source'], 'json_col', 'parseFromSampleRecord', '{}', '') }}")
+    props = replace(props, sampleRecord='"hello"')
+    assert saved_state.load(gem, saved_state.unload(gem, props)).sampleRecord == '"hello"'

@@ -527,10 +527,14 @@ class JSONParse(MacroSpec):
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
+        # Saved state (unloadProperties) holds raw values and always has includeJsonColumn; code arguments are literals
+        from_saved_state = "includeJsonColumn" in parametersMap
 
         def get(name, default=""):
             value = parametersMap.get(name)
-            return default if value is None else self._decode_literal(value)
+            if value is None:
+                return default
+            return value if from_saved_state else self._decode_literal(value)
 
         columnName = get('columnName')
         parsingMethod = get('parsingMethod')
