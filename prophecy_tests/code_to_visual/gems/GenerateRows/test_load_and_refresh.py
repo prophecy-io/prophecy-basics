@@ -72,3 +72,14 @@ def test_validate_warns_that_the_input_schema_is_unknown(reopen, component, cont
     assert [(d.path, d.message) for d in warnings] == [(
         "component.ports.inputs",
         "Input schema is empty. Run or connect the upstream step so its columns are known.")]
+
+
+def test_on_change_and_update_input_port_slug_refresh_the_properties_the_same_way(reopen, component, context):
+    gem, props = reopen(FULL_CODE)
+    comp = component(props, '{"fields": [{"name": "id", "dataType": {"type": "integer"}}]}')
+
+    refreshed = gem.onChange(context, comp, comp)
+
+    assert refreshed.properties.schema == '[{"name": "id", "dataType": "integer"}]'
+    assert refreshed.properties.relation_name == ["src"]
+    assert gem.updateInputPortSlug(comp, context).properties == refreshed.properties
