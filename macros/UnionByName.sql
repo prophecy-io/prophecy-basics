@@ -51,6 +51,10 @@
         {%- set relations = relation_name | list -%}
     {%- endif -%}
 
+    {%- if relations | length != schemas | length -%}
+        {%- do exceptions.raise_compiler_error("UnionByName: got " ~ (relations | length) ~ " input tables but " ~ (schemas | length) ~ " column lists. Each input table needs exactly one column list, in the same order.") -%}
+    {%- endif -%}
+
     {# Step 2: Capture column names AND build norm→actual dict per relation #}
     {%- set columns_per_relation = [] -%}
     {%- set norm_lookup_per_relation = [] -%}
@@ -61,9 +65,13 @@
             {%- set parsed = schema_blob -%}
         {%- endif -%}
 
+        {%- set input_name = relations[loop.index0] -%}
         {%- set col_list = [] -%}
         {%- set norm_dict = {} -%}
         {%- for f in parsed -%}
+            {%- if (f.name | lower) in norm_dict -%}
+                {%- do exceptions.raise_compiler_error("UnionByName: input '" ~ input_name ~ "' has columns '" ~ norm_dict[f.name | lower] ~ "' and '" ~ f.name ~ "' whose names differ only by letter case. Union By Name matches column names ignoring case, so rename one of them before this step.") -%}
+            {%- endif -%}
             {%- do col_list.append(f.name) -%}
             {%- do norm_dict.update({f.name | lower: f.name}) -%}
         {%- endfor -%}
@@ -173,6 +181,10 @@
         {%- set relations = relation_name | list -%}
     {%- endif -%}
 
+    {%- if relations | length != schemas | length -%}
+        {%- do exceptions.raise_compiler_error("UnionByName: got " ~ (relations | length) ~ " input tables but " ~ (schemas | length) ~ " column lists. Each input table needs exactly one column list, in the same order.") -%}
+    {%- endif -%}
+
     {# Step 2: Capture column names AND build norm→actual dict per relation #}
     {%- set columns_per_relation = [] -%}
     {%- set norm_lookup_per_relation = [] -%}
@@ -183,9 +195,13 @@
             {%- set parsed = schema_blob -%}
         {%- endif -%}
 
+        {%- set input_name = relations[loop.index0] -%}
         {%- set col_list = [] -%}
         {%- set norm_dict = {} -%}
         {%- for f in parsed -%}
+            {%- if (f.name | lower) in norm_dict -%}
+                {%- do exceptions.raise_compiler_error("UnionByName: input '" ~ input_name ~ "' has columns '" ~ norm_dict[f.name | lower] ~ "' and '" ~ f.name ~ "' whose names differ only by letter case. Union By Name matches column names ignoring case, so rename one of them before this step.") -%}
+            {%- endif -%}
             {%- do col_list.append(f.name) -%}
             {%- do norm_dict.update({f.name | lower: f.name}) -%}
         {%- endfor -%}
@@ -295,6 +311,10 @@
         {%- set relations = relation_name | list -%}
     {%- endif -%}
 
+    {%- if relations | length != schemas | length -%}
+        {%- do exceptions.raise_compiler_error("UnionByName: got " ~ (relations | length) ~ " input tables but " ~ (schemas | length) ~ " column lists. Each input table needs exactly one column list, in the same order.") -%}
+    {%- endif -%}
+
     {# Step 2: Capture column names AND build norm→actual dict per relation #}
     {%- set columns_per_relation = [] -%}
     {%- set norm_lookup_per_relation = [] -%}
@@ -305,9 +325,13 @@
             {%- set parsed = schema_blob -%}
         {%- endif -%}
 
+        {%- set input_name = relations[loop.index0] -%}
         {%- set col_list = [] -%}
         {%- set norm_dict = {} -%}
         {%- for f in parsed -%}
+            {%- if (f.name | lower) in norm_dict -%}
+                {%- do exceptions.raise_compiler_error("UnionByName: input '" ~ input_name ~ "' has columns '" ~ norm_dict[f.name | lower] ~ "' and '" ~ f.name ~ "' whose names differ only by letter case. Union By Name matches column names ignoring case, so rename one of them before this step.") -%}
+            {%- endif -%}
             {%- do col_list.append(f.name) -%}
             {%- do norm_dict.update({f.name | lower: f.name}) -%}
         {%- endfor -%}
