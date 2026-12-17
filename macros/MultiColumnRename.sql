@@ -35,6 +35,20 @@
           `other_col`
       from t
 #}
+{% macro _mcr_fill_column_name(expression, name_literal) -%}
+    {%- set parts = modules.re.split('\\b(column_name)\\b', expression) -%}
+    {%- set filled = [] -%}
+    {%- for part in parts -%}
+        {%- if loop.index0 is odd -%}
+            {%- do filled.append(name_literal) -%}
+        {%- else -%}
+            {%- do filled.append(part) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{- filled | join('') -}}
+{%- endmacro %}
+
+
 {% macro MultiColumnRename(relation_name,
     columnNames,
     renameMethod,
@@ -74,7 +88,7 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name',  "\'" ~ column ~ "\'"),column) -%}
+                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
                 {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
                 {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
@@ -134,7 +148,7 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name', "'" ~ column ~ "'"), column) -%}
+                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'"), column) -%}
                 {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
                 {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
@@ -190,10 +204,9 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name', "'" ~ column ~ "'"), column) -%}
+                {%- set custom_expr_result = prophecy_basics.evaluate_expression(prophecy_basics._mcr_fill_column_name(customExpression, "'" ~ (column | replace("'", "''")) ~ "'"), column) -%}
                 {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set quoted_result = "'" ~ custom_expr_result_trimmed ~ "'" -%}
-                {%- set renamed_column = column ~ " AS " ~ quoted_result -%}
+                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
         {%- endif -%}
         
         {%- do renamed_columns.append(renamed_column) -%}
