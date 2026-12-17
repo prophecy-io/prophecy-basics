@@ -3,10 +3,12 @@ import dataclasses
 import json
 
 import re
+from typing import Optional
+
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, Window, DataFrame
-from pyspark.sql.functions import row_number, count, lit, expr
+from pyspark.sql.functions import col, count, expr, lit, row_number
 
 
 @dataclass(frozen=True)
