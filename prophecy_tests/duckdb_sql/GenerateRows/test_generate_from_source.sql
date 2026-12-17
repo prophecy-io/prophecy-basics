@@ -9,6 +9,8 @@
 --   spaced name:   the generated column "my col" replaces the source column "my col"
 --   _iter column:  a source column named _iter does not clash with the step counter and
 --                  stays in the output
+--   payload text:  "payload." inside a string literal of the condition is left alone
+--   bare column:   an input column referenced without the payload. prefix
 
 {% if execute %}
 {% set cases = [] %}
@@ -118,6 +120,47 @@ generated AS (
 SELECT * FROM generated ORDER BY id, step
 {% endset %}
 {% do cases.append({"name": "source column named _iter is kept", "columns": ["id", "_iter", "step"], "expect": {"id": ["1", "1", "2", "2"], "_iter": ["7", "7", "8", "8"], "step": ["1", "2", "1", "2"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH notes AS (
+    SELECT 1 AS id, 'see payload.x' AS note
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(
+        ['notes'],
+        '[{"name": "id", "dataType": "integer"}, {"name": "note", "dataType": "string"}]',
+        '1',
+        'n <= 2 and payload.note = \'see payload.x\'',
+        'n + 1',
+        'n',
+        '100',
+        'recursive'
+    ) }}
+)
+SELECT * FROM generated ORDER BY n
+{% endset %}
+{% do cases.append({"name": "payload. inside a string literal is not rewritten", "columns": ["id", "note", "n"], "expect": {"n": ["1", "2"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH orders AS (
+    SELECT 101 AS order_id, 2 AS qty
+    UNION ALL SELECT 102, 1
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(
+        ['orders'],
+        '[{"name": "order_id", "dataType": "integer"}, {"name": "qty", "dataType": "integer"}]',
+        '1',
+        'unit_no <= qty',
+        'unit_no + 1',
+        'unit_no',
+        '100',
+        'recursive'
+    ) }}
+)
+SELECT * FROM generated ORDER BY order_id, unit_no
+{% endset %}
+{% do cases.append({"name": "input column referenced without the payload prefix", "columns": ["order_id", "qty", "unit_no"], "expect": {"order_id": ["101", "101", "102"], "unit_no": ["1", "2", "1"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}

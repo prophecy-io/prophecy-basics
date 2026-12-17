@@ -433,7 +433,6 @@
         {% set max_rows = 100 %}
     {% endif %}
 
-    {% set alias = "src" %}
     {% set relation_tables = (relation_name if relation_name is iterable and relation_name is not string else [relation_name]) | join(', ')  %}
 
     {# Use provided helper to unquote the provided column name #}
@@ -453,26 +452,12 @@
         {% set condition_expr_sql = condition_expr %}
     {% endif %}
 
-    {# --- Replace the target column in condition expression to reference the internal column --- #}
-    {% set condition_expr_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, internal_col, preserve_payload=true) %}
-
-    {# --- Replace the target column in loop expression to reference gen.<internal_col> in recursive step --- #}
-    {# Properly quote internal_col when creating gen. reference (e.g., gen.`__gen_date_val` not gen.__gen_date_val) #}
-    {# Use backticks for internal columns to ensure proper SQL syntax #}
-    {% set quoted_internal_col = internal_col %}
-    {% set loop_expr_replaced = prophecy_basics.replace_column_in_expression(loop_expr, unquoted_col, 'gen.' ~ quoted_internal_col, preserve_payload=false) %}
+    {% set prev_value = 'payload.' ~ internal_col %}
+    {% set condition_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, prev_value, preserve_payload=true) %}
+    {% set loop_sql = prophecy_basics.replace_column_in_expression(loop_expr, unquoted_col, prev_value, preserve_payload=true) %}
 
     {# Use adapter-safe quoting for EXCLUDE column #}
     {% set except_col = prophecy_basics.safe_identifier(unquoted_col) %}
-
-    {# --- Build recursion_condition: same condition but referencing the previous iteration (gen.__gen_col) --- #}
-    {% set _rec_tmp = condition_expr_sql %}
-    {% set _rec_tmp = _rec_tmp | replace(internal_col, 'gen.' ~ quoted_internal_col) %}
-    {# Note: condition_expr_sql already has internal_col substituted; above we switch to gen.internal_col for recursive WHERE #}
-    {% set recursion_condition = _rec_tmp %}
-    {% set loop_expr_replaced_for_gen = loop_expr_replaced | replace('payload.', 'gen.') %}
-    {% set recursion_condition_for_gen = recursion_condition | replace('payload.', 'gen.') %}
-    {% set condition_expr_sql_for_gen = condition_expr_sql | replace('payload.', 'gen.') %}
 
     {# --- Determine output alias: quote it if it contains non [A-Za-z0-9_] characters --- #}
     {% if modules.re.search('[^A-Za-z0-9_]', unquoted_col) %}
@@ -482,54 +467,48 @@
     {% endif %}
 
     {% if relation_tables %}
-        with recursive payload as (
-            -- Select all columns from source table
-            select *
-            from {{ relation_tables }} {{ alias }}
-        ),
-        gen as (
+        with recursive gen as (
             -- base case: one row per input record
-            -- Don't exclude the column here - it needs to be available in the recursive loop
             select
                 payload.*,
                 {{ init_select }} as {{ internal_col }},
                 1 as _gen_iter
-            from payload
+            from {{ relation_tables }} payload
 
             union all
 
             -- recursive step
             select
-                gen.* EXCLUDE (_gen_iter, {{ internal_col }}),
-                {{ loop_expr_replaced_for_gen }} as {{ internal_col }},
-                _gen_iter + 1
-            from gen
-            where _gen_iter < {{ max_rows | int }}
-              and ({{ recursion_condition_for_gen }})
+                payload.* EXCLUDE (_gen_iter, {{ internal_col }}),
+                {{ loop_sql }} as {{ internal_col }},
+                payload._gen_iter + 1
+            from gen payload
+            where payload._gen_iter < {{ max_rows | int }}
+              and ({{ condition_sql }})
         )
         select
             -- Exclude internal column, iteration counter, and original column from payload (only if it exists in schema)
             {% if column_exists_in_schema %}
-            gen.* EXCLUDE ({{ internal_col }}, _gen_iter, {{ except_col }}),
+            payload.* EXCLUDE ({{ internal_col }}, _gen_iter, {{ except_col }}),
             {% else %}
-            gen.* EXCLUDE ({{ internal_col }}, _gen_iter),
+            payload.* EXCLUDE ({{ internal_col }}, _gen_iter),
             {% endif %}
-            {{ internal_col }} as {{ output_col_alias }}
-        from gen
-        where {{ condition_expr_sql_for_gen }}
+            payload.{{ internal_col }} as {{ output_col_alias }}
+        from gen payload
+        where {{ condition_sql }}
     {% else %}
         with recursive gen as (
             select {{ init_select }} as {{ internal_col }}, 1 as _gen_iter
             union all
             select
-                {{ loop_expr_replaced }} as {{ internal_col }},
-                _gen_iter + 1
-            from gen
-            where _gen_iter < {{ max_rows | int }}
-              and ({{ recursion_condition }})
+                {{ loop_sql }} as {{ internal_col }},
+                payload._gen_iter + 1
+            from gen payload
+            where payload._gen_iter < {{ max_rows | int }}
+              and ({{ condition_sql }})
         )
-        select {{ internal_col }} as {{ output_col_alias }}
-        from gen
-        where {{ condition_expr_sql }}
+        select payload.{{ internal_col }} as {{ output_col_alias }}
+        from gen payload
+        where {{ condition_sql }}
     {% endif %}
 {% endmacro %}
