@@ -79,6 +79,22 @@ def test_other_dq_prefixed_input_column_is_accepted(gem):
     assert messages(gem, props(gem, rules=[rule(gem, columns=["id"])]), RULES, fields) == []
 
 
+def test_failed_codes_column_is_reserved_only_when_codes_are_added(gem):
+    fields = FIELDS + [("_dq_failed_codes", "String")]
+    without_codes = props(gem, rules=[rule(gem, columns=["id"])])
+    with_codes = props(gem, rules=[rule(gem, columns=["id"])], add_failed_codes=True)
+    assert messages(gem, without_codes, RULES, fields) == []
+    assert any("_dq_failed_codes" in m for m in messages(gem, with_codes, RULES, fields))
+
+
+def test_present_column_is_reserved_only_when_stopping_on_failure(gem):
+    fields = FIELDS + [("_dq_present", "Integer")]
+    continuing = props(gem, rules=[rule(gem, columns=["id"])])
+    stopping = props(gem, rules=[rule(gem, columns=["id"])], on_failure="fail")
+    assert messages(gem, continuing, RULES, fields) == []
+    assert any("_dq_present" in m for m in messages(gem, stopping, RULES, fields))
+
+
 def test_missing_column_message_has_no_list_syntax(gem):
     found = messages(gem, props(gem, rules=[rule(gem, columns=["nope", "gone"])]), RULES)
     assert found == ["Check 1: column(s) nope, gone are not in the input"]

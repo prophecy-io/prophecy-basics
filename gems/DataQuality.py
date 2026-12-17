@@ -546,8 +546,12 @@ class DataQuality(MacroSpec):
             schema_columns = []
             column_types = {}
 
-        internal_names = ["_dq_passed", "_dq_failed_checks", "_dq_failed_codes", "_dq_present"]
+        internal_names = ["_dq_passed", "_dq_failed_checks"]
         internal_names += [f"_dq_check_{n}" for n in range(1, len(props.rules) + 1)]
+        if props.add_failed_codes:
+            internal_names.append("_dq_failed_codes")
+        if props.on_failure == "fail":
+            internal_names.append("_dq_present")
         for name in internal_names:
             if name in schema_columns:
                 error("component.properties.rules",
