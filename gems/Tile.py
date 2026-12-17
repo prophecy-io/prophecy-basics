@@ -2,7 +2,6 @@ import ast
 import dataclasses
 import json
 import re
-from collections import defaultdict
 from dataclasses import dataclass
 
 from prophecy.cb.sql.Component import *
@@ -33,6 +32,16 @@ class Tile(MacroSpec):
         # ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = False
+
+    NUMERIC_TYPES = ("Bigint", "Long", "Integer", "Short", "Byte", "Float", "Double", "Decimal")
+    GENERATED_COLUMNS = {
+        "equal_sum_tile": ("total_sum", "sort_pos", "running_sum", "prelim_tile", "Tile_Num", "tile_sum", "Tile_SequenceNum"),
+        "equal_records_tile": ("provisional_tile", "group_tile", "Tile_Num", "Tile_RecordCount", "Tile_SequenceNum"),
+        "smart_tile": ("mean_val", "stddev_val", "Tile_Num", "TileSequence_Num"),
+        "unique_value_tile": ("Tile_Num", "Tile_SequenceNum"),
+        "manual_tile": ("Tile_Num", "Tile_SequenceNum"),
+    }
+    SMART_TILE_LABEL_COLUMNS = ("SmartTile_BaseLabel", "SmartTile_LowerBound", "SmartTile_UpperBound", "SmartTile_Num")
 
     @dataclass(frozen=True)
     class TileProperties(MacroProperties):
@@ -272,9 +281,28 @@ class Tile(MacroSpec):
             )
             return diagnostics
         schema_js = json.loads(component.properties.schema)
-        colTypeMap = defaultdict(lambda:"")
-        for col in schema_js:
-            colTypeMap[col["name"]] = col["dataType"]
+        input_types = {col["name"]: col["dataType"] for col in schema_js}
+        props = component.properties
+        method = props.tile_method
+
+        if method not in self.GENERATED_COLUMNS:
+            diagnostics.append(
+                Diagnostic("component.properties.tile_method", "Choose a tiling method.", SeverityLevelEnum.Error)
+            )
+        else:
+            generated = list(self.GENERATED_COLUMNS[method])
+            if method == "smart_tile" and props.column_output_method_smartTile != "no_output_column_smartTile":
+                generated += self.SMART_TILE_LABEL_COLUMNS
+            input_names = {name.lower(): name for name in input_types}
+            for name in generated:
+                if name.lower() in input_names:
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.tile_method",
+                            f"The input already has a column named {input_names[name.lower()]}, which this tiling method adds. Rename it before this gem.",
+                            SeverityLevelEnum.Error,
+                        )
+                    )
 
         if component.properties.tile_method in ("equal_sum_tile", "equal_records_tile"):
             num_tiles = component.properties.number_of_tiles
@@ -292,46 +320,15 @@ class Tile(MacroSpec):
                             SeverityLevelEnum.Error,
                         )
                     )
-        if component.properties.tile_method == "equal_sum_tile":
-            if component.properties.sum_column_name == "":
-                diagnostics.append(
-                    Diagnostic("component.properties.sum_column_name", f"Select one column for Sum Tile which should be of numeric type", SeverityLevelEnum.Error)
-                )
-            elif component.properties.sum_column_name not in component.properties.schema:
-                diagnostics.append(
-                    Diagnostic("component.properties.sum_column_name", f"Selected column {component.properties.sum_column_name} are not present in input schema.", SeverityLevelEnum.Error)
-                )
-            if colTypeMap[component.properties.sum_column_name] not in ("Bigint", "Integer", "Float", "Double", "Decimal"):
-                diagnostics.append(
-                    Diagnostic("component.properties.sum_column_name", f"Data Type for Sum Column should be of numeric type", SeverityLevelEnum.Error)
-                )
-        if component.properties.tile_method == "smart_tile":
-            if component.properties.smart_tile_column_name == "":
-                diagnostics.append(
-                    Diagnostic("component.properties.smart_tile_column_name", f"Select one column for Smart Tile which should be of numeric type", SeverityLevelEnum.Error)
-                )
-            elif component.properties.smart_tile_column_name not in component.properties.schema:
-                diagnostics.append(
-                    Diagnostic("component.properties.smart_tile_column_name", f"Selected column {component.properties.smart_tile_column_name} are not present in input schema.", SeverityLevelEnum.Error)
-                )
-            if colTypeMap[component.properties.smart_tile_column_name] not in ("Bigint", "Integer", "Float", "Double"):
-                diagnostics.append(
-                    Diagnostic("component.properties.smart_tile_column_name", f"Data Type for Smart Tile Column should be of numeric type", SeverityLevelEnum.Error)
-                )
-        if component.properties.tile_method == "manual_tile":
-            if component.properties.manual_tile_column_name == "":
-                diagnostics.append(
-                    Diagnostic("component.properties.manual_tile_column_name", f"Select one column for Manual Tile which should be of numeric type", SeverityLevelEnum.Error)
-                )
-            elif component.properties.manual_tile_column_name not in component.properties.schema:
-                diagnostics.append(
-                    Diagnostic("component.properties.manual_tile_column_name", f"Selected column {component.properties.manual_tile_column_name} are not present in input schema.", SeverityLevelEnum.Error)
-                )
-            if colTypeMap[component.properties.manual_tile_column_name] not in ("Bigint", "Integer", "Float", "Double"):
-                diagnostics.append(
-                    Diagnostic("component.properties.manual_tile_column_name", f"Data Type for Manual Tile Column should be of numeric type", SeverityLevelEnum.Error)
-                )
-
+        if method == "equal_sum_tile":
+            self._check_numeric_column(diagnostics, "sum_column_name", props.sum_column_name,
+                                       "Select the column to sum.", "sum column", input_types)
+        if method == "smart_tile":
+            self._check_numeric_column(diagnostics, "smart_tile_column_name", props.smart_tile_column_name,
+                                       "Select the column for smart tiling.", "smart tile column", input_types)
+        if method == "manual_tile":
+            self._check_numeric_column(diagnostics, "manual_tile_column_name", props.manual_tile_column_name,
+                                       "Select the column to tile.", "manual tile column", input_types)
             if component.properties.manual_tiles_cutoff == "":
                 diagnostics.append(
                     Diagnostic("component.properties.manual_tiles_cutoff", f"Enter each tile's cutoff as upper limit comma separated in increasing order", SeverityLevelEnum.Error)
@@ -350,19 +347,44 @@ class Tile(MacroSpec):
                         diagnostics.append(
                             Diagnostic("component.properties.manual_tiles_cutoff", f"Enter each tile's cutoff as upper limit comma separated in increasing order", SeverityLevelEnum.Error)
                         )
-        if component.properties.tile_method == "unique_value_tile":
-            if len(component.properties.unique_value_column_name) == 0:
+        if method == "unique_value_tile":
+            if len(props.unique_value_column_name) == 0:
                 diagnostics.append(
-                    Diagnostic("component.properties.unique_value_column_name", f"Select atleast column for Unique Tile", SeverityLevelEnum.Error)
+                    Diagnostic("component.properties.unique_value_column_name", "Select at least one column for Unique Tile.", SeverityLevelEnum.Error)
                 )
-            elif len(component.properties.unique_value_column_name) > 0 :
-                missingKeyColumns = [col for col in component.properties.unique_value_column_name if
-                                     col not in component.properties.schema]
-                if missingKeyColumns:
-                    diagnostics.append(
-                        Diagnostic("component.properties.unique_value_column_name", f"Selected columns {missingKeyColumns} are not present in input schema.", SeverityLevelEnum.Error)
-                    )
+            else:
+                self._check_columns_exist(diagnostics, "unique_value_column_name", props.unique_value_column_name, input_types)
+        if method in ("equal_sum_tile", "equal_records_tile", "smart_tile", "unique_value_tile"):
+            self._check_columns_exist(diagnostics, "groupby_column_names", props.groupby_column_names, input_types)
+        if method == "equal_records_tile":
+            self._check_columns_exist(diagnostics, "donot_split_tile_column_names", props.donot_split_tile_column_names, input_types)
         return diagnostics
+
+    def _check_numeric_column(self, diagnostics, prop, column, empty_message, label, input_types):
+        path = f"component.properties.{prop}"
+        if column == "":
+            diagnostics.append(Diagnostic(path, empty_message, SeverityLevelEnum.Error))
+        elif column not in input_types:
+            diagnostics.append(
+                Diagnostic(path, f"Column '{column}' is not in the input. Choose another column.", SeverityLevelEnum.Error)
+            )
+        else:
+            data_type = input_types[column]
+            if data_type.split("(")[0].strip() not in self.NUMERIC_TYPES:
+                diagnostics.append(
+                    Diagnostic(path, f"The {label} must be numeric; '{column}' is {data_type}.", SeverityLevelEnum.Error)
+                )
+
+    def _check_columns_exist(self, diagnostics, prop, columns, input_types):
+        missing = [col for col in columns if col not in input_types]
+        if missing:
+            diagnostics.append(
+                Diagnostic(
+                    f"component.properties.{prop}",
+                    f"These columns are not in the input: {', '.join(missing)}. Remove them or reconnect the input.",
+                    SeverityLevelEnum.Error,
+                )
+            )
 
     def onChange(self, context: SqlContext, oldState: Component, newState: Component) -> Component:
         # Handle changes in the component's state and return the new state
