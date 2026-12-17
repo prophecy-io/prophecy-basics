@@ -190,6 +190,46 @@ class XMLParse(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @classmethod
+    def _input_schema_fields(cls, component: Component) -> Optional[list]:
+        if not component.ports.inputs:
+            return None
+        schema = component.ports.inputs[0].schema
+        if cls._is_empty_schema(schema):
+            return None
+        if isinstance(schema, str):
+            try:
+                schema = json.loads(schema)
+            except ValueError:
+                return None
+        fields = schema.get("fields") if isinstance(schema, dict) else None
+        return fields if isinstance(fields, list) else None
+
+    @classmethod
+    def _input_field_names(cls, component: Component) -> Optional[List[str]]:
+        fields = cls._input_schema_fields(component)
+        if fields is None:
+            return None
+        return [field.get("name") for field in fields if isinstance(field, dict)]
+
+    @classmethod
+    def _is_non_text_column(cls, component: Component, column: str) -> bool:
+        for field in cls._input_schema_fields(component):
+            if isinstance(field, dict) and field.get("name") == column:
+                type_name = field.get("type")
+                if not isinstance(type_name, str):
+                    data_type = field.get("dataType")
+                    type_name = data_type.get("type") if isinstance(data_type, dict) else data_type
+                if isinstance(type_name, str):
+                    return not type_name.lower().startswith(("string", "varchar", "char", "text"))
+        return False
+
+    @staticmethod
+    def _adds_parsed_column(props) -> bool:
+        if props.parsingMethod == "parseFromSchema":
+            return bool((props.sampleSchema or "").strip())
+        return props.parsingMethod == "parseFromSampleRecord" and bool((props.sampleRecord or "").strip())
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(XMLParse, self).validate(context, component)
 
@@ -204,29 +244,42 @@ class XMLParse(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
-        elif self._is_empty_schema(component.ports.inputs[0].schema):
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.columnName",
-                    "Input schema is empty.",
-                    SeverityLevelEnum.Warning,
-                )
-            )
         else:
-            # Extract all column names from the schema
-            input_schema = component.ports.inputs[0].schema
-            schema_fields = (
-                json.loads(input_schema) if isinstance(input_schema, str) else input_schema
-            )
-            field_names = [field["name"] for field in schema_fields["fields"]]
-            if component.properties.columnName not in field_names:
+            field_names = self._input_field_names(component)
+            column = component.properties.columnName
+            if field_names is None:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.columnName",
-                        f"Selected column {component.properties.columnName} is not present in input schema.",
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+            elif column not in field_names:
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.columnName",
+                        f"Selected column {column} is not present in input schema.",
                         SeverityLevelEnum.Error,
                     )
                 )
+            else:
+                if self._is_non_text_column(component, column):
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.columnName",
+                            f"Column {column} is not a text column; XML can only be parsed from text.",
+                            SeverityLevelEnum.Warning,
+                        )
+                    )
+                if f"{column}_parsed" in field_names and self._adds_parsed_column(component.properties):
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.columnName",
+                            f"The input already has a column named {column}_parsed, so the output will have two columns with that name. Rename or drop it before this step.",
+                            SeverityLevelEnum.Warning,
+                        )
+                    )
 
         # TODO: Removed null check validation as writing snowflake specific validation code is not possible in the current macro framework
         # ParseFromSchema and ParseFromSampleRecord are not applicable for snowflake
