@@ -11,6 +11,8 @@ recursive `duckdb__` adapter.
 - a repayment schedule whose generated `balance` replaces the source `balance` column
 - a generated column named `my col` replacing the source column of the same name
 - a source column named `_iter` surviving into the output
+- `payload.` inside a string literal of the condition left untouched
+- an input column referenced without the `payload.` prefix
 2. **`test_generate_sequence.sql`** - sequences without a source table
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
