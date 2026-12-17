@@ -7,7 +7,6 @@ from jinja2 import Environment, TemplateSyntaxError, nodes
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import *
-from pyspark.sql.functions import *
 
 
 class ToDo(MacroSpec):
@@ -127,12 +126,14 @@ class ToDo(MacroSpec):
     def onChange(
         self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
-        relation_name = self.get_relation_names(newState, context)
+        return self._with_relation_names(newState, context)
 
+    def _with_relation_names(self, component: Component, context: SqlContext) -> Component:
+        relation_name = self.get_relation_names(component, context)
         newProperties = dataclasses.replace(
-            newState.properties, relation_name=relation_name
+            component.properties, relation_name=relation_name
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -202,7 +203,7 @@ class ToDo(MacroSpec):
         diagMessage: str = (
             props.diag_message
             if props.diag_message is not None
-            else "No diaganostic provided."
+            else "No diagnostic provided."
         )
         # relation_name lets the SQL Editor reconnect the gem's inputs when it reads the code back
         arguments = [
@@ -237,12 +238,7 @@ class ToDo(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties, relation_name=relation_name
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._with_relation_names(component, context)
 
     def applyPython(self, spark: SparkSession, *inDFs: DataFrame) -> DataFrame:
         message = self.props.diag_message
