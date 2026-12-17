@@ -184,14 +184,23 @@ class DynamicSelect(MacroSpec):
             )
 
         if component.properties.selectUsing == "SELECT_EXPR":
-            if len(component.properties.customExpression) == 0:
+            if not component.properties.customExpression.strip():
                 diagnostics.append(
                     Diagnostic(
-                        "component.properties.selectUsing",
+                        "component.properties.customExpression",
                         "Please provide an expression",
                         SeverityLevelEnum.Error,
                     )
                 )
+
+        if any(not (name or "").strip() for name in component.properties.relation_name or []):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.relation_name",
+                    "Connect an input to DynamicSelect",
+                    SeverityLevelEnum.Error,
+                )
+            )
 
         return diagnostics
 
