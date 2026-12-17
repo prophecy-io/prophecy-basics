@@ -3,6 +3,7 @@ import dataclasses
 import json
 import re
 from dataclasses import dataclass
+from typing import List, Tuple
 
 from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
@@ -247,18 +248,21 @@ class Transpose(MacroSpec):
 
         return diagnostics
 
-    def onChange(
-        self, context: SqlContext, oldState: Component, newState: Component
-    ) -> Component:
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+    def _schema_and_relations(self, component: Component, context: SqlContext) -> Tuple[str, List[str]]:
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = self._parse_port_schema(newState.ports.inputs[0].schema)
+        schema = self._parse_port_schema(component.ports.inputs[0].schema)
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        return json.dumps(fields_array), self.get_relation_names(component, context)
+
+    def onChange(
+        self, context: SqlContext, oldState: Component, newState: Component
+    ) -> Component:
+        # Handle changes in the component's state and return the new state
+        schema_json, relation_name = self._schema_and_relations(newState, context)
 
         props = newState.properties
         customNames = props.customNames
@@ -272,7 +276,7 @@ class Transpose(MacroSpec):
 
         newProperties = dataclasses.replace(
             props,
-            schema=json.dumps(fields_array),
+            schema=schema_json,
             customNames=customNames,
             nameColumn=nameColumn,
             valueColumn=valueColumn,
@@ -364,18 +368,11 @@ class Transpose(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = self._parse_port_schema(component.ports.inputs[0].schema)
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
+        schema_json, relation_name = self._schema_and_relations(component, context)
 
         newProperties = dataclasses.replace(
             component.properties,
-            schema=json.dumps(fields_array),
+            schema=schema_json,
             relation_name=relation_name,
         )
         return self._with_port_hints(component.bindProperties(newProperties))
