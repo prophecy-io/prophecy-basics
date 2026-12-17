@@ -289,13 +289,13 @@
         exploded_tokens as (
             select
                 * except (split_tokens),
-                posexplode(split_tokens) as (token_index, token_value_new)
+                posexplode(split_tokens) as (_regex_token_index, token_value_new)
             from regex_matches
         )
         select
-            * except (token_index, token_value_new),
+            * except (_regex_token_index, token_value_new),
             token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }},
-            cast(token_index + 1 as bigint) as token_position
+            cast(_regex_token_index + 1 as bigint) as token_position
         from exploded_tokens
         {% if not allowBlankTokens %}
         where token_value_new != '' and token_value_new is not null
@@ -826,14 +826,14 @@
             select
                 regex_matches.* EXCEPT (split_tokens),
                 token_value_new,
-                token_index
+                _regex_token_index
             from regex_matches,
-            UNNEST(split_tokens) as token_value_new WITH OFFSET as token_index
+            UNNEST(split_tokens) as token_value_new WITH OFFSET as _regex_token_index
         )
         select
-            exploded_tokens.* EXCEPT (token_value_new, token_index),
+            exploded_tokens.* EXCEPT (token_value_new, _regex_token_index),
             exploded_tokens.token_value_new as {{ prophecy_basics.quote_identifier(outputRootName) }},
-            exploded_tokens.token_index + 1 as token_position
+            exploded_tokens._regex_token_index + 1 as token_position
         from exploded_tokens
         {% if not allowBlankTokens %}
         where exploded_tokens.token_value_new != '' and exploded_tokens.token_value_new is not null
