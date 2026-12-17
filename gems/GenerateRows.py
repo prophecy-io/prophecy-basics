@@ -4,9 +4,6 @@ import re
 from jinja2 import Environment, nodes
 from typing import List, Optional
 
-from pyspark.sql import SparkSession, DataFrame
-from pyspark.sql.functions import *
-from pyspark.sql.types import StructType, StructField, IntegerType
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 
@@ -89,7 +86,7 @@ class GenerateRows(MacroSpec):
                 .addElement(
                     TitleElement("Advanced options")
                 )
-                .addElement(TextBox("Max rows per iteration (default: 100)").bindPlaceholder(
+                .addElement(TextBox("Max values per input row (default: 100)").bindPlaceholder(
                     """100""").bindProperty("max_rows"))
             )
         )
@@ -185,26 +182,29 @@ class GenerateRows(MacroSpec):
         return diagnostics
 
     def onChange(self, context: SqlContext, oldState: Component, newState: Component) -> Component:
+        return self._refresh_from_input(newState, context)
+
+    def _refresh_from_input(self, component: Component, context: SqlContext) -> Component:
         # No input port: generator-only mode, the macro builds the sequence from scratch
-        if not newState.ports.inputs:
+        if not component.ports.inputs:
             return self._with_port_hints(
-                newState.bindProperties(dataclasses.replace(newState.properties, schema="", relation_name=[]))
+                component.bindProperties(dataclasses.replace(component.properties, schema="", relation_name=[]))
             )
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
-            return self._with_port_hints(newState)
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        if self._is_empty_schema(component.ports.inputs[0].schema):
+            return self._with_port_hints(component)
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -339,22 +339,4 @@ class GenerateRows(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        if not component.ports.inputs:
-            return self._with_port_hints(
-                component.bindProperties(dataclasses.replace(component.properties, schema="", relation_name=[]))
-            )
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            return self._with_port_hints(component)
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh_from_input(component, context)
