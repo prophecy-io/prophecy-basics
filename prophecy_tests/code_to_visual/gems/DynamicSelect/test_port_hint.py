@@ -62,3 +62,28 @@ def test_unreadable_target_types_use_generic_text(gem, target_types):
 def test_update_input_port_slug_matches_on_change(gem, flags):
     component, context = component_and_context(gem, **flags)
     assert gem.updateInputPortSlug(component, context) == gem.onChange(context, component, component)
+
+
+def test_target_types_keep_the_checkbox_order_and_the_schema_is_copied(gem):
+    all_types = {flag: True for flag in [
+        "boolTypeChecked", "strTypeChecked", "intTypeChecked", "shortTypeChecked", "byteTypeChecked",
+        "longTypeChecked", "floatTypeChecked", "doubleTypeChecked", "decimalTypeChecked", "binaryTypeChecked",
+        "dateTypeChecked", "timestampTypeChecked", "structTypeChecked",
+    ]}
+    component, context = component_and_context(gem, **all_types)
+    props = gem.onChange(context, component, component).properties
+    assert c2v.json.loads(props.targetTypes) == [
+        "Boolean", "String", "Integer", "Short", "Byte", "Long", "Float", "Double",
+        "Decimal", "Binary", "Date", "Timestamp", "Struct",
+    ]
+    assert c2v.json.loads(props.schema) == [
+        {"name": "id", "dataType": "Integer"}, {"name": "name", "dataType": "String"},
+    ]
+
+
+def test_empty_input_schema_is_still_an_error(gem):
+    component, context = component_and_context(gem)
+    component = component.bindPorts(dataclasses.replace(
+        component.ports, inputs=[dataclasses.replace(component.ports.inputs[0], schema="")]))
+    with pytest.raises(ValueError, match="input schema is empty"):
+        gem.onChange(context, component, component)
