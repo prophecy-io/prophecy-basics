@@ -257,7 +257,7 @@ class DataCleansing(MacroSpec):
                                 )
                                 .then(
                                     TextBox(
-                                        "Value to replace Time field in YYYY-MM-DD HH:MM:SS.s format",
+                                        "Value to replace Time field in YYYY-MM-DD HH:MM:SS format",
                                         placeholder="1970-01-01 00:00:00.0",
                                     ).bindProperty("replaceNullTimeWith"),
                                 )
@@ -312,7 +312,7 @@ class DataCleansing(MacroSpec):
                 props.cleanLetters,
                 props.cleanPunctuations,
                 props.cleanNumbers,
-                props.modifyCase != "keepOriginal",
+                props.modifyCase in ("makeLowercase", "makeUppercase", "makeTitlecase"),
             ]
         )
         if cleaning_options_on and not props.columnNames:
