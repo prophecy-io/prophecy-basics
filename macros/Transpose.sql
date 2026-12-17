@@ -77,7 +77,7 @@
             {%- endif -%}
 
             {# literal column name → nameColumn alias (escape single quotes in column names) #}
-            {%- do select_list.append("'" ~ (data_col | replace("\\", "\\\\") | replace("'", "''")) ~ "' AS " ~ bt ~ (nameColumn | replace(bt, bt ~ bt)) ~ bt) -%}
+            {%- do select_list.append("'" ~ (data_col | replace("\\", "\\\\") | replace("'", "\\'")) ~ "' AS " ~ bt ~ (nameColumn | replace(bt, bt ~ bt)) ~ bt) -%}
 
             {# actual value → valueColumn alias #}
             {%- do select_list.append(
@@ -123,7 +123,7 @@
             {%- endif -%}
 
             {# literal column name → nameColumn alias #}
-            {%- do select_list.append("'" ~ (data_col | replace("'", "''")) ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
+            {%- do select_list.append("'" ~ (data_col | replace("\\", "\\\\") | replace("'", "''")) ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
 
             {# actual value → valueColumn alias #}
             {%- do select_list.append(
