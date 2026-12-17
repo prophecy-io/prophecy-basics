@@ -19,7 +19,7 @@ expected_result AS (
 
 actual_result AS (
     -- Call the CountRecords macro to count total records
-    {{ prophecy_basics.CountRecords('test_data', [], 'count_all_records') }}
+    {{ prophecy_basics.CountRecords('test_data', [], 'count_total_records') }}
 )
 
 -- Test passes if counts match (returns 0 rows)
