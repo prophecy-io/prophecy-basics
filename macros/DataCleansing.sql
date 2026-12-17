@@ -529,7 +529,7 @@
             {% elif modifyCase == 'makeUppercase' %}
                 {% set col_expr = "UPPER(" ~ col_expr ~ ")" %}
             {% elif modifyCase == "makeTitlecase" %}
-                {% set col_expr = "array_to_string([upper(substr(w, 1, 1)) || substr(w, 2) for w in regexp_split_to_array(LOWER(" ~ col_expr ~ "), '[[:space:]]+')], ' ')" %}
+                {% set col_expr = "array_to_string([upper(w[1]) || lower(w[2:]) for w in regexp_extract_all(" ~ col_expr ~ ", '[[:space:]]+|[^[:space:]]+')], '')" %}
             {% endif %}
         {% endif %}
 
