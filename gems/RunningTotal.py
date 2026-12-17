@@ -117,7 +117,7 @@ class RunningTotal(MacroSpec):
                                 .bindProperty("groupByColumnNames")
                             )
                             .addElement(
-                                TitleElement("Order rows for calculation (optional)")
+                                TitleElement("Order rows for calculation (optional; required on BigQuery)")
                             )
                             .addElement(order_by_table.bindProperty("orderByColumns"))
                             .addElement(
