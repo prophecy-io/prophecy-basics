@@ -35,6 +35,7 @@ def test_both_refreshes_give_the_same_schema_and_relation(reopen):
         by_on_change = gem.onChange(context, component, component)
         by_slug_update = gem.updateInputPortSlug(component, context)
     assert by_on_change.properties.schema == by_slug_update.properties.schema
+    assert by_on_change.ports == by_slug_update.ports
     assert by_on_change.properties.relation_name == by_slug_update.properties.relation_name == ["src"]
     assert json.loads(by_on_change.properties.schema) == [
         {"name": "id", "dataType": "integer"}, {"name": "name", "dataType": "string"}]
