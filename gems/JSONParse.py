@@ -422,10 +422,6 @@ class JSONParse(MacroSpec):
         # Hints are display only: on a CBP without these fields or icons, keep the component as it is
         try:
             props = component.properties
-            if props.flatten_method == "vertical_flatten":
-                description = f"JSON in {props.verticalColumnName} flattened into rows" if props.verticalColumnName else "Flattened JSON rows"
-            else:
-                description = f"JSON in {props.columnName} parsed into columns" if props.columnName else "Parsed JSON columns"
             description = self._description(props)
             outputs = [
                 dataclasses.replace(
@@ -442,6 +438,8 @@ class JSONParse(MacroSpec):
 
     @staticmethod
     def _description(props) -> str:
+        if props.flatten_method == "vertical_flatten":
+            return f"JSON in {props.verticalColumnName} flattened into rows" if props.verticalColumnName else "Flattened JSON rows"
         # Follows the macro: with no column, parsing off, or the sample it parses from left empty,
         # it returns its input unchanged; otherwise it adds one column, <column>_parsed
         column = (props.columnName or "").strip()
