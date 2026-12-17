@@ -1,7 +1,7 @@
 -- Test: DataMasking macro - mask method (Snowflake)
 -- Validates character masking: default substitutes, "NULL" to keep a category,
 -- custom substitutes, other-character masking and NULL passthrough.
--- Runs on Snowflake; the snowflake__ adapter builds a REGEXP_REPLACE chain.
+-- Runs on Snowflake; the snowflake__ adapter masks each character once.
 -- Unlike Databricks mask(), the Snowflake other-character pattern keeps whitespace,
 -- so the other-character case uses a value without spaces.
 --
@@ -15,7 +15,7 @@
 {% if execute %}
 {% set create_src %}
 CREATE OR REPLACE TEMPORARY TABLE DATA_MASKING_MASK_SRC AS
-SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io', 'Ab', 'a-b', 123), (2, NULL, NULL, NULL, NULL, NULL)) AS T(ID, FULL_NAME, EMAIL, WORD, DASHED, NUM)
+SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io', 'Ab', 'a-b', 123, 'Ab9#', 'José Ñúñez 42'), (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL)) AS T(ID, FULL_NAME, EMAIL, WORD, DASHED, NUM, MIXED, ACCENTED)
 {% endset %}
 {% do run_query(create_src) %}
 
@@ -180,6 +180,46 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 ) }}) AS masked ORDER BY ID
 {% endset %}
 {% do cases.append({"name": "non-string column is masked as text", "expect": {"NUM_MASKED": ["nnn", none]}, "sql": macro_query}) %}
+
+-- substitutes are not masked again
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_MASK_SRC'],
+    column_names=['MIXED'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute='a',
+    lower_char_substitute='',
+    digit_char_substitute='#',
+    other_char_substitute='*',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "substitutes are not masked again", "expect": {"MIXED_MASKED": ["ax#*", none]}, "sql": macro_query}) %}
+
+-- accented letters are masked
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_MASK_SRC'],
+    column_names=['ACCENTED'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "accented letters are masked", "expect": {"ACCENTED_MASKED": ["Xxxx Xxxxx nn", none]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
