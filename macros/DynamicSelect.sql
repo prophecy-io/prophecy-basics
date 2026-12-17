@@ -7,14 +7,15 @@
   rule you write so only matching columns are included.
 
   Parameters:
-    - relation_name (list): Source relation(s).
+    - relation_name (list): Source relation(s) as strings, e.g. ['my_table'] (no ref()).
     - schema (list of dicts): Each column has at least name, dataType; column_index is added internally.
-    - targetTypes (list): Logical types to keep when selectUsing is not SELECT_EXPR
-        (default__ compares column["dataType"] to this list — use names as in your schema).
-    - selectUsing (string): "SELECT_TYPES" — include column if dataType in targetTypes;
-        "SELECT_EXPR" — evaluate customExpression per column.
-    - customExpression (string): Python expression; placeholders replaced per column:
-        column_name, column_type, field_number (as string). Must evaluate to "True" to include column.
+    - targetTypes (list): Types to keep when selectUsing is not SELECT_EXPR, written as in the schema,
+        e.g. "String", "Integer" (matching ignores case).
+    - selectUsing (string): "SELECT_FIELD_TYPES" (written by the gem) — include column if dataType is in targetTypes;
+        "SELECT_EXPR" — evaluate customExpression per column. Any other value selects by type.
+    - customExpression (string): SQL boolean expression evaluated on the warehouse (not Python). Placeholders are
+        replaced per column: column_name, column_type (e.g. String, Integer; case-sensitive), field_number.
+        A column is included when the expression is true, e.g. column_type = 'String'.
 
   Adapter Support:
     - default__ (backtick identifiers), snowflake__ (type remap + quote_identifier),
@@ -24,12 +25,12 @@
     Yes
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.DynamicSelect(['my_table'], schema, ['string', 'integer'], 'SELECT_TYPES', '') }}
-    {{ prophecy_basics.DynamicSelect(['my_table'], schema, [], 'SELECT_EXPR', "column_name.startswith('id')") }}
+    {{ prophecy_basics.DynamicSelect(['my_table'], schema, ["String", "Integer"], 'SELECT_FIELD_TYPES', '') }}
+    {{ prophecy_basics.DynamicSelect(['my_table'], schema, [], 'SELECT_EXPR', "column_name like 'id%'") }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.DynamicSelect(['my_table'], schema, ['string', 'integer'], 'SELECT_TYPES', '') }}
+      {{ prophecy_basics.DynamicSelect(['my_table'], schema, ["String", "Integer"], 'SELECT_FIELD_TYPES', '') }}
 
     Resolved query (default__ — depends on schema; example when `id` is integer and `name` is string):
       SELECT `id`, `name` FROM my_table
@@ -269,18 +270,19 @@
   Dynamic column selection macro for DuckDB - handles both expression-based and type-based selection.
   
   Args:
-    relation_name (list): Relation identifier(s) to select from
+    relation_name (list): Relation names as strings, e.g. ['my_table'] (no ref())
     schema: List of column dictionaries with 'name' and 'dataType' keys
-    targetTypes: List of data types to select (for SELECT_TYPES mode) - case-insensitive
-    selectUsing: Selection mode - 'SELECT_EXPR' or 'SELECT_TYPES'
-    customExpression: Custom SQL expression for SELECT_EXPR mode
+    targetTypes: List of data types to select (for type mode) - case-insensitive
+    selectUsing: Selection mode - 'SELECT_EXPR' or 'SELECT_FIELD_TYPES' (anything else selects by type)
+    customExpression: SQL boolean expression evaluated on the warehouse (not Python), for SELECT_EXPR mode;
+      placeholders: column_name, column_type (e.g. String, Integer; case-sensitive), field_number
   
   Returns:
     SELECT statement with dynamically selected columns
   
   Examples:
-    SELECT_TYPES mode: {{ DynamicSelect([ref('my_table')], schema, ['STRING', 'INTEGER']) }}
-    SELECT_EXPR mode: {{ DynamicSelect([ref('my_table')], schema, [], 'SELECT_EXPR', "column_name like '%user%'") }}
+    Type mode: {{ DynamicSelect(['my_table'], schema, ["String", "Integer"], 'SELECT_FIELD_TYPES') }}
+    Expression mode: {{ DynamicSelect(['my_table'], schema, [], 'SELECT_EXPR', "column_name like '%user%'") }}
 #}
 
     {%- set enriched_schema = [] -%}

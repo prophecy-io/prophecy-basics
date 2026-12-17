@@ -11,4 +11,4 @@ cases:
       doubleTypeChecked: true
       timestampTypeChecked: true
   - name: select_by_expression
-    properties: { selectUsing: SELECT_EXPR, customExpression: "column_type == 'string'" }
+    properties: { selectUsing: SELECT_EXPR, customExpression: "column_type = 'String'" }
