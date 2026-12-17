@@ -4,6 +4,8 @@ Code holds the names as escaped Jinja string literals; saved state holds them ra
 """
 from dataclasses import replace
 
+import pytest
+
 CODE = r"{{ prophecy_basics.WeightedAverage(['src'], 'Feb\' 24', 'w\\x', 'it\'s', []) }}"
 PLAIN_CODE = "{{ prophecy_basics.WeightedAverage(['src'], 'price', 'qty', 'wa', []) }}"
 
@@ -34,3 +36,9 @@ def test_saved_name_with_surrounding_spaces_is_kept(reopen, saved_state):
     gem, props = reopen(PLAIN_CODE)
     values = saved_state.unload(gem, replace(props, valueFieldColumn=" price "))
     assert saved_state.load(gem, values).valueFieldColumn == " price "
+
+
+@pytest.mark.parametrize("saved_name", ["price", "Feb' 24", "w\\x", "it's"])
+def test_names_saved_by_older_versions_load_unchanged(reopen, saved_state, saved_name):
+    gem, _ = reopen(PLAIN_CODE)
+    assert saved_state.load(gem, {"valueFieldColumn": saved_name}).valueFieldColumn == saved_name
