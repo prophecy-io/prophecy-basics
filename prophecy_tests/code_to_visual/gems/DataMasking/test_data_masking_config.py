@@ -38,5 +38,5 @@ def test_dialog_offers_config_for_the_bit_length_and_prefix_suffix(reopen):
 def test_saved_state_keeps_apostrophes_and_backslashes(reopen, saved_state):
     gem, props = reopen(CODE)
     props = replace(props, schema=SCHEMA, prefix_suffix_added="o'", other_char_substitute="\\",
-                    combined_hash_column_name="row's hash")
+                    combined_hash_column_name="row's hash", upper_char_substitute="'abc'")
     assert saved_state.load(gem, saved_state.unload(gem, props)) == props

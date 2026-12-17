@@ -593,9 +593,8 @@ class DataMasking(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
-        def _form_value(raw):
-            # Inverse of apply(): var(...) is a config reference, a quoted literal is decoded,
-            # anything else is a plain value saved by unloadProperties
+        def _decode_code_value(raw):
+            # Inverse of apply(): var(...) is a config reference, a quoted literal is decoded
             raw = (raw or "").strip()
             if raw.startswith("var("):
                 return "{{ " + raw + " }}"
@@ -604,6 +603,12 @@ class DataMasking(MacroSpec):
             except (ValueError, SyntaxError):
                 return raw
             return decoded if isinstance(decoded, str) else raw
+
+        def _saved_value(raw):
+            return raw or ""
+
+        # unloadProperties saves plain values under prefix_suffix_added; a macro call never has that name
+        _form_value = _saved_value if "prefix_suffix_added" in parametersMap else _decode_code_value
 
         return DataMasking.DataMaskingProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
