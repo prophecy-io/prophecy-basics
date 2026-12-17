@@ -66,14 +66,6 @@ class DataEncoderDecoder(MacroSpec):
             PropExpr("component.properties.enc_dec_method"), StringExpr("aes_encrypt")
         )
 
-        # aes_decrypt_condition = Condition().ifEqual(
-        #     PropExpr("component.properties.enc_dec_method"), StringExpr("aes_decrypt")
-        # )
-
-        # try_aes_decrypt_condition = Condition().ifEqual(
-        #     PropExpr("component.properties.enc_dec_method"), StringExpr("try_aes_decrypt")
-        # )
-
         encode_condition = Condition().ifEqual(
             PropExpr("component.properties.enc_dec_method"), StringExpr("encode")
         )
@@ -130,102 +122,6 @@ class DataEncoderDecoder(MacroSpec):
                 "UTF-16",
             )
         )
-
-        # try_aes_decrypt_params_ui = (
-        #     StackLayout(gap="1rem", height="100%",direction="vertical", width="100%")
-        #     .addElement(StepContainer()
-        #     .addElement(
-        #         Step()
-        #         .addElement(
-        #             StackLayout(height="100%")
-        #             .addElement(TitleElement("Provide secret scope/key for encryption key, It must be 16, 24, or 32 bytes long *"))
-        #             .addElement(
-        #                 ColumnsLayout(gap="1rem", height="100%")
-        #                 .addColumn(
-        #                     TextBox("Secret Scope").bindProperty("aes_enc_dec_secretScope_key").bindPlaceholder(""), "50%"
-        #                 )
-        #                 .addColumn(
-        #                     TextBox("Secret Key").bindProperty("aes_enc_dec_secretKey_key").bindPlaceholder(""), "50%"
-        #                 )
-        #             )
-        #         )
-        #     )
-        #     )
-        #     .addElement(SelectBox("mode").bindProperty("aes_enc_dec_mode").withDefault("GCM")
-        #                 .addOption("Galois/Counter Mode (GCM)", "GCM")
-        #                 .addOption("Electronic CodeBook (ECB)", "ECB")
-        #                 )
-        #     .addElement(
-        #         Condition().ifEqual(PropExpr("component.properties.aes_enc_dec_mode"), StringExpr("GCM")).then(
-        #             StepContainer()
-        #             .addElement(
-        #                 Step()
-        #                 .addElement(
-        #                     StackLayout(height="100%")
-        #                     .addElement(TitleElement("Provide secret scope/key for encryption authenticated additional data(AAD)"))
-        #                     .addElement(
-        #                         ColumnsLayout(gap="1rem", height="100%")
-        #                         .addColumn(
-        #                             TextBox("Secret Scope").bindProperty("aes_enc_dec_secretScope_aad").bindPlaceholder(""), "50%"
-        #                         )
-        #                         .addColumn(
-        #                             TextBox("Secret Key").bindProperty("aes_enc_dec_secretKey_aad").bindPlaceholder(""), "50%"
-        #                         )
-        #                     )
-        #                 )
-        #             )
-        #         )
-        #     )
-        # )
-
-        # aes_decrypt_params_ui = (
-        #     StackLayout(gap="1rem", height="100%",direction="vertical", width="100%")
-        #     .addElement(
-        #         StepContainer()
-        #         .addElement(
-        #             Step()
-        #             .addElement(
-        #                 StackLayout(height="100%")
-        #                 .addElement(TitleElement("Provide secret scope/key for encryption key, It must be 16, 24, or 32 bytes long *"))
-        #                 .addElement(
-        #                     ColumnsLayout(gap="1rem", height="100%")
-        #                     .addColumn(
-        #                         TextBox("Secret Scope").bindProperty("aes_enc_dec_secretScope_key").bindPlaceholder(""), "50%"
-        #                     )
-        #                     .addColumn(
-        #                         TextBox("Secret Key").bindProperty("aes_enc_dec_secretKey_key").bindPlaceholder(""), "50%"
-        #                     )
-        #                 )
-        #             )
-        #         )
-        #     )
-        #     .addElement(SelectBox("mode").bindProperty("aes_enc_dec_mode").withDefault("GCM")
-        #                 .addOption("Galois/Counter Mode (GCM)", "GCM")
-        #                 .addOption("Cipher-Block Chaining (CBC)", "CBC")
-        #                 .addOption("Electronic CodeBook (ECB)", "ECB")
-        #                 )
-        #     .addElement(
-        #         Condition().ifEqual(PropExpr("component.properties.aes_enc_dec_mode"), StringExpr("GCM")).then(
-        #             StepContainer()
-        #             .addElement(
-        #                 Step()
-        #                 .addElement(
-        #                     StackLayout(height="100%")
-        #                     .addElement(TitleElement("Provide secret scope/key for encryption authenticated additional data(AAD)"))
-        #                     .addElement(
-        #                         ColumnsLayout(gap="1rem", height="100%")
-        #                         .addColumn(
-        #                             TextBox("Secret Scope").bindProperty("aes_enc_dec_secretScope_aad").bindPlaceholder(""), "50%"
-        #                         )
-        #                         .addColumn(
-        #                             TextBox("Secret Key").bindProperty("aes_enc_dec_secretKey_aad").bindPlaceholder(""), "50%"
-        #                         )
-        #                     )
-        #                 )
-        #             )
-        #         )
-        #     )
-        # )
 
         aes_encrypt_params_ui = (
             StackLayout(gap="1rem", height="100%", direction="vertical", width="100%")
@@ -427,24 +323,12 @@ class DataEncoderDecoder(MacroSpec):
                                             .addOption("encode", "encode")
                                             .addOption("decode", "decode")
                                             .addOption("aes_encrypt", "aes_encrypt")
-                                            # .addOption("aes_decrypt", "aes_decrypt")
-                                            # .addOption("try_aes_decrypt", "try_aes_decrypt")
                                         )                                        
                                     )                       
                             )
                             .addElement(
                                 aes_encrypt_condition.then(aes_encrypt_params_ui)
                             )
-                            # .addElement(
-                            #     aes_decrypt_condition.then(
-                            #         aes_decrypt_params_ui
-                            #     )
-                            # )
-                            # .addElement(
-                            #     try_aes_decrypt_condition.then(
-                            #         try_aes_decrypt_params_ui
-                            #     )
-                            # )
                             .addElement(encode_condition.then(encode_decode_params_ui))
                             .addElement(decode_condition.then(encode_decode_params_ui))
                         )
@@ -647,13 +531,11 @@ class DataEncoderDecoder(MacroSpec):
 
         if old_enc_method != new_enc_method or old_enc_mode != new_enc_mode:
             (
-                aes_enc_dec_secretScope_key,
-                aes_enc_dec_secretKey_key,
                 aes_enc_dec_secretScope_iv,
                 aes_enc_dec_secretKey_iv,
                 aes_enc_dec_secretScope_aad,
                 aes_enc_dec_secretKey_aad,
-            ) = ("", "", "", "", "", "")
+            ) = ("", "", "", "")
         else:
             aes_enc_dec_secretScope_iv, aes_enc_dec_secretKey_iv = (
                 newState.properties.aes_enc_dec_secretScope_iv,
