@@ -128,6 +128,30 @@ class WeightedAverage(MacroSpec):
                 )
             )
 
+        group_names = [c.strip().lower() for c in component.properties.groupByColumnNames]
+        output_name = (component.properties.outputFieldName or "").strip()
+        if output_name and output_name.lower() in group_names:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.outputFieldName",
+                    f"Output field name '{output_name}' is also a grouping field. Choose a different output name.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        seen = set()
+        for name in component.properties.groupByColumnNames:
+            key = name.strip().lower()
+            if key in seen:
+                diagnostics.append(
+                    Diagnostic(
+                        "properties.groupByColumnNames",
+                        f"Grouping field '{name}' is selected more than once. Remove the duplicate.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+            seen.add(key)
+
         try:
             schema_js = json.loads(component.properties.schema or "[]")
         except Exception:
