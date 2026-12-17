@@ -236,6 +236,9 @@
             {%- if min_value == '' and max_value == '' -%}
                 {%- do exceptions.raise_compiler_error("DataQuality: " ~ position ~ " needs a minimum, a maximum, or both") -%}
             {%- endif -%}
+            {%- if modules.re.match(number_re, min_value) and modules.re.match(number_re, max_value) and min_value | float > max_value | float -%}
+                {%- do exceptions.raise_compiler_error("DataQuality: " ~ position ~ " the minimum is larger than the maximum") -%}
+            {%- endif -%}
             {%- for col in columns -%}
                 {%- set col_type = column_types.get(bare_name(col) | lower, '') -%}
                 {%- for bound in [min_value, max_value] -%}
