@@ -79,7 +79,7 @@ class Tile(MacroSpec):
                                               description="Input records are divided into the specified amount of tiles so that each tile is assigned the same amount of records"
                                               )
                                    .addOption("Smart Tile", "smart_tile",
-                                              description="This option creates tiles based on the standard deviation of the values in the specified field. Each record gets the tile number of its distance from the average in standard deviations, rounded to a whole number (0 is average, positive is above, negative is below). Tiles go beyond -1 and 1 for outliers"
+                                              description="This option creates tiles based on the standard deviation of the values in the specified field. Each record gets the tile number of its distance from the average in standard deviations, rounded to a whole number (0 is average, positive is above, negative is below). Tiles go beyond -1 and 1 for outliers. If every value in a group is the same, all its records get tile 0"
                                               )
                                    .addOption("Unique Value", "unique_value_tile",
                                               description="This option assign a unique tile for every unique value in a specified field or fields. If multiple fields are specified, a tile is assigned based on that combination of values"
