@@ -11,7 +11,7 @@
   Parameters:
     - relation_name (list): Source relation(s).
     - schema (list): Column metadata with name and dataType (used for typing and column order).
-    - modifyCase (string): For string columns — '' (no change), 'makeLowercase', 'makeUppercase', 'makeTitlecase'.
+    - modifyCase (string): For string columns — 'keepOriginal' (no change), 'makeLowercase', 'makeUppercase', 'makeTitlecase'.
     - columnNames (list): Columns to transform; [] returns SELECT * FROM cleansed_data only.
     - replaceNullTextFields, replaceNullTextWith: COALESCE strings to replaceNullTextWith.
     - replaceNullForNumericFields, replaceNullNumericWith: COALESCE numeric types.
@@ -259,13 +259,11 @@
         replaceNullTimeWith="1970-01-01 00:00:00"
 ) %}
 
-    {{ log("Applying dataset-specific cleansing operations", info=True) }}
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
     {# ───────────── 1) Row-level filter CTE ───────────── #}
     {%- if removeRowNullAllCols -%}
-        {{ log("Removing rows where all columns are null", info=True) }}
         {%- set where_clause = [] -%}
         {%- for col in schema -%}
             {%- do where_clause.append('"' ~ col['name'] ~ '"' ~ ' IS NOT NULL') -%}
@@ -281,7 +279,6 @@
         {%- endset -%}
 
     {%- else  -%}
-        {{ log("Returning all columns since dataset-specific cleansing operations are not specified", info=True) }}
         {%- set cleansed_cte -%}
             WITH cleansed_data AS (
                 SELECT *
@@ -290,7 +287,6 @@
         {%- endset -%}
     {%- endif -%}
 
-    {{ log("Applying column-specific cleansing operations", info=True) }}
     {# Check if columnNames is not empty #}
     {%- if columnNames | length > 0 -%}
         {%- set columns_to_select = [] -%}
@@ -302,7 +298,6 @@
         {%- endfor -%}
         {%- set numeric_types = ["number", "float"] -%}
 
-        {{ log(col_type_map, info = True) }}
         {%- for col_name in columnNames -%}
             {%- set lookup_key = col_name | lower -%}
             {%- set actual_name = col_name_map.get(lookup_key, col_name) -%}
@@ -372,7 +367,6 @@
                 {%- endif -%}
             {%- endif -%}
 
-            {{ log("Appending transformed column expression", info=True) }}
             {%- set col_expr = col_expr ~ "::" ~ dtype -%}
             {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
         {%- endfor -%}
@@ -397,11 +391,9 @@
                 {%- do output_columns.append('"' ~ col_name_val['name'] ~ '"') -%}
             {%- endif -%}
         {%- endfor -%}
-        {{ log("Columns after expression evaluation:" ~ output_columns, info=True) }}
 
         {# Now, all_columns contains the original names with any overrides applied #}
         {%- set final_output_columns = output_columns | unique | join(', ') -%}
-        {{ log("Final Output Columns: " ~ final_output_columns, info=True) }}
 
         {%- set final_select -%}
             {%- if columns_to_select -%}
@@ -505,22 +497,22 @@
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
-                -- Collapse multiple whitespaces/tabs/newlines into a single space
+                {# Collapse multiple whitespaces/tabs/newlines into a single space #}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]+', ' ', 'g')" %}
             {% endif %}
             {% if allWhiteSpace %}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]', '', 'g')" %}
             {% endif %}
             {% if cleanLetters %}
-                -- Remove ALL letters (a-z, A-Z)
+                {# Remove ALL letters (a-z, A-Z) #}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[A-Za-z]', '', 'g')" %}
             {% endif %}
             {% if cleanPunctuations %}
-                -- Remove punctuation: keep only letters, numbers, and spaces
+                {# Remove punctuation: keep only letters, numbers, and spaces #}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[^A-Za-z0-9[:space:]]', '', 'g')" %}
             {% endif %}
             {% if cleanNumbers %}
-                -- Remove ALL digits
+                {# Remove ALL digits #}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[0-9]', '', 'g')" %}
             {% endif %}
 

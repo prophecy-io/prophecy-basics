@@ -114,41 +114,6 @@ class DataCleansing(MacroSpec):
             )
         )
 
-        # TBD: Need to Remove
-        options_to_remove = (
-            StackLayout(gap="2em")
-            .addElement(NativeText("Remove unwanted characters"))
-            .addElement(
-                ColumnsLayout(gap="1rem", height="100%")
-                .addColumn(
-                    Checkbox("Trim whitespace").bindProperty("trimWhiteSpace"), "1fr"
-                )
-                .addColumn(
-                    Checkbox(
-                        "Remove tabs, line breaks and duplicate whitespace"
-                    ).bindProperty("removeTabsLineBreaksAndDuplicateWhitespace"),
-                    "2fr",
-                )
-                .addColumn(
-                    Checkbox("Remove all whitespace").bindProperty("allWhiteSpace"),
-                    "1fr",
-                )
-            )
-            .addElement(
-                ColumnsLayout(gap="1rem", height="100%")
-                .addColumn(
-                    Checkbox("Remove letters").bindProperty("cleanLetters"), "1fr"
-                )
-                .addColumn(
-                    Checkbox("Remove punctuation").bindProperty("cleanPunctuations"),
-                    "2fr",
-                )
-                .addColumn(
-                    Checkbox("Remove numbers").bindProperty("cleanNumbers"), "1fr"
-                )
-            )
-        )
-
         return Dialog("DataCleansing").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(), "content")
@@ -325,22 +290,7 @@ class DataCleansing(MacroSpec):
     def onChange(
         self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(newState, context)
-
-        newProperties = dataclasses.replace(
-            newState.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._refresh_schema_and_relation(newState, context)
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -516,7 +466,9 @@ class DataCleansing(MacroSpec):
             ],
         )
 
-    def updateInputPortSlug(self, component: Component, context: SqlContext):
+    def _refresh_schema_and_relation(
+        self, component: Component, context: SqlContext
+    ) -> Component:
         if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
         schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
@@ -532,6 +484,9 @@ class DataCleansing(MacroSpec):
             relation_name=relation_name,
         )
         return self._with_port_hints(component.bindProperties(newProperties))
+
+    def updateInputPortSlug(self, component: Component, context: SqlContext):
+        return self._refresh_schema_and_relation(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         remove_row_null_all_cols = self.props.removeRowNullAllCols
