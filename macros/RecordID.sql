@@ -157,7 +157,8 @@
     {% endset %}
 
     {%- if incremental_id_type == 'string' -%}
-        {%- set id_expr = "lpad(cast(" ~ (rn_expr | trim) ~ " as string), " ~ incremental_id_size ~ ", '0')" -%}
+        {%- set id_text = "cast(" ~ (rn_expr | trim) ~ " as string)" -%}
+        {%- set id_expr = "lpad(" ~ id_text ~ ", greatest(" ~ incremental_id_size ~ ", length(" ~ id_text ~ ")), '0')" -%}
     {%- else -%}
         {%- set id_expr = rn_expr | trim -%}
     {%- endif -%}
@@ -245,7 +246,8 @@ from enriched
     {% endset %}
 
     {%- if incremental_id_type == 'string' -%}
-        {%- set id_expr = "LPAD(CAST(" ~ (rn_expr | trim) ~ " AS STRING), " ~ incremental_id_size ~ ", '0')" -%}
+        {%- set id_text = "CAST(" ~ (rn_expr | trim) ~ " AS STRING)" -%}
+        {%- set id_expr = "LPAD(" ~ id_text ~ ", GREATEST(" ~ incremental_id_size ~ ", LENGTH(" ~ id_text ~ ")), '0')" -%}
     {%- else -%}
         {%- set id_expr = rn_expr | trim -%}
     {%- endif -%}
@@ -333,7 +335,8 @@ from enriched
     {% endset %}
 
     {%- if incremental_id_type == 'string' -%}
-        {%- set id_expr = "lpad(cast(" ~ (rn_expr | trim) ~ " as string), " ~ incremental_id_size ~ ", '0')" -%}
+        {%- set id_text = "cast(" ~ (rn_expr | trim) ~ " as string)" -%}
+        {%- set id_expr = "lpad(" ~ id_text ~ ", greatest(" ~ incremental_id_size ~ ", length(" ~ id_text ~ ")), '0')" -%}
     {%- else -%}
         {%- set id_expr = rn_expr | trim -%}
     {%- endif -%}
@@ -418,7 +421,8 @@ from enriched
     {% endset %}
 
     {%- if incremental_id_type == 'string' -%}
-        {%- set id_expr = "lpad(cast(" ~ (rn_expr | trim) ~ " as varchar), " ~ incremental_id_size ~ ", '0')" -%}
+        {%- set id_text = "cast(" ~ (rn_expr | trim) ~ " as varchar)" -%}
+        {%- set id_expr = "lpad(" ~ id_text ~ ", cast(greatest(" ~ incremental_id_size ~ ", length(" ~ id_text ~ ")) as integer), '0')" -%}
     {%- else -%}
         {%- set id_expr = rn_expr | trim -%}
     {%- endif -%}
