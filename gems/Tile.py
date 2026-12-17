@@ -277,8 +277,8 @@ class Tile(MacroSpec):
             colTypeMap[col["name"]] = col["dataType"]
 
         if component.properties.tile_method in ("equal_sum_tile", "equal_records_tile"):
-            num_tiles = component.properties.number_of_tiles
-            if not re.fullmatch(r"[0-9]+", num_tiles.strip()) or int(num_tiles) < 1:
+            num_tiles = component.properties.number_of_tiles.strip()
+            if not re.fullmatch(r"[0-9]+", num_tiles) or int(num_tiles) < 1:
                 diagnostics.append(
                     Diagnostic("component.properties.number_of_tiles", "Enter the number of tiles as a whole number, 1 or more.", SeverityLevelEnum.Error)
                 )
