@@ -37,7 +37,9 @@ UNION ALL SELECT 1 AS ID, 1 AS V
 ) }}
 {% endset %}
 {% set results = run_query(macro_query) %}
-{% if results | length != 1 or results.rows[0][1] != expected_v %}
+{% if results | length != 1 %}
+    {{ exceptions.raise_compiler_error("FindDuplicates null ordering test FAILED for sortType '" ~ sort_type ~ "': expected 1 row, got " ~ results | length) }}
+{% elif results.rows[0][1] != expected_v %}
     {{ exceptions.raise_compiler_error("FindDuplicates null ordering test FAILED for sortType '" ~ sort_type ~ "': surviving V should be " ~ expected_v ~ ", got " ~ results.rows[0][1]) }}
 {% endif %}
 {% endfor %}
