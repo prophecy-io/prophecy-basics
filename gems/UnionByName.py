@@ -148,7 +148,7 @@ class UnionByName(MacroSpec):
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         pm = self.convertToParameterMap(properties.parameters)
 
-        def _parse_py_literal(raw, default, fallback=None):
+        def _parse_py_literal(raw, default):
             # apply() emits list params as str(<python value>) (single-quoted repr),
             # so the inverse is ast.literal_eval — NOT json.loads
             raw = (raw or "").strip()
@@ -157,16 +157,15 @@ class UnionByName(MacroSpec):
             try:
                 return ast.literal_eval(raw)
             except (ValueError, SyntaxError):
-                return fallback(raw) if fallback else default
+                return default
+
+        # apply() writes the mode quoted, unloadProperties saves it bare
+        mode = (pm.get("missingColumnOps") or "").strip()
 
         return UnionByName.UnionByNameProperties(
             relation_name=_parse_py_literal(pm.get("relation_name", "[]"), []),
             schemas=_parse_py_literal(pm.get("schemas", "[]"), []),
-            missingColumnOps=_parse_py_literal(
-                pm.get("missingColumnOps"),
-                UnionByName.UnionByNameProperties.missingColumnOps,
-                fallback=lambda raw: raw.strip("'"),
-            ),
+            missingColumnOps=_parse_py_literal(mode, mode) or UnionByName.UnionByNameProperties.missingColumnOps,
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:

@@ -29,11 +29,17 @@ def test_single_quoted_mode_reopens_unchanged(reopen):
     assert gem.apply(props) == regenerated("nameBasedUnionOperation")
 
 
-def test_null_mode_gives_the_default(reopen):
+def test_saved_state_with_null_mode_loads_the_default(project):
     from prophecy.cb.sql.Component import BasicMacroProperties, MacroParameter
 
-    gem, _ = reopen(call())
+    gem = project.gems[("prophecy_basics", "UnionByName")].instance
     props = gem.loadProperties(BasicMacroProperties(
         macroName=gem.name, projectName=gem.projectName,
         parameters=[MacroParameter("missingColumnOps", None)]))
     assert props.missingColumnOps == "allowMissingColumns"
+
+
+def test_saved_state_keeps_each_mode(reopen, saved_state):
+    for mode in ("allowMissingColumns", "nameBasedUnionOperation"):
+        gem, props = reopen(call(f", '{mode}'"))
+        assert saved_state.load(gem, saved_state.unload(gem, props)) == props
