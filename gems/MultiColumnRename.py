@@ -348,13 +348,16 @@ class MultiColumnRename(MacroSpec):
             if isinstance(value, str) and "{{" in value:
                 return value.replace("{{", "").replace("}}", "").strip()
 
+        def jinja_string(value):
+            return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
         arguments = [
             str(props.relation_name),
             config_arg(self._columns_config(props.columnNames)) or str(props.columnNames),
-            "'" + str(props.renameMethod) + "'",
+            jinja_string(props.renameMethod),
             str(allColumnNames),
-            config_arg(props.editType) or "'" + str(props.editType) + "'",
-            "'" + str(props.editWith) + "'",
+            config_arg(props.editType) or jinja_string(props.editType),
+            jinja_string(props.editWith),
             json.dumps(str(props.customExpression), ensure_ascii=False),
             ]
         params = ",".join([param for param in arguments])
@@ -395,6 +398,10 @@ class MultiColumnRename(MacroSpec):
                 raise ValueError("MultiColumnRename expects a constant Jinja string")
             return parsed.body[0].nodes[0].value
 
+        def _text(source):
+            # An argument omitted from the call means the macro's default, ""
+            return _jinja_string_literal(source) if source.strip() else ""
+
         def _schema():
             # Saved state stores schema as JSON of {name, dataType}; code from apply()
             # passes only the column names, e.g. ['a', 'b']. onChange restores data types.
@@ -408,6 +415,8 @@ class MultiColumnRename(MacroSpec):
 
         rename_method = parametersMap.get("renameMethod", "").strip()
         custom_expression = parametersMap.get("customExpression", "")
+        edit_type = _config(parametersMap.get("editType")) or parametersMap.get("editType", "").lstrip("'").rstrip("'")
+        edit_with = parametersMap.get("editWith", "").lstrip("'").rstrip("'")
         # The empty value represents a gem with no method selected yet.
         known_methods = {"", *self.RENAME_METHODS}
         if rename_method not in known_methods:
@@ -417,7 +426,10 @@ class MultiColumnRename(MacroSpec):
             rename_method = _jinja_string_literal(rename_method)
             if rename_method not in known_methods:
                 raise ValueError("Unsupported MultiColumnRename renameMethod")
-            custom_expression = _jinja_string_literal(custom_expression)
+            edit_type_source = parametersMap.get("editType", "")
+            custom_expression = _text(custom_expression)
+            edit_with = _text(parametersMap.get("editWith", ""))
+            edit_type = _config(edit_type_source) or _text(edit_type_source)
 
         return MultiColumnRename.MultiColumnRenameProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
@@ -425,8 +437,8 @@ class MultiColumnRename(MacroSpec):
             columnNames=self._stored_columns(
                 _config(parametersMap.get("columnNames")) or _parse_py_literal(parametersMap.get("columnNames"), [])),
             renameMethod=rename_method,
-            editType=_config(parametersMap.get('editType')) or parametersMap.get('editType').lstrip("'").rstrip("'"),
-            editWith=parametersMap.get('editWith').lstrip("'").rstrip("'"),
+            editType=edit_type,
+            editWith=edit_with,
             customExpression=custom_expression,
         )
 
