@@ -68,6 +68,7 @@ def test_fewer_groups_drop_the_surplus_rows(regex, column_parse):
 
 
 def test_parse_columns_are_not_rebuilt_in_replace_mode(regex, column_parse):
-    props = replace(properties(regex, regexExpression="(a)(b)"), outputMethod="replace")
+    edited = [column_parse("first", "int", "(a)")]
+    props = replace(properties(regex, regexExpression="(x)(y)", parseColumns=edited), outputMethod="replace")
 
-    assert change(regex, props).parseColumns == []
+    assert rows(change(regex, props)) == [("first", "int", "(a)")]
