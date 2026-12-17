@@ -427,7 +427,10 @@ class RecordID(MacroSpec):
             return value if isinstance(value, str) else raw
 
         def _number(name: str):
-            value = _parse_py_literal(parametersMap.get(name), getattr(defaults, name))
+            default = getattr(defaults, name)
+            value = _parse_py_literal(parametersMap.get(name), default)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return default
             return int(value) if isinstance(value, float) and value.is_integer() else value
 
         def _parse_order_columns(raw: str) -> List[OrderByRule]:
