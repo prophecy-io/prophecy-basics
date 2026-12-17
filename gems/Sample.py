@@ -436,6 +436,10 @@ class Sample(MacroSpec):
 
         def _text(raw, default):
             value = _scalar(raw, default)
+            return value if isinstance(value, str) else default
+
+        def _schema_text(raw):
+            value = _scalar(raw, "")
             return value if isinstance(value, str) else raw.strip()
 
         def _int(raw, default):
@@ -464,7 +468,7 @@ class Sample(MacroSpec):
 
         props = Sample.SampleProperties(
             relation_name=_parse_py_literal(parametersMap.get("relation_name"), []),
-            schema=_text(parametersMap.get("schema"), ""),
+            schema=_schema_text(parametersMap.get("schema")),
             sampleLevelSelection=sample_level_selection,
             dataColumns=data_columns,
             randomSeed=_int(parametersMap.get("randomSeed"), 1002),

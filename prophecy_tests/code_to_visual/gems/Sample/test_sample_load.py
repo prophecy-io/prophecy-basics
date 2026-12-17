@@ -39,6 +39,11 @@ def test_decimal_number_n_loads_as_default(reopen):
     assert props.numberN == 80
 
 
+def test_boolean_number_n_loads_as_default(reopen):
+    _, props = reopen(call(number_n="True"))
+    assert props.numberN == 80
+
+
 def test_decimal_seed_loads_as_default(reopen):
     _, props = reopen(call(seed="1.5"))
     assert props.randomSeed == 1002
