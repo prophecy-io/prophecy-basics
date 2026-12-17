@@ -33,3 +33,10 @@ def test_generated_code_passes_the_dbt_values_to_the_macro(reopen):
 def test_dialog_offers_config_for_the_bit_length_and_prefix_suffix(reopen):
     gem, _ = reopen(CODE)
     assert json.dumps(gem.dialog().json()).count('"allowConfig": true') == 4
+
+
+def test_saved_state_keeps_apostrophes_and_backslashes(reopen, saved_state):
+    gem, props = reopen(CODE)
+    props = replace(props, schema=SCHEMA, prefix_suffix_added="o'", other_char_substitute="\\",
+                    combined_hash_column_name="row's hash")
+    assert saved_state.load(gem, saved_state.unload(gem, props)) == props

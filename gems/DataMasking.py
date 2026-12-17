@@ -593,26 +593,33 @@ class DataMasking(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
-        def _config_or_unquoted(raw):
-            # Code passes a config reference as var('x'); the form holds it as {{ var('x') }}
-            raw = raw.strip()
-            return "{{ " + raw + " }}" if raw.startswith("var(") else raw.lstrip("'").rstrip("'")
+        def _form_value(raw):
+            # Inverse of apply(): var(...) is a config reference, a quoted literal is decoded,
+            # anything else is a plain value saved by unloadProperties
+            raw = (raw or "").strip()
+            if raw.startswith("var("):
+                return "{{ " + raw + " }}"
+            try:
+                decoded = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw
+            return decoded if isinstance(decoded, str) else raw
 
         return DataMasking.DataMaskingProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=parametersMap.get("schema"),
             column_names=_parse_py_literal(parametersMap.get("column_names"), []),
-            masking_method=parametersMap.get('masking_method').lstrip("'").rstrip("'"),
-            upper_char_substitute=parametersMap.get('upper_char_substitute').lstrip("'").rstrip("'"),
-            lower_char_substitute=parametersMap.get('lower_char_substitute').lstrip("'").rstrip("'"),
-            digit_char_substitute=parametersMap.get('digit_char_substitute').lstrip("'").rstrip("'"),
-            other_char_substitute=parametersMap.get('other_char_substitute').lstrip("'").rstrip("'"),
-            sha2_bit_length=_config_or_unquoted(parametersMap.get('sha2_bit_length')),
-            masked_column_add_method=parametersMap.get('masked_column_add_method').lstrip("'").rstrip("'"),
+            masking_method=_form_value(parametersMap.get("masking_method")),
+            upper_char_substitute=_form_value(parametersMap.get("upper_char_substitute")),
+            lower_char_substitute=_form_value(parametersMap.get("lower_char_substitute")),
+            digit_char_substitute=_form_value(parametersMap.get("digit_char_substitute")),
+            other_char_substitute=_form_value(parametersMap.get("other_char_substitute")),
+            sha2_bit_length=_form_value(parametersMap.get('sha2_bit_length')),
+            masked_column_add_method=_form_value(parametersMap.get("masked_column_add_method")),
             # Macro params are prefix_suffix_opt / prefix_suffix_val; unloadProperties writes the property names
-            prefix_suffix_option=_config_or_unquoted(parametersMap.get("prefix_suffix_opt") or parametersMap.get("prefix_suffix_option") or "Prefix"),
-            prefix_suffix_added=(parametersMap.get("prefix_suffix_val") or parametersMap.get("prefix_suffix_added") or "").lstrip("'").rstrip("'"),
-            combined_hash_column_name=parametersMap.get('combined_hash_column_name').lstrip("'").rstrip("'"),
+            prefix_suffix_option=_form_value(parametersMap.get("prefix_suffix_opt") or parametersMap.get("prefix_suffix_option") or "Prefix"),
+            prefix_suffix_added=_form_value(parametersMap.get("prefix_suffix_val") or parametersMap.get("prefix_suffix_added")),
+            combined_hash_column_name=_form_value(parametersMap.get("combined_hash_column_name")),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
