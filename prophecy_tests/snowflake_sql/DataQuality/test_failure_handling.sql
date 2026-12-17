@@ -88,6 +88,30 @@ SELECT * FROM validated ORDER BY SHIPMENT_ID
 {% endset %}
 {% do cases.append({"name": "fail: an empty input with no failures returns no rows", "columns": ["SHIPMENT_ID", "COUNTRY", "WEIGHT_KG"], "expect": {"SHIPMENT_ID": []}, "sql": macro_query}) %}
 
+{% set macro_query %}
+{{ shipments_cte }},
+no_shipments AS (
+    SELECT * FROM shipments WHERE WEIGHT_KG < 0
+),
+validated AS (
+    {{ prophecy_basics.DataQuality(['no_shipments'], '[{"name": "SHIPMENT_ID", "dataType": "string"}, {"name": "COUNTRY", "dataType": "string"}, {"name": "WEIGHT_KG", "dataType": "integer"}]', [{'checkType': 'required_columns', 'columns': ['SHIPMENT_ID', 'EMAIL']}], 'errors', 'continue') }}
+)
+SELECT * FROM validated ORDER BY CHECK_NUMBER
+{% endset %}
+{% do cases.append({"name": "errors: a missing required column is reported on an empty input", "columns": ["CHECK_NUMBER", "CHECK_NAME", "CHECK_TYPE", "REASON_CODE", "FAILED_ROWS", "MESSAGE"], "expect": {"CHECK_NUMBER": ["1"], "CHECK_TYPE": ["required_columns"], "FAILED_ROWS": ["0"], "MESSAGE": ["The input is missing required column(s): EMAIL"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+{{ shipments_cte }},
+no_shipments AS (
+    SELECT * FROM shipments WHERE WEIGHT_KG < 0
+),
+validated AS (
+    {{ prophecy_basics.DataQuality(['no_shipments'], '[{"name": "SHIPMENT_ID", "dataType": "string"}, {"name": "COUNTRY", "dataType": "string"}, {"name": "WEIGHT_KG", "dataType": "integer"}]', [{'checkType': 'required_columns', 'columns': ['SHIPMENT_ID', 'EMAIL']}], 'summary', 'continue') }}
+)
+SELECT * FROM validated ORDER BY CHECK_NUMBER
+{% endset %}
+{% do cases.append({"name": "summary: a missing required column fails on an empty input", "columns": ["CHECK_NUMBER", "CHECK_NAME", "CHECK_TYPE", "REASON_CODE", "FAILED_ROWS", "CHECK_PASSED"], "expect": {"CHECK_PASSED": ["False"]}, "sql": macro_query}) %}
+
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
     {% if (results.column_names | list) != case.columns %}
