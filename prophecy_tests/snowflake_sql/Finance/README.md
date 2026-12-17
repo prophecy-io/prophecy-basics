@@ -10,7 +10,7 @@ Runs on Snowflake; the snowflake__ adapter emits datediff('day', ...) and SELECT
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
-5. **`test_no_answer_returns_null.sql`** - CAGR, NPER, MIRR, MXIRR return NULL when there is no real answer
+4. **`test_no_answer_returns_null.sql`** - CAGR, NPER, MIRR, MXIRR return NULL when there is no real answer
 
 IRR, XIRR and Rate are not covered here. They are solved by bisection, which emits
 one CTE per iteration, and Snowflake expands every one of those non-recursive CTEs
