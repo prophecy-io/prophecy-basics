@@ -363,6 +363,11 @@ class RecordID(MacroSpec):
         items = [str(i) for i in (items or []) if str(i).strip()]
         return ", ".join(items[:3]) + (f" +{len(items) - 3} more" if len(items) > 3 else "")
 
+    @staticmethod
+    def _jinja_string(value: str) -> str:
+        escaped = str(value).replace("\\", "\\\\").replace("'", "\\'")
+        return f"'{escaped}'"
+
     # -------------------------------------------------------------------------
     # Macro application
     # -------------------------------------------------------------------------
@@ -378,13 +383,13 @@ class RecordID(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            f"'{props.method}'",
-            f"'{props.incremental_id_column_name}'",
-            f"'{props.incremental_id_type}'",
+            self._jinja_string(props.method),
+            self._jinja_string(props.incremental_id_column_name),
+            self._jinja_string(props.incremental_id_type),
             str(props.incremental_id_size),
             str(props.incremental_id_starting_val),
-            f"'{props.generationMethod}'",
-            f"'{props.position}'",
+            self._jinja_string(props.generationMethod),
+            self._jinja_string(props.position),
             str(props.groupByColumnNames),
             str(order_rules),
         ]
@@ -409,6 +414,22 @@ class RecordID(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        defaults = RecordID.RecordIDProperties()
+
+        def _string(name: str) -> str:
+            raw = (parametersMap.get(name) or "").strip()
+            if not raw:
+                return getattr(defaults, name)
+            try:
+                value = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return raw.lstrip("'").rstrip("'")
+            return value if isinstance(value, str) else raw
+
+        def _number(name: str):
+            value = _parse_py_literal(parametersMap.get(name), getattr(defaults, name))
+            return int(value) if isinstance(value, float) and value.is_integer() else value
+
         def _parse_order_columns(raw: str) -> List[OrderByRule]:
             order_list = _parse_py_literal(raw, [])
             return [
@@ -424,15 +445,13 @@ class RecordID(MacroSpec):
 
         return RecordID.RecordIDProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
-            method=parametersMap.get('method').lstrip("'").rstrip("'"),
-            incremental_id_column_name=parametersMap.get('incremental_id_column_name').lstrip("'").rstrip("'"),
-            incremental_id_type=parametersMap.get('incremental_id_type').lstrip("'").rstrip("'"),
-            incremental_id_size=float(parametersMap.get("incremental_id_size")),
-            incremental_id_starting_val=float(
-                parametersMap.get("incremental_id_starting_val")
-            ),
-            generationMethod=parametersMap.get('generationMethod').lstrip("'").rstrip("'"),
-            position=parametersMap.get('position').lstrip("'").rstrip("'"),
+            method=_string('method'),
+            incremental_id_column_name=_string('incremental_id_column_name'),
+            incremental_id_type=_string('incremental_id_type'),
+            incremental_id_size=_number("incremental_id_size"),
+            incremental_id_starting_val=_number("incremental_id_starting_val"),
+            generationMethod=_string('generationMethod'),
+            position=_string('position'),
             groupByColumnNames=_parse_py_literal(parametersMap.get("groupByColumnNames"), []),
             orders=_parse_order_columns(parametersMap.get("orders")),
         )
