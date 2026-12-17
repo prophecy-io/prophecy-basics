@@ -4,15 +4,16 @@
 
   Adds an identifier column to every row: either a random UUID or a sequential id
   that counts up across the table or within groups you define, with optional sort
-  order so the numbering matches how you want rows ranked.
+  order within groups (at tableLevel only on duckdb__) so the numbering matches how
+  you want rows ranked.
 
-  Identifiers are not stable across runs. UUIDs are new on every run. Sequential ids
-  follow the row order given by orders; without orders (window uses order by 1, a
-  constant) the row order is arbitrary and the numbering may differ between runs.
+  Identifiers are not stable across runs. UUIDs change on each run. Sequential ids follow
+  the window ordering; without an ordering (the window uses order by 1, a constant), or
+  when ordering values tie, which row gets which id may differ between runs.
 
   Parameters:
     - relation_name (list): Source relation(s).
-    - method: 'uuid' for random UUIDs; any other value (the gem writes 'incremental_id') gives sequential ids.
+    - method: the gem writes 'uuid' or 'incremental_id'; the macro treats any value other than 'uuid' as sequential.
     - incremental_id_column_name: Output column name (unquoted in default__ SELECT list).
     - incremental_id_type: 'string' (lpad) or other (numeric row_number expression).
     - incremental_id_size: Pad width for string ids.
