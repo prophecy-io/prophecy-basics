@@ -19,7 +19,9 @@
   Adapter Differences:
     - The outermost XML element is the row; it is not part of the schema. For
       <root><a>1</a></root> the schema is 'STRUCT<a: INT>', not 'STRUCT<root: ...>'.
-    - default__ (Databricks) returns a struct; malformed rows get NULL fields instead of failing.
+    - default__ (Databricks) returns a struct. With the default (PERMISSIVE) parsing mode a malformed
+      row does not fail the query: its fields are NULL, or its raw text lands in a _corrupt_record
+      field if the schema has one.
     - snowflake__ ignores parsingMethod, sampleRecord and sampleSchema, returns PARSE_XML's
       OBJECT, and fails the whole query if any XML value is malformed.
 
