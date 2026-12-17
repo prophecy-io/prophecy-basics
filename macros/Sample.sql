@@ -219,8 +219,7 @@
     {%- endif -%}
 
 {%- else -%}
-    -- Default to First N rows if mode not recognized
-    select 'ERROR: Invalid currentModeSelection value. Valid options: firstN, lastN, skipN, oneOfN, oneInN, randomN, nPercent, randomNPercent' as error_message
+    {{ exceptions.raise_compiler_error("Sample: unknown sample type '" ~ currentModeSelection ~ "'. Expected one of: randomN, randomNPercent, firstN, lastN, oneOfN, skipN, oneInN, nPercent.") }}
 {%- endif -%}
 
 {%- endmacro -%}
@@ -451,7 +450,7 @@
     {%- endif -%}
 
 {%- else -%}
-    SELECT 'ERROR: Invalid currentModeSelection value. Valid options: firstN, lastN, skipN, oneOfN, oneInN, randomN, nPercent, randomNPercent' AS error_message
+    {{ exceptions.raise_compiler_error("Sample: unknown sample type '" ~ currentModeSelection ~ "'. Expected one of: randomN, randomNPercent, firstN, lastN, oneOfN, skipN, oneInN, nPercent.") }}
 {%- endif -%}
 
 {%- endmacro -%}
@@ -611,7 +610,7 @@
     {%- endif -%}
 
 {%- else -%}
-    select 'ERROR: Invalid currentModeSelection value. Valid options: firstN, lastN, skipN, oneOfN, oneInN, randomN, nPercent, randomNPercent' as error_message
+    {{ exceptions.raise_compiler_error("Sample: unknown sample type '" ~ currentModeSelection ~ "'. Expected one of: randomN, randomNPercent, firstN, lastN, oneOfN, skipN, oneInN, nPercent.") }}
 {%- endif -%}
 
 {%- endmacro -%}

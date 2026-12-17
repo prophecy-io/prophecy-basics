@@ -275,6 +275,14 @@ class Sample(MacroSpec):
     def _validate_data_columns(self, component: Component) -> List[Diagnostic]:
         diagnostics = []
         missingDataColumns = []
+        if not component.properties.dataColumns:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.dataColumns",
+                    "Choose at least one grouping column, or switch Sampling Level to 'Sample from Entire Dataset'.",
+                    SeverityLevelEnum.Error,
+                )
+            )
         if self._is_empty_schema(component.ports.inputs[0].schema):
             if component.properties.dataColumns:
                 diagnostics.append(
@@ -309,6 +317,44 @@ class Sample(MacroSpec):
                 Diagnostic(
                     "properties.numberN",
                     "Sample Value is required.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+            return diagnostics
+
+        mode = component.properties.currentModeSelection
+        number = component.properties.numberN
+        if mode in ("nPercent", "randomNPercent"):
+            if number <= 0:
+                diagnostics.append(
+                    Diagnostic(
+                        "properties.numberN",
+                        "Sample Value must be greater than 0 percent.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+            elif number > 100:
+                diagnostics.append(
+                    Diagnostic(
+                        "properties.numberN",
+                        "Sample Value above 100 percent is treated as 100 percent.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+        elif mode == "skipN":
+            if number < 0:
+                diagnostics.append(
+                    Diagnostic(
+                        "properties.numberN",
+                        "Sample Value must be 0 or more.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+        elif number < 1:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.numberN",
+                    "Sample Value must be at least 1.",
                     SeverityLevelEnum.Error,
                 )
             )
