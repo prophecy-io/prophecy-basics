@@ -51,3 +51,9 @@ def test_value_with_single_quote_survives_apply_and_reopen(reopen):
                      schema=json.dumps([{"name": "id"}, {"name": "city"}]))
     _, reopened = reopen(gem.apply(quoted))
     assert reopened.column_group_rownum_condition == "it's"
+
+
+def test_ordinary_values_generate_the_same_call_text_as_before(reopen):
+    gem, props = reopen(SINGLE_QUOTED)
+    props = replace(props, schema=json.dumps([{"name": "id"}, {"name": "city"}]))
+    assert gem.apply(props) == SINGLE_QUOTED
