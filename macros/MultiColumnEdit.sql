@@ -88,7 +88,7 @@
         {%- endfor -%}
         {%- for col in columnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = '"' ~ col ~ '"' -%}
+            {%- set col_name_replacement = "'" ~ (col | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'" -%}
             {%- if prefixSuffixOption | lower == "prefix" -%}
                 {%- set alias = prefixSuffixToBeAdded ~ col -%}
             {%- else -%}
@@ -101,7 +101,7 @@
     {%- else -%}
         {%- for col in allColumnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = '"' ~ col ~ '"' -%}
+            {%- set col_name_replacement = "'" ~ (col | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'" -%}
             {%- if col in columnNames -%}
                 {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
@@ -135,7 +135,7 @@
         {%- endfor -%}
         {%- for col in columnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = prophecy_basics.quote_identifier(col) -%}
+            {%- set col_name_replacement = "'" ~ (col | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'" -%}
             {%- if prefixSuffixOption | lower == "prefix" -%}
                 {%- set alias = prophecy_basics.quote_identifier(prefixSuffixToBeAdded ~ col) -%}
             {%- else -%}
@@ -147,7 +147,7 @@
     {%- else -%}
         {%- for col in allColumnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = prophecy_basics.quote_identifier(col) -%}
+            {%- set col_name_replacement = "'" ~ (col | replace('\\', '\\\\') | replace("'", "\\'")) ~ "'" -%}
             {%- if col in columnNames -%}
                 {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
@@ -181,7 +181,7 @@
         {%- endfor -%}
         {%- for col in columnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = '"' ~ col ~ '"' -%}
+            {%- set col_name_replacement = "'" ~ (col | replace("'", "''")) ~ "'" -%}
             {%- if prefixSuffixOption | lower == "prefix" -%}
                 {%- set alias = prophecy_basics.quote_identifier(prefixSuffixToBeAdded ~ col) -%}
             {%- else -%}
@@ -193,7 +193,7 @@
     {%- else -%}
         {%- for col in allColumnNames -%}
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
-            {%- set col_name_replacement = '"' ~ col ~ '"' -%}
+            {%- set col_name_replacement = "'" ~ (col | replace("'", "''")) ~ "'" -%}
             {%- if col in columnNames -%}
                 {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
