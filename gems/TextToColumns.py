@@ -1,3 +1,4 @@
+import ast
 import dataclasses
 import json
 import re
@@ -392,7 +393,7 @@ class TextToColumns(MacroSpec):
         relation_name = parametersMap.get("relation_name")
         no_of_columns = parametersMap.get("noOfColumns")
         return TextToColumns.TextToColumnsProperties(
-            relation_name=defaults.relation_name if relation_name is None else json.loads(relation_name.replace("'", '"')),
+            relation_name=defaults.relation_name if relation_name is None else ast.literal_eval(relation_name),
             columnNames=text("columnNames"),
             delimiter=self._unescape_delimiter(text("delimiter")),
             split_strategy=text("split_strategy"),

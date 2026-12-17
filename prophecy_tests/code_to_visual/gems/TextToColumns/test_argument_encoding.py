@@ -94,3 +94,9 @@ def test_calls_written_by_the_old_apply_regenerate_the_same_macro_arguments(reop
 def test_escaped_dot_still_reopens_as_a_plain_dot(reopen):
     _, props = reopen(CALL % '"\\."')
     assert props.delimiter == "."
+
+
+def test_input_name_with_an_apostrophe_reopens(reopen, form):
+    gem, _ = reopen(CALL % "','")
+    props = form(delimiter=",", relation_name=["user's_table"])
+    assert reopen(gem.apply(props))[1].relation_name == ["user's_table"]
