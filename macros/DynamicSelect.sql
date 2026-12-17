@@ -213,7 +213,7 @@
                 {%- set name_literal = "'" ~ column["name"].replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
                 {%- set type_literal = "'" ~ (column["dataType"] or "").replace("\\", "\\\\").replace("'", "\\'") ~ "'" -%}
                 {%- set expression_to_evaluate = prophecy_basics._dynamic_select_fill_placeholders(
-                    expression_to_evaluate, name_literal, type_literal, "'" ~ column["column_index"] ~ "'") -%}
+                    expression_to_evaluate, name_literal, type_literal, column["column_index"] | string) -%}
                 {%- set evaluation_result = prophecy_basics.evaluate_expression(expression_to_evaluate) | trim -%}
 
                 {# Only add column if the evaluation result is true #}
