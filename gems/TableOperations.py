@@ -25,6 +25,8 @@ class TableOperations(MacroSpec):
         # ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = False
+    TABLE_ACTIONS = ("registerTableInCatalog", "vacuumTable", "optimiseTable", "restoreTable",
+                     "deleteFromTable", "updateTable", "dropTable", "fsckRepairTable")
 
     @dataclass(frozen=True)
     class TableOperationsProperties(MacroProperties):
@@ -399,21 +401,18 @@ class TableOperations(MacroSpec):
 
         diagnostics = []
 
-        if isBlank(component.properties.database) and isBlank(component.properties.path):
-            diagnostics.append(
-                Diagnostic("properties.database", "Both file path and database & table cannot be empty ",
-                           SeverityLevelEnum.Error))
-
-        if component.properties.action in ["registerTableInCatalog", "optimiseTable", "fsckRepairTable"]:
-            if component.properties.isCatalogEnabled and (len(component.properties.catalog) == 0):
+        action = component.properties.action
+        needs_table_name = action in self.TABLE_ACTIONS or (action == "runDDL" and "{table_name}" in component.properties.runDDL)
+        if needs_table_name:
+            if component.properties.isCatalogEnabled and isBlank(component.properties.catalog):
                 diagnostics.append(
                     Diagnostic("properties.catalog", "Catalog Name cannot be empty", SeverityLevelEnum.Error))
 
-            if len(component.properties.database) == 0:
+            if isBlank(component.properties.database):
                 diagnostics.append(
                     Diagnostic("properties.database", "Database Name cannot be empty", SeverityLevelEnum.Error))
 
-            if len(component.properties.tableName) == 0:
+            if isBlank(component.properties.tableName):
                 diagnostics.append(
                     Diagnostic("properties.tableName", "Table Name cannot be empty", SeverityLevelEnum.Error))
 
@@ -525,7 +524,7 @@ class TableOperations(MacroSpec):
         zorder_columns = ",".join([col.colName for col in props.optimiseZOrderColumns]) if props.optimiseZOrderColumns else ""
         
         arguments = [
-            f"'{safe_str_escape(props.catalog)}'",            
+            f"'{safe_str_escape(props.catalog if props.isCatalogEnabled else '')}'",
             f"'{safe_str_escape(props.database)}'",
             f"'{safe_str_escape(props.tableName)}'",
             f"'{safe_str_escape(props.action)}'",

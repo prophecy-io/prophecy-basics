@@ -102,7 +102,13 @@
 ) %}
 
     {%- set sql_command = '' -%}
-    {%- set target_table = "`" ~ catalog ~ "`.`" ~ database ~ "`.`" ~ tableName ~ "`" -%}
+    {%- set quoted_database = "`" ~ (database | replace("`", "``")) ~ "`" -%}
+    {%- set quoted_table = "`" ~ (tableName | replace("`", "``")) ~ "`" -%}
+    {%- if catalog | trim == '' -%}
+        {%- set target_table = quoted_database ~ "." ~ quoted_table -%}
+    {%- else -%}
+        {%- set target_table = "`" ~ (catalog | replace("`", "``")) ~ "`." ~ quoted_database ~ "." ~ quoted_table -%}
+    {%- endif -%}
 
     {#- Register Table in Catalog -#}
     {%- if action == 'registerTableInCatalog' -%}
