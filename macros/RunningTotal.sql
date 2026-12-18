@@ -98,10 +98,10 @@
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
@@ -167,10 +167,10 @@ from base
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} ASC
+      {% if   r.sortType == 'asc'               %} ASC NULLS FIRST
       {% elif r.sortType == 'asc_nulls_last'    %} ASC NULLS LAST
       {% elif r.sortType == 'desc_nulls_first'  %} DESC NULLS FIRST
-      {% else                               %} DESC
+      {% else                               %} DESC NULLS LAST
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
@@ -299,10 +299,10 @@ FROM base
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
