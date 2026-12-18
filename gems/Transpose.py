@@ -180,10 +180,12 @@ class Transpose(MacroSpec):
                 )
             )
 
-        if (
-            component.properties.customNames
-            and len(component.properties.nameColumn) == 0
-        ):
+        nameColumn = component.properties.nameColumn
+        valueColumn = component.properties.valueColumn
+        nameEmpty = component.properties.customNames and not nameColumn.strip()
+        valueEmpty = component.properties.customNames and not valueColumn.strip()
+
+        if nameEmpty:
             diagnostics.append(
                 Diagnostic(
                     "properties.nameColumn",
@@ -192,14 +194,39 @@ class Transpose(MacroSpec):
                 )
             )
 
-        if (
-            component.properties.customNames
-            and len(component.properties.valueColumn) == 0
-        ):
+        if valueEmpty:
             diagnostics.append(
                 Diagnostic(
                     "properties.valueColumn",
                     f"Value column can't be empty.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        keyColumnsLower = {key.lower() for key in component.properties.keyColumns or []}
+        if not nameEmpty and nameColumn.lower() in keyColumnsLower:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.nameColumn",
+                    f"Name column '{nameColumn}' has the same name as a key column. Choose a different name.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        if not valueEmpty and valueColumn.lower() in keyColumnsLower:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.valueColumn",
+                    f"Value column '{valueColumn}' has the same name as a key column. Choose a different name.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+
+        if not nameEmpty and not valueEmpty and nameColumn.lower() == valueColumn.lower():
+            diagnostics.append(
+                Diagnostic(
+                    "properties.valueColumn",
+                    f"Name and value columns can't both be '{valueColumn}'. Choose different names.",
                     SeverityLevelEnum.Error,
                 )
             )
