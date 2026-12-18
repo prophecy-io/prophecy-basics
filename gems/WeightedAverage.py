@@ -257,12 +257,21 @@ class WeightedAverage(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _parse_string_arg(raw):
+            # Code holds an escaped string literal; saved state holds the raw name
+            raw = raw or ""
+            try:
+                parsed = ast.literal_eval(raw.strip().replace("\r", "\\r").replace("\n", "\\n"))
+            except (ValueError, SyntaxError):
+                return raw
+            return parsed if isinstance(parsed, str) else raw
+
         return WeightedAverage.WeightedAverageProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=parametersMap.get("schema"),
-            valueFieldColumn=(parametersMap.get("valueFieldColumn") or "''").lstrip("'").rstrip("'"),
-            weightFieldColumn=(parametersMap.get("weightFieldColumn") or "''").lstrip("'").rstrip("'"),
-            outputFieldName=(parametersMap.get("outputFieldName") or "''").lstrip("'").rstrip("'") or "WeightedAverage",
+            valueFieldColumn=_parse_string_arg(parametersMap.get("valueFieldColumn")),
+            weightFieldColumn=_parse_string_arg(parametersMap.get("weightFieldColumn")),
+            outputFieldName=_parse_string_arg(parametersMap.get("outputFieldName")) or "WeightedAverage",
             groupByColumnNames=_parse_py_literal(parametersMap.get("groupByColumnNames"), []),
         )
 
