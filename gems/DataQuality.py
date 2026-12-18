@@ -3,6 +3,7 @@ import dataclasses
 import json
 import re
 from abc import ABC
+from decimal import Decimal
 
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
@@ -581,6 +582,8 @@ class DataQuality(MacroSpec):
                 if min_value.isdigit() and max_value.isdigit() and int(min_value) > int(max_value):
                     error(path, f"{label}: the minimum is larger than the maximum")
             if check_type == "value_range":
+                if NUMBER_RE.match(min_value) and NUMBER_RE.match(max_value) and Decimal(min_value) > Decimal(max_value):
+                    error(path, f"{label}: the minimum is larger than the maximum")
                 for col in columns:
                     col_type = column_types.get(col.lower(), "")
                     for bound in [min_value, max_value]:
