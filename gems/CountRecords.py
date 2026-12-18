@@ -51,6 +51,13 @@ class CountRecords(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @staticmethod
+    def _field_names(schema):
+        try:
+            return {field["name"] for field in json.loads(schema)}
+        except (TypeError, ValueError, KeyError):
+            return None
+
     def dialog(self) -> Dialog:
         count_radio_box = (
             RadioGroup("Select count option")
@@ -120,29 +127,35 @@ class CountRecords(MacroSpec):
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super(CountRecords, self).validate(context, component)
-        if component.properties.count_method == "count_non_null_records":
-            if len(component.properties.column_names) == 0:
+        props = component.properties
+        if props.count_method in ("count_non_null_records", "count_distinct_records"):
+            known = self._field_names(props.schema)
+            if len(props.column_names) == 0:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.column_names",
-                        f"Select atleast one column to get count",
+                        "Select at least one column to count.",
                         SeverityLevelEnum.Error,
                     )
                 )
-            elif len(component.properties.column_names) > 0:
-                missingKeyColumns = [
-                    col
-                    for col in component.properties.column_names
-                    if col not in component.properties.schema
-                ]
-                if missingKeyColumns:
+            elif known is not None:
+                missing = [col for col in props.column_names if col not in known]
+                if missing:
                     diagnostics.append(
                         Diagnostic(
                             "component.properties.column_names",
-                            f"Selected columns {missingKeyColumns} are not present in input schema - {component.properties.schema}.",
+                            f"These columns are not in the input: {', '.join(missing)}. Remove them or reconnect the input.",
                             SeverityLevelEnum.Error,
                         )
                     )
+        if not props.relation_name or "" in props.relation_name:
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.relation_name",
+                    "Connect an input to this gem: the input has no name to count from.",
+                    SeverityLevelEnum.Error,
+                )
+            )
         return diagnostics
 
     def onChange(
