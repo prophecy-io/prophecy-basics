@@ -72,16 +72,16 @@
             {# key columns (if any) #}
             {%- if keyColumns -%}
                 {%- for key in keyColumns -%}
-                    {%- do select_list.append(bt ~ key ~ bt) %}
+                    {%- do select_list.append(bt ~ (key | replace(bt, bt ~ bt)) ~ bt) %}
                 {%- endfor -%}
             {%- endif -%}
 
             {# literal column name → nameColumn alias (escape single quotes in column names) #}
-            {%- do select_list.append("'" ~ (data_col | replace("\\", "\\\\") | replace("'", "''")) ~ "' AS " ~ bt ~ nameColumn ~ bt) -%}
+            {%- do select_list.append("'" ~ (data_col | replace("\\", "\\\\") | replace("'", "''")) ~ "' AS " ~ bt ~ (nameColumn | replace(bt, bt ~ bt)) ~ bt) -%}
 
             {# actual value → valueColumn alias #}
             {%- do select_list.append(
-                    'CAST(' ~ bt ~ data_col ~ bt ~ ' AS STRING) AS ' ~ bt ~ valueColumn ~ bt
+                    'CAST(' ~ bt ~ (data_col | replace(bt, bt ~ bt)) ~ bt ~ ' AS STRING) AS ' ~ bt ~ (valueColumn | replace(bt, bt ~ bt)) ~ bt
                 ) -%}
 
             {%- set query = 'SELECT ' ~ (select_list | join(', ')) ~
@@ -123,7 +123,7 @@
             {%- endif -%}
 
             {# literal column name → nameColumn alias #}
-            {%- do select_list.append("'" ~ data_col ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
+            {%- do select_list.append("'" ~ (data_col | replace("'", "''")) ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
 
             {# actual value → valueColumn alias #}
             {%- do select_list.append(
@@ -169,7 +169,7 @@
             {%- endif -%}
 
             {# literal column name → nameColumn alias #}
-            {%- do select_list.append("'" ~ data_col ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
+            {%- do select_list.append("'" ~ (data_col | replace("'", "''")) ~ "' AS " ~ prophecy_basics.quote_identifier(nameColumn)) -%}
 
             {# actual value → valueColumn alias #}
             {%- do select_list.append(
