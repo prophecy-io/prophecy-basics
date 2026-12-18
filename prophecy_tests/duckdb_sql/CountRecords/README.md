@@ -31,7 +31,7 @@ expected_result AS (
 ),
 actual_result AS (
     -- Call the macro
-    SELECT {{ prophecy_basics.CountRecords('test_data', [], 'count_total_records') }} AS total_records
+    {{ prophecy_basics.CountRecords('test_data', [], 'count_all_records') }}
 )
 -- Return rows only if there's a mismatch
 SELECT * FROM actual_result
