@@ -210,12 +210,11 @@
     {%- set tokenize_method_lower = tokenizeOutputMethod | lower -%}
     {%- if tokenize_method_lower == 'splitcolumns' -%}
         {# For tokenize/splitColumns, always use regexp_extract_all to get all matches #}
-        {# This works regardless of whether the pattern has capturing groups #}
-        {# For example, ([^,]+) will match all comma-separated values #}
+        {# Group index 0 returns the whole match, with or without capturing groups #}
         with extracted_array as (
             select
                 *,
-                regexp_extract_all({{ quoted_selected }}, '{{ regex_pattern }}') as regex_matches
+                regexp_extract_all({{ quoted_selected }}, '{{ regex_pattern }}', 0) as regex_matches
             from {{ source_table }}
         )
         {%- if extra_handling_lower == 'dropextrawitherror' -%}
@@ -287,7 +286,7 @@
         with regex_matches as (
             select
                 *,
-                regexp_extract_all({{ quoted_selected }}, '{{ regex_pattern }}') as split_tokens
+                regexp_extract_all({{ quoted_selected }}, '{{ regex_pattern }}', 0) as split_tokens
             from {{ source_table }}
         ),
         exploded_tokens as (
@@ -405,7 +404,7 @@
         *,
         {% if copyUnmatchedText %}
         CASE
-            WHEN REGEXP_LIKE({{ quoted_selected }}, '{{ escaped_regex }}', '{{ regex_params }}') THEN
+            WHEN REGEXP_INSTR({{ quoted_selected }}, '{{ escaped_regex }}', 1, 1, 0, '{{ regex_params }}') > 0 THEN
                 REGEXP_REPLACE({{ quoted_selected }}, '{{ escaped_regex }}', '{{ escaped_replacement }}', 1, 0, '{{ regex_params }}')
             ELSE {{ quoted_selected }}
         END AS {{ prophecy_basics.quote_identifier(selectedColumnName ~ (replaceOutputSuffix if replaceOutputSuffix else '_replaced')) }}
@@ -590,12 +589,12 @@
         *,
         CASE
             WHEN {{ quoted_selected }} IS NULL THEN 0
-            WHEN REGEXP_LIKE({{ quoted_selected }}, '{{ escaped_regex }}', '{{ regex_params }}') THEN 1
+            WHEN REGEXP_INSTR({{ quoted_selected }}, '{{ escaped_regex }}', 1, 1, 0, '{{ regex_params }}') > 0 THEN 1
             ELSE 0
         END AS {{ prophecy_basics.quote_identifier(matchColumnName) }}
     FROM {{ source_table }}
     {% if errorIfNotMatched %}
-    WHERE REGEXP_LIKE({{ quoted_selected }}, '{{ escaped_regex }}', '{{ regex_params }}')
+    WHERE REGEXP_INSTR({{ quoted_selected }}, '{{ escaped_regex }}', 1, 1, 0, '{{ regex_params }}') > 0
     {% endif %}
 
 {%- else -%}
@@ -950,11 +949,11 @@
         {% if copyUnmatchedText %}
         case
             when REGEXP_MATCHES({{ quoted_selected }}, '{{ regex_pattern }}') then
-                regexp_replace({{ quoted_selected }}, '{{ regex_pattern }}', '{{ escaped_replacement }}')
+                regexp_replace({{ quoted_selected }}, '{{ regex_pattern }}', '{{ escaped_replacement }}', 'g')
             else {{ quoted_selected }}
         end as {{ prophecy_basics.quote_identifier(selectedColumnName ~ (replaceOutputSuffix if replaceOutputSuffix else '_replaced')) }}
         {% else %}
-        regexp_replace({{ quoted_selected }}, '{{ regex_pattern }}', '{{ escaped_replacement }}') as {{ prophecy_basics.quote_identifier(selectedColumnName ~ (replaceOutputSuffix if replaceOutputSuffix else '_replaced')) }}
+        regexp_replace({{ quoted_selected }}, '{{ regex_pattern }}', '{{ escaped_replacement }}', 'g') as {{ prophecy_basics.quote_identifier(selectedColumnName ~ (replaceOutputSuffix if replaceOutputSuffix else '_replaced')) }}
         {% endif %}
     from {{ source_table }}
 
