@@ -302,6 +302,29 @@ class JSONParse(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @classmethod
+    def _input_field_names(cls, component: Component) -> Optional[List[str]]:
+        if not component.ports.inputs:
+            return None
+        schema = component.ports.inputs[0].schema
+        if cls._is_empty_schema(schema):
+            return None
+        if isinstance(schema, str):
+            try:
+                schema = json.loads(schema)
+            except ValueError:
+                return None
+        fields = schema.get("fields") if isinstance(schema, dict) else None
+        if not isinstance(fields, list):
+            return None
+        return [field.get("name") for field in fields if isinstance(field, dict)]
+
+    @staticmethod
+    def _adds_parsed_column(props) -> bool:
+        if props.parsingMethod == "parseFromSchema":
+            return bool((props.sampleSchema or "").strip())
+        return props.parsingMethod == "parseFromSampleRecord" and bool((props.sampleRecord or "").strip())
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(JSONParse, self).validate(context, component)
 
@@ -319,30 +342,34 @@ class JSONParse(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
-        elif self._is_empty_schema(component.ports.inputs[0].schema):
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.columnName",
-                    "Input schema is empty.",
-                    SeverityLevelEnum.Warning,
-                )
-            )
         else:
-            # Extract all column names from the schema
-            input_schema = component.ports.inputs[0].schema
-            schema_fields = (
-                json.loads(input_schema) if isinstance(input_schema, str) else input_schema
-            )
-            field_names = [field["name"] for field in schema_fields["fields"]]
-            if component.properties.columnName not in field_names:
+            field_names = self._input_field_names(component)
+            column = component.properties.columnName
+            if field_names is None:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.columnName",
-                        f"Selected column {component.properties.columnName} is not present in input schema.",
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+            elif column not in field_names:
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.columnName",
+                        f"Selected column {column} is not present in input schema.",
                         SeverityLevelEnum.Error,
                     )
                 )
-        
+            elif f"{column}_parsed" in field_names and self._adds_parsed_column(component.properties):
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.columnName",
+                        f"The input already has a column named {column}_parsed, so the output will have two columns with that name. Rename or drop it before this step.",
+                        SeverityLevelEnum.Warning,
+                    )
+                )
+
         # TODO: Removed null check validation as writing snowflake specific validation code is not possible in the current macro framework
         # ParseFromSchema and ParseFromSampleRecord are not applicable for snowflake
 
@@ -377,12 +404,15 @@ class JSONParse(MacroSpec):
     def _validate_vertical(self, component: Component) -> List[Diagnostic]:
         diagnostics = []
         props = component.properties
-        field_names = [field["name"] for field in component.ports.inputs[0].schema["fields"]]
+        field_names = self._input_field_names(component)
 
         if props.verticalColumnName is None or props.verticalColumnName == "":
             diagnostics.append(
                 Diagnostic("component.properties.verticalColumnName", "Select a json column for the operation",
                            SeverityLevelEnum.Error))
+        elif field_names is None:
+            diagnostics.append(
+                Diagnostic("component.properties.verticalColumnName", "Input schema is empty.", SeverityLevelEnum.Warning))
         elif props.verticalColumnName not in field_names:
             diagnostics.append(
                 Diagnostic("component.properties.verticalColumnName", f"Selected column {props.verticalColumnName} is not present in input schema.", SeverityLevelEnum.Error)
