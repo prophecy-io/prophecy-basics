@@ -111,31 +111,35 @@ class UnionByName(MacroSpec):
             )
         )
 
-    def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
-        diagnostics = super(UnionByName, self).validate(context, component)
-        return diagnostics
-
     def _extract_schemas(self, component: Component):
         """Return list[str] – one compact JSON blob per input port."""
         schema_blobs = []
-        for in_port in component.ports.inputs:
+        for n, in_port in enumerate(component.ports.inputs, start=1):
             if self._is_empty_schema(in_port.schema):
-                raise ValueError(f"{self.name}: input schema is empty")
+                raise ValueError(
+                    f"Input {n} ({in_port.slug}) has no schema yet. Run or fix the upstream step."
+                )
             raw_schema = (json.loads(in_port.schema) if isinstance(in_port.schema, str) else (in_port.schema or {}))
             fields_arr = [
-                {"name": f["name"], "dataType": f["dataType"]["type"]}
+                {
+                    "name": f["name"],
+                    "dataType": f["dataType"]["type"] if isinstance(f["dataType"], dict) else f["dataType"],
+                }
                 for f in raw_schema["fields"]
             ]
             schema_blobs.append(json.dumps(fields_arr))
         return schema_blobs
 
-    def onChange(self, context: SqlContext, oldState: Component, newState: Component):
+    def _refresh(self, component: Component, context: SqlContext):
         new_props = dataclasses.replace(
-            newState.properties,
-            relation_name=self.get_relation_names(newState, context),
-            schemas=self._extract_schemas(newState),
+            component.properties,
+            relation_name=self.get_relation_names(component, context),
+            schemas=self._extract_schemas(component),
         )
-        return self._with_port_hints(newState.bindProperties(new_props))
+        return self._with_port_hints(component.bindProperties(new_props))
+
+    def onChange(self, context: SqlContext, oldState: Component, newState: Component):
+        return self._refresh(newState, context)
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -164,15 +168,22 @@ class UnionByName(MacroSpec):
 
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(UnionByName, self).validate(context, component)
+        for i, name in enumerate(component.properties.relation_name or [], start=1):
+            if not str(name).strip():
+                diagnostics.append(
+                    Diagnostic(
+                        "component.ports.inputs",
+                        f"Input {i} is not connected to a named upstream step. Connect it or remove the input.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
         return diagnostics
 
     def apply(self, props: UnionByNameProperties) -> str:
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
-        #   argument #1 – ALL table names in one comma-sep string  (macro can handle str or list)
         relation_arg = str(props.relation_name)
 
-        #   argument #2 – JSON list of all schema blobs
         schemas_arg = str(props.schemas)
 
         call = f"{{{{ {resolved_macro_name}({relation_arg}, {schemas_arg}, '{props.missingColumnOps}') }}}}"
@@ -210,12 +221,7 @@ class UnionByName(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        new_props = dataclasses.replace(
-            component.properties,
-            relation_name=self.get_relation_names(component, context),
-            schemas=self._extract_schemas(component),
-        )
-        return self._with_port_hints(component.bindProperties(new_props))
+        return self._refresh(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame, in1: DataFrame, *inDFs: DataFrame) -> DataFrame:
         _inputs = [in0, in1]
