@@ -1,11 +1,17 @@
 import dataclasses
 import re
 from dataclasses import dataclass
-from collections import defaultdict
 from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, DataFrame
+
+EXPRESSION_HINT = (
+    "**In Select Expression, you can choose value, custom code etc. to create the expression** \n\n"
+    "* **Example**: date >= '2025-06-25' (Put it as value) \n\n"
+    "* **Example**: date >= '2025-06-25' (Put it as custom code)"
+)
+
 
 @dataclass(frozen=True)
 class StringColName:
@@ -116,6 +122,7 @@ class TableOperations(MacroSpec):
                 NativeText(
                     "Optimizes the layout of Delta Lake data. Optionally optimize a subset of data or colocate"
                     + " data by column. If colocation is not specified, bin-packing optimization is performed by default. "
+                    + "The WHERE condition can only use partition or clustering columns."
                 )
             )
             .addElement(                
@@ -137,13 +144,7 @@ class TableOperations(MacroSpec):
                     .addElement(
                         AlertBox(
                             variant="success",
-                            _children=[
-                                Markdown(
-                                    "**In Select Expression, you can choose value, custom code etc. to create the expression** \n\n"
-                                    "* **Example**: date >= \"2025-06-25\" (Put it as value) \n\n"
-                                    "* **Example**: date >= \"2025-06-25\" (Put it as custom code)"
-                                )
-                            ],
+                            _children=[Markdown(EXPRESSION_HINT)],
                         )
                     )
                     .addElement(
@@ -195,13 +196,7 @@ class TableOperations(MacroSpec):
             .addElement(
                 AlertBox(
                     variant="success",
-                    _children=[
-                        Markdown(
-                            "**In Select Expression, you can choose value, custom code etc. to create the expression** \n\n"
-                            "* **Example**: date >= \"2025-06-25\" (Put it as value) \n\n"
-                            "* **Example**: date >= \"2025-06-25\" (Put it as custom code)"
-                        )
-                    ],
+                    _children=[Markdown(EXPRESSION_HINT)],
                 )
             )
             .addElement(
@@ -262,13 +257,7 @@ class TableOperations(MacroSpec):
             .addElement(
                 AlertBox(
                     variant="success",
-                    _children=[
-                        Markdown(
-                            "**In Select Expression, you can choose value, custom code etc. to create the expression** \n\n"
-                            "* **Example**: date >= \"2025-06-25\" (Put it as value) \n\n"
-                            "* **Example**: date >= \"2025-06-25\" (Put it as custom code)"
-                        )
-                    ],
+                    _children=[Markdown(EXPRESSION_HINT)],
                 )
             )
             .addElement(
@@ -483,7 +472,7 @@ class TableOperations(MacroSpec):
         if component.properties.action == "runDDL":
             if isBlank(component.properties.runDDL):
                 diagnostics.append(
-                    Diagnostic(f"component.properties.runDDL", "Please provide a ddl query to run",
+                    Diagnostic("properties.runDDL", "Please provide a ddl query to run",
                                SeverityLevelEnum.Error))
         return diagnostics
 
