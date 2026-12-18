@@ -571,17 +571,26 @@ class Finance(MacroSpec):
             raw = parametersMap.get(macro_name)
             if raw is None:
                 return _parse_py_literal(parametersMap.get(property_name), [])
-            return [c.strip() for c in raw.lstrip("'").rstrip("'").split(",") if c.strip()]
+            return [c.strip() for c in decode_literal(raw).split(",") if c.strip()]
+
+        def decode_literal(v):
+            text = str(v).strip()
+            if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+                try:
+                    return ast.literal_eval(text)
+                except (ValueError, SyntaxError):
+                    pass
+            return text.lstrip("'").rstrip("'")
 
         def clean(v, default="0"):
-            if v is None or str(v).strip() == "" or str(v).strip() == "''":
+            if v is None or decode_literal(v) == "":
                 return default
-            return str(v).lstrip("'").rstrip("'")
+            return decode_literal(v)
 
         def cleancol(v):
             if v is None:
                 return ""
-            return str(v).lstrip("'").rstrip("'")
+            return decode_literal(v)
 
         return Finance.FinanceProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
