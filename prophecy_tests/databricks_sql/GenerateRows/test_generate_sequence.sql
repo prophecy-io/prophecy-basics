@@ -7,6 +7,8 @@
 --   max_rows:      a condition that never fails is cut off after max_rows rows
 --   business days: generation stops at the first failing value (Saturday 2024-01-06) and
 --                  does not resume on the following Monday
+--   my-col:        a column name with a special character, written in backticks in the
+--                  expressions, is generated and keeps its name in the output
 
 {% if execute %}
 {% set cases = [] %}
@@ -34,6 +36,14 @@ WITH generated AS (
 SELECT * FROM generated ORDER BY business_day
 {% endset %}
 {% do cases.append({"name": "business days stop at the first weekend day", "columns": ["business_day"], "expect": {"business_day": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH generated AS (
+    {{ prophecy_basics.GenerateRows([], '', '1', '`my-col` <= 3', '`my-col` + 1', 'my-col', '100', 'recursive') }}
+)
+SELECT * FROM generated ORDER BY `my-col`
+{% endset %}
+{% do cases.append({"name": "column name with a hyphen", "columns": ["my-col"], "expect": {"my-col": ["1", "2", "3"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
