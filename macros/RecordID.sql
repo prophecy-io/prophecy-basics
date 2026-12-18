@@ -118,10 +118,10 @@
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
@@ -206,10 +206,10 @@ from enriched
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
@@ -294,10 +294,10 @@ from enriched
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
@@ -383,10 +383,10 @@ from enriched
   {% if r.expression.expression | trim != '' %}
     {% set part %}
       {{ r.expression.expression }}
-      {% if   r.sortType == 'asc'               %} asc
+      {% if   r.sortType == 'asc'               %} asc nulls first
       {% elif r.sortType == 'asc_nulls_last'    %} asc nulls last
       {% elif r.sortType == 'desc_nulls_first'  %} desc nulls first
-      {% else                               %} desc
+      {% else                               %} desc nulls last
       {% endif %}
     {% endset %}
     {%- do order_parts.append(part | trim) -%}
