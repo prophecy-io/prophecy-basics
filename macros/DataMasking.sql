@@ -91,6 +91,10 @@
 ) %}
 
     {{ log("Applying Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
+    {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
+        {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
+    {%- endif -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {% set remaining_columns_quoted = prophecy_basics.quote_column_list(remaining_columns) %}
     {%- set withColumn_clause = [] -%}
@@ -233,6 +237,10 @@
 ) %}
 
     {{ log("Applying Masking-specific column operations (Snowflake)", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
+    {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
+        {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
+    {%- endif -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- set withColumn_clause = [] -%}
 
@@ -329,6 +337,8 @@
             {%- endif -%}
         {% endfor %}
 
+    {%- else -%}
+        {{ exceptions.raise_compiler_error("Masking method '" ~ masking_method ~ "' is not supported in Snowflake. Supported methods: mask, hash, sha, sha2, md5.") }}
     {%- endif -%}
 
     {%- set select_clause_sql = withColumn_clause | join(', ') -%}
@@ -384,6 +394,10 @@
 ) -%}
 
     {{ log("Applying Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
+    {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
+        {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
+    {%- endif -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {% set remaining_columns_quoted = prophecy_basics.quote_column_list(remaining_columns) %}
     {%- set withColumn_clause = [] -%}
@@ -437,6 +451,13 @@
                 {%- do withColumn_clause.append("sha256(CAST(" ~ quoted_column ~ " AS VARCHAR)) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
             {%- endif -%}
         {% endfor %}
+
+    {%- elif masking_method == "hash" and masked_column_add_method == "combinedHash_substitute" -%}
+        {%- set quoted_columns = [] -%}
+        {%- for column in column_names -%}
+            {%- do quoted_columns.append("CAST(" ~ prophecy_basics.quote_identifier(column) ~ " AS VARCHAR)") -%}
+        {%- endfor -%}
+        {%- do withColumn_clause.append("hash(" ~ quoted_columns | join(", ") ~ ") AS " ~ prophecy_basics.quote_identifier(combined_hash_column_name)) -%}
 
     {%- else -%}
         {%- if masking_method == "crc32" -%}
@@ -520,6 +541,10 @@
     combined_hash_column_name
 ) -%}
     {{ log("Applying BigQuery Masking-specific column operations", info=True) }}
+    {%- set masking_method = masking_method | lower -%}
+    {%- if masked_column_add_method == "combinedHash_substitute" and masking_method != "hash" -%}
+        {{ exceptions.raise_compiler_error("Combined hash is only available with the hash method. Choose in place or prefix/suffix.") }}
+    {%- endif -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {% set remaining_columns_quoted = prophecy_basics.quote_column_list(remaining_columns) %}
     {%- set withColumn_clause = [] -%}

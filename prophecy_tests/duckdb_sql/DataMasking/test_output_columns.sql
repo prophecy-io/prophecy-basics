@@ -76,6 +76,26 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 {% endset %}
 {% do cases.append({"name": "suffix keeps the originals and appends suffixed columns", "columns": ["id", "full_name", "email", "full_name_masked"], "expect": {"full_name": ["John Doe 42"], "full_name_masked": ["Xxxx Xxx nn"]}, "sql": macro_query}) %}
 
+-- combined hash adds one column holding the hash of all selected columns
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['data_masking_columns_src'],
+    column_names=['full_name', 'email'],
+    remaining_columns='',
+    masking_method='hash',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length='256',
+    masked_column_add_method='combinedHash_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='',
+    combined_hash_column_name='row_hash'
+) }}) AS masked ORDER BY id
+{% endset %}
+{% do cases.append({"name": "combined hash adds one column", "columns": ["id", "full_name", "email", "row_hash"], "expect": {"row_hash": "ref"}, "ref": "hash(CAST(full_name AS VARCHAR), CAST(email AS VARCHAR))", "sql": macro_query}) %}
+
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
     {% if case.columns is defined and (results.column_names | list) != case.columns %}

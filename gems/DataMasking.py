@@ -59,6 +59,40 @@ class DataMasking(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @staticmethod
+    def _new_column_name_diagnostics(props, schema_columns) -> List[Diagnostic]:
+        # Config references are only known when the project runs, so they cannot be checked here
+        if "{{" in props.prefix_suffix_option or "{{" in props.prefix_suffix_added:
+            return []
+        if props.masked_column_add_method == "prefix_suffix_substitute":
+            if props.prefix_suffix_option not in ("Prefix", "Suffix") or props.prefix_suffix_added.strip() == "":
+                return []
+            if props.prefix_suffix_option == "Prefix":
+                new_names = [props.prefix_suffix_added + col for col in props.column_names]
+            else:
+                new_names = [col + props.prefix_suffix_added for col in props.column_names]
+            path, advice = "component.properties.prefix_suffix_added", "prefix or suffix"
+        elif props.masked_column_add_method == "combinedHash_substitute" and props.masking_method.lower() == "hash":
+            if props.combined_hash_column_name.strip() == "" or "{{" in props.combined_hash_column_name:
+                return []
+            new_names = [props.combined_hash_column_name]
+            path, advice = "component.properties.combined_hash_column_name", "name"
+        else:
+            return []
+        diagnostics = []
+        seen = set()
+        for name in new_names:
+            if name.lower() in schema_columns:
+                message = f"New column '{name}' already exists in the input. Choose a different {advice}."
+            elif name.lower() in seen:
+                message = f"New column '{name}' is created more than once. Choose a different {advice}."
+            else:
+                message = None
+            seen.add(name.lower())
+            if message:
+                diagnostics.append(Diagnostic(path, message, SeverityLevelEnum.Error))
+        return diagnostics
+
     def dialog(self) -> Dialog:
         mask_condition = Condition().ifEqual(
             PropExpr("component.properties.masking_method"), StringExpr("mask")
@@ -395,7 +429,7 @@ class DataMasking(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if component.properties.prefix_suffix_added == "":
+            if component.properties.prefix_suffix_added.strip() == "":
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.prefix_suffix_option",
@@ -403,8 +437,20 @@ class DataMasking(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
+        if (
+            component.properties.masked_column_add_method == "combinedHash_substitute"
+            and component.properties.masking_method.lower() != "hash"
+        ):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.masked_column_add_method",
+                    "Combined hash is only available with the hash method. Choose in place or prefix/suffix.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+        diagnostics.extend(self._new_column_name_diagnostics(component.properties, schema_columns))
         if component.properties.masked_column_add_method == "combinedHash_substitute":
-            if component.properties.combined_hash_column_name == "":
+            if component.properties.combined_hash_column_name.strip() == "":
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.combined_hash_column_name",
