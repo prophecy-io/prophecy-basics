@@ -136,6 +136,7 @@
 {%- set src = relation_list | join(', ') -%}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
+{%- set out_alias = out_col if modules.re.match('^[A-Za-z_][A-Za-z0-9_]*$', out_col) else adapter.quote(out_col) -%}
 
 {# A blank input falls back to a neutral value so the expression still compiles. #}
 {%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
@@ -222,7 +223,7 @@ with _fin_seed as (
 )
 {%- endfor %}
 select * EXCEPT (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+    ((_fin_lo + _fin_hi) / 2.0) as {{ out_alias }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -289,7 +290,7 @@ from _fin_b{{ N }}
 {%- endset -%}
 
 {%- set query -%}
-select *, {{ expr }} as {{ out_col }}
+select *, {{ expr }} as {{ out_alias }}
 from {{ src }}
 {%- endset -%}
 {{ return(query) }}
@@ -329,6 +330,7 @@ from {{ src }}
 {%- set src = relation_list | join(', ') -%}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
+{%- set out_alias = out_col if modules.re.match('^[A-Za-z_][A-Za-z0-9_]*$', out_col) else adapter.quote(out_col) -%}
 
 {# A blank input falls back to a neutral value so the expression still compiles. #}
 {%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
@@ -415,7 +417,7 @@ with _fin_seed as (
 )
 {%- endfor %}
 select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+    ((_fin_lo + _fin_hi) / 2.0) as {{ out_alias }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -482,7 +484,7 @@ from _fin_b{{ N }}
 {%- endset -%}
 
 {%- set query -%}
-select *, {{ expr }} as {{ out_col }}
+select *, {{ expr }} as {{ out_alias }}
 from {{ src }}
 {%- endset -%}
 {{ return(query) }}
@@ -522,6 +524,7 @@ from {{ src }}
 {%- set src = relation_list | join(', ') -%}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
+{%- set out_alias = out_col if modules.re.match('^[A-Za-z_][A-Za-z0-9_]*$', out_col) else adapter.quote(out_col) -%}
 
 {# A blank input falls back to a neutral value so the expression still compiles. #}
 {%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
@@ -608,7 +611,7 @@ with _fin_seed as (
 )
 {%- endfor %}
 select * EXCEPT (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+    ((_fin_lo + _fin_hi) / 2.0) as {{ out_alias }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -675,7 +678,7 @@ from _fin_b{{ N }}
 {%- endset -%}
 
 {%- set query -%}
-select *, {{ expr }} as {{ out_col }}
+select *, {{ expr }} as {{ out_alias }}
 from {{ src }}
 {%- endset -%}
 {{ return(query) }}
@@ -715,6 +718,7 @@ from {{ src }}
 {%- set src = relation_list | join(', ') -%}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
+{%- set out_alias = out_col if modules.re.match('^[A-Za-z_][A-Za-z0-9_]*$', out_col) else adapter.quote(out_col) -%}
 
 {# A blank input falls back to a neutral value so the expression still compiles. #}
 {%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
@@ -801,7 +805,7 @@ with _fin_seed as (
 )
 {%- endfor %}
 select * EXCLUDE (_fin_lo, _fin_hi, _fin_flo),
-    ((_fin_lo + _fin_hi) / 2.0) as {{ out_col }}
+    ((_fin_lo + _fin_hi) / 2.0) as {{ out_alias }}
 from _fin_b{{ N }}
 {%- endset -%}
 {{ return(query) }}
@@ -868,7 +872,7 @@ from _fin_b{{ N }}
 {%- endset -%}
 
 {%- set query -%}
-select *, {{ expr }} as {{ out_col }}
+select *, {{ expr }} as {{ out_alias }}
 from {{ src }}
 {%- endset -%}
 {{ return(query) }}
