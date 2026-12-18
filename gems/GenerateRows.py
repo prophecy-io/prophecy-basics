@@ -112,6 +112,15 @@ class GenerateRows(MacroSpec):
         diagnostics = super().validate(context, component)
         props = component.properties
 
+        if component.ports.inputs and self._is_empty_schema(component.ports.inputs[0].schema):
+            diagnostics.append(
+                Diagnostic(
+                    "component.ports.inputs",
+                    "Input schema is empty. Run or connect the upstream step so its columns are known.",
+                    SeverityLevelEnum.Warning
+                )
+            )
+
         # Validate init_expr
         if props.init_expr is None or props.init_expr.strip() == "":
             diagnostics.append(
@@ -182,7 +191,7 @@ class GenerateRows(MacroSpec):
                 newState.bindProperties(dataclasses.replace(newState.properties, schema="", relation_name=[]))
             )
         if self._is_empty_schema(newState.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
+            return self._with_port_hints(newState)
         schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
@@ -251,7 +260,7 @@ class GenerateRows(MacroSpec):
             json.dumps(str(props.init_expr), ensure_ascii=False),
             json.dumps(str(props.condition_expr), ensure_ascii=False),
             json.dumps(str(props.loop_expr), ensure_ascii=False),
-            "'" + str(props.column_name) + "'",
+            "'" + (props.column_name or "") + "'",
             "'" + str(max_rows_value) + "'",
             "'" + str(props.force_mode) + "'"
         ]
@@ -284,6 +293,11 @@ class GenerateRows(MacroSpec):
             # code written before the expressions were escaped ('...'), and saved state, load as before
             return raw.lstrip("'").rstrip("'") if from_code else raw
 
+        def _argument(name, default):
+            # an argument missing from hand-written or older code loads as its default
+            raw = p.get(name)
+            return default if raw is None else raw.lstrip("'").rstrip("'")
+
         # --- turn the stored text "['seed1']" back into a real list -------------
         raw_rel = p.get('relation_name', '')
         try:
@@ -302,9 +316,9 @@ class GenerateRows(MacroSpec):
             init_expr=_expr('init_expr'),
             condition_expr=_expr('condition_expr'),
             loop_expr=_expr('loop_expr'),
-            column_name=p.get('column_name').lstrip("'").rstrip("'"),
-            max_rows=p.get('max_rows').lstrip("'").rstrip("'"),
-            force_mode=p.get('force_mode').lstrip("'").rstrip("'"),
+            column_name=_argument('column_name', ""),
+            max_rows=_argument('max_rows', "100"),
+            force_mode=_argument('force_mode', "recursive"),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
@@ -330,7 +344,7 @@ class GenerateRows(MacroSpec):
                 component.bindProperties(dataclasses.replace(component.properties, schema="", relation_name=[]))
             )
         if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
+            return self._with_port_hints(component)
         schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
