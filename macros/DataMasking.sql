@@ -74,6 +74,22 @@
 {% endmacro %}
 
 
+{%- macro datamasking_escape_spark_literal(value) -%}
+    {{- return(value | replace("\\", "\\\\") | replace("'", "\\'")) -}}
+{%- endmacro -%}
+
+
+{#- A backslash must survive two parsers: the SQL string literal and the REGEXP_REPLACE replacement string, so it becomes four. -#}
+{%- macro datamasking_escape_snowflake_replacement(value) -%}
+    {{- return(value | replace("\\", "\\\\\\\\") | replace("'", "\\'")) -}}
+{%- endmacro -%}
+
+
+{%- macro datamasking_escape_duckdb_replacement(value) -%}
+    {{- return(value | replace("\\", "\\\\") | replace("'", "''")) -}}
+{%- endmacro -%}
+
+
 {%- macro default__DataMasking(
     relation_name,
     column_names,
@@ -97,30 +113,30 @@
     {%- if masking_method == "mask" -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-            {%- set args = [quoted_column] -%}
+            {%- set args = ["CAST(" ~ quoted_column ~ " AS STRING)"] -%}
 
             {%- if upper_char_substitute == "NULL" -%}
                 {%- do args.append("upperChar => NULL") -%}
             {%- elif upper_char_substitute != "" -%}
-                {%- do args.append("upperChar => '" ~ upper_char_substitute ~ "'") -%}
+                {%- do args.append("upperChar => '" ~ prophecy_basics.datamasking_escape_spark_literal(upper_char_substitute) ~ "'") -%}
             {%- endif -%}
 
             {%- if lower_char_substitute == "NULL" -%}
                 {%- do args.append("lowerChar => NULL") -%}
             {%- elif lower_char_substitute != "" -%}
-                {%- do args.append("lowerChar => '" ~ lower_char_substitute ~ "'") -%}
+                {%- do args.append("lowerChar => '" ~ prophecy_basics.datamasking_escape_spark_literal(lower_char_substitute) ~ "'") -%}
             {%- endif -%}
 
             {%- if digit_char_substitute == "NULL" -%}
                 {%- do args.append("digitChar => NULL") -%}
             {%- elif digit_char_substitute != "" -%}
-                {%- do args.append("digitChar => '" ~ digit_char_substitute ~ "'") -%}
+                {%- do args.append("digitChar => '" ~ prophecy_basics.datamasking_escape_spark_literal(digit_char_substitute) ~ "'") -%}
             {%- endif -%}
 
             {%- if other_char_substitute == "NULL" -%}
                 {%- do args.append("otherChar => NULL") -%}
             {%- elif other_char_substitute != "" -%}
-                {%- do args.append("otherChar => '" ~ other_char_substitute ~ "'") -%}
+                {%- do args.append("otherChar => '" ~ prophecy_basics.datamasking_escape_spark_literal(other_char_substitute) ~ "'") -%}
             {%- endif -%}
             {%- set arg_string = args | join(', ') -%}
             {%- if masked_column_add_method == "inplace_substitute" -%}
@@ -240,25 +256,25 @@
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
             {# Build nested REGEXP_REPLACE chain for masking #}
-            {%- set mask_expr = quoted_column -%}
+            {%- set mask_expr = "CAST(" ~ quoted_column ~ " AS VARCHAR)" -%}
 
             {%- if upper_char_substitute != "NULL" -%}
                 {%- set upper_sub = upper_char_substitute if upper_char_substitute != "" else "X" -%}
-                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[A-Z]', '" ~ upper_sub ~ "')" -%}
+                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[A-Z]', '" ~ prophecy_basics.datamasking_escape_snowflake_replacement(upper_sub) ~ "')" -%}
             {%- endif -%}
 
             {%- if lower_char_substitute != "NULL" -%}
                 {%- set lower_sub = lower_char_substitute if lower_char_substitute != "" else "x" -%}
-                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[a-z]', '" ~ lower_sub ~ "')" -%}
+                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[a-z]', '" ~ prophecy_basics.datamasking_escape_snowflake_replacement(lower_sub) ~ "')" -%}
             {%- endif -%}
 
             {%- if digit_char_substitute != "NULL" -%}
                 {%- set digit_sub = digit_char_substitute if digit_char_substitute != "" else "n" -%}
-                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[0-9]', '" ~ digit_sub ~ "')" -%}
+                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[0-9]', '" ~ prophecy_basics.datamasking_escape_snowflake_replacement(digit_sub) ~ "')" -%}
             {%- endif -%}
 
             {%- if other_char_substitute != "NULL" and other_char_substitute != "" -%}
-                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[^A-Za-z0-9\\\\s]', '" ~ other_char_substitute ~ "')" -%}
+                {%- set mask_expr = "REGEXP_REPLACE(" ~ mask_expr ~ ", '[^A-Za-z0-9\\\\s]', '" ~ prophecy_basics.datamasking_escape_snowflake_replacement(other_char_substitute) ~ "')" -%}
             {%- endif -%}
 
             {%- set mask_expr = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL ELSE " ~ mask_expr ~ " END" -%}
@@ -391,25 +407,25 @@
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
             {# Build nested regexp_replace chain for masking (same logic as Snowflake) #}
-            {%- set mask_expr = quoted_column -%}
+            {%- set mask_expr = "CAST(" ~ quoted_column ~ " AS VARCHAR)" -%}
 
             {%- if upper_char_substitute != "NULL" -%}
                 {%- set upper_sub = upper_char_substitute if upper_char_substitute != "" else "X" -%}
-                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[A-Z]', '" ~ upper_sub ~ "', 'g')" -%}
+                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[A-Z]', '" ~ prophecy_basics.datamasking_escape_duckdb_replacement(upper_sub) ~ "', 'g')" -%}
             {%- endif -%}
 
             {%- if lower_char_substitute != "NULL" -%}
                 {%- set lower_sub = lower_char_substitute if lower_char_substitute != "" else "x" -%}
-                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[a-z]', '" ~ lower_sub ~ "', 'g')" -%}
+                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[a-z]', '" ~ prophecy_basics.datamasking_escape_duckdb_replacement(lower_sub) ~ "', 'g')" -%}
             {%- endif -%}
 
             {%- if digit_char_substitute != "NULL" -%}
                 {%- set digit_sub = digit_char_substitute if digit_char_substitute != "" else "n" -%}
-                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[0-9]', '" ~ digit_sub ~ "', 'g')" -%}
+                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[0-9]', '" ~ prophecy_basics.datamasking_escape_duckdb_replacement(digit_sub) ~ "', 'g')" -%}
             {%- endif -%}
 
             {%- if other_char_substitute != "NULL" and other_char_substitute != "" -%}
-                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[^A-Za-z0-9\\\\s]', '" ~ other_char_substitute ~ "', 'g')" -%}
+                {%- set mask_expr = "regexp_replace(" ~ mask_expr ~ ", '[^A-Za-z0-9\\\\s]', '" ~ prophecy_basics.datamasking_escape_duckdb_replacement(other_char_substitute) ~ "', 'g')" -%}
             {%- endif -%}
 
             {%- set mask_expr = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL ELSE " ~ mask_expr ~ " END" -%}
@@ -545,7 +561,7 @@
             {%- if char_cases | length == 0 -%}
                 {%- set mask_expression = quoted_column -%}
             {%- else -%}
-                {%- set mask_expression = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL ELSE ARRAY_TO_STRING(ARRAY(SELECT CASE " ~ char_cases | join(" ") ~ " ELSE c END FROM UNNEST(SPLIT(" ~ quoted_column ~ ", '')) AS c WITH OFFSET AS pos ORDER BY pos), '') END" -%}
+                {%- set mask_expression = "CASE WHEN " ~ quoted_column ~ " IS NULL THEN NULL ELSE ARRAY_TO_STRING(ARRAY(SELECT CASE " ~ char_cases | join(" ") ~ " ELSE c END FROM UNNEST(SPLIT(CAST(" ~ quoted_column ~ " AS STRING), '')) AS c WITH OFFSET AS pos ORDER BY pos), '') END" -%}
             {%- endif -%}
             {%- if masked_column_add_method == "inplace_substitute" -%}
                 {%- do withColumn_clause.append(mask_expression ~ " AS " ~ prophecy_basics.quote_identifier(column)) -%}
