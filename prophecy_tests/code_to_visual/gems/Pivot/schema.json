@@ -1,0 +1,7 @@
+[
+  { "name": "region", "dataType": "String" },
+  { "name": "quarter", "dataType": "String" },
+  { "name": "product", "dataType": "String" },
+  { "name": "year", "dataType": "Integer" },
+  { "name": "amount", "dataType": "Integer" }
+]

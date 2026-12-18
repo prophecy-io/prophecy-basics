@@ -174,8 +174,11 @@ jobs:
       fail-fast: false
       matrix:
         # Gems must also load on clusters that run a CBP older than 1.8.86,
-        # which has no config option on the column dropdown
-        cbp: ['1.8.86', '1.8.75']
+        # which has no config option on the column dropdown. 1.8.88.dev4 has the
+        # typed dialog atoms (PivotBuilder, PortColumnMapping, ColumnSelector,
+        # CleanEmptyValues, ...) and MacroSpec rules of Pivot, Union and the
+        # redesigned Data Cleansing (their tests skip themselves on older versions).
+        cbp: ['1.8.88.dev4', '1.8.86', '1.8.75']
 
     steps:
       - name: Checkout code

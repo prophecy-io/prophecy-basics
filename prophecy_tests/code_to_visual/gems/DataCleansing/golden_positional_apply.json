@@ -1,0 +1,82 @@
+{
+ "defaults": {
+  "properties": {},
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'keepOriginal',[],false,'NA',false,0,false,false,false,false,false,false,false,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ },
+ "columns_only": {
+  "properties": {
+   "columnNames": [
+    "name",
+    "qty"
+   ]
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'keepOriginal',['name', 'qty'],false,'NA',false,0,false,false,false,false,false,false,false,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ },
+ "replace_all": {
+  "properties": {
+   "columnNames": [
+    "name",
+    "qty",
+    "d",
+    "ts"
+   ],
+   "replaceNullTextFields": true,
+   "replaceNullTextWith": "NA",
+   "replaceNullForNumericFields": true,
+   "replaceNullNumericWith": -1,
+   "replaceNullDateFields": true,
+   "replaceNullDateWith": "2000-01-01",
+   "replaceNullTimeFields": true,
+   "replaceNullTimeWith": "2000-01-01 00:00:00.0"
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'keepOriginal',['name', 'qty', 'd', 'ts'],true,'NA',true,-1,false,false,false,false,false,false,false,true,'2000-01-01',true,'2000-01-01 00:00:00.0') }}"
+ },
+ "blank_and_zero": {
+  "properties": {
+   "columnNames": [
+    "name",
+    "qty"
+   ],
+   "replaceNullTextFields": true,
+   "replaceNullTextWith": "",
+   "replaceNullForNumericFields": true,
+   "replaceNullNumericWith": 0
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'keepOriginal',['name', 'qty'],true,'',true,0,false,false,false,false,false,false,false,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ },
+ "apostrophe": {
+  "properties": {
+   "columnNames": [
+    "name"
+   ],
+   "replaceNullTextFields": true,
+   "replaceNullTextWith": "O'Neil"
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'keepOriginal',['name'],true,'O\\'Neil',false,0,false,false,false,false,false,false,false,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ },
+ "text_rules": {
+  "properties": {
+   "columnNames": [
+    "name"
+   ],
+   "trimWhiteSpace": true,
+   "removeTabsLineBreaksAndDuplicateWhitespace": true,
+   "allWhiteSpace": true,
+   "cleanLetters": true,
+   "cleanPunctuations": true,
+   "cleanNumbers": true,
+   "modifyCase": "makeTitlecase"
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'makeTitlecase',['name'],false,'NA',false,0,true,true,true,true,true,true,false,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ },
+ "null_rows_upper": {
+  "properties": {
+   "columnNames": [
+    "name"
+   ],
+   "removeRowNullAllCols": true,
+   "modifyCase": "makeUppercase"
+  },
+  "code": "{{ prophecy_basics.DataCleansing(['in0'],[{\"name\": \"id\", \"dataType\": \"integer\"}, {\"name\": \"name\", \"dataType\": \"string\"}, {\"name\": \"qty\", \"dataType\": \"integer\"}, {\"name\": \"d\", \"dataType\": \"date\"}, {\"name\": \"ts\", \"dataType\": \"timestamp\"}],'makeUppercase',['name'],false,'NA',false,0,false,false,false,false,false,false,true,false,'1970-01-01',false,'1970-01-01 00:00:00.0') }}"
+ }
+}

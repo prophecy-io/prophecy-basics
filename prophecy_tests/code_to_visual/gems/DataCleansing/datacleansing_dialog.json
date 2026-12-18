@@ -1,0 +1,561 @@
+{
+  "id": "99",
+  "kind": "Dialogs.Container",
+  "properties": {},
+  "contains": [
+    {
+      "id": "101",
+      "kind": "Dialogs.Title",
+      "properties": {
+        "title": "${component.metadata.label}"
+      }
+    },
+    {
+      "id": "100",
+      "kind": "Dialogs.Content",
+      "properties": {},
+      "contains": [
+        {
+          "id": "98",
+          "kind": "Layouts.Columns",
+          "properties": {
+            "gap": "1rem",
+            "height": "100%"
+          },
+          "contains": [
+            {
+              "id": "90",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "content"
+              },
+              "contains": [
+                {
+                  "id": "89",
+                  "kind": "Ports",
+                  "properties": {
+                    "title": "Schema",
+                    "id": "89",
+                    "minInputPorts": 0,
+                    "minOutputPorts": 0,
+                    "allowInputRename": false,
+                    "allowOutputRename": false,
+                    "inputPorts": "${component.ports.inputs}",
+                    "outputPorts": "${component.ports.outputs}",
+                    "inputNoFieldsMessage": "Please connect input ports and fix upstream gems to see schema",
+                    "outputNoFieldsMessage": "Please fix gem errors and upstream gems to see schema",
+                    "allowInputAddOrDelete": false,
+                    "allowOutputAddOrDelete": false,
+                    "allowCustomOutputSchema": true,
+                    "defaultCustomOutputSchema": false,
+                    "isCustomOutputSchema": "${component.ports.isCustomOutputSchema}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "97",
+              "kind": "Layouts.Columns.Column",
+              "properties": {
+                "width": "1fr"
+              },
+              "contains": [
+                {
+                  "id": "96",
+                  "kind": "Layouts.Stack",
+                  "properties": {
+                    "gap": "var(--var-spaces-x28)"
+                  },
+                  "contains": [
+                    {
+                      "id": "2",
+                      "kind": "Atoms.ColumnSelector",
+                      "properties": {
+                        "title": "Columns to clean",
+                        "selectedColumns": "${component.properties.columnNames}",
+                        "excludedColumns": "${component.properties.excludedColumns}",
+                        "description": "Each option only touches the column types it fits.",
+                        "allowUnknownColumns": true,
+                        "unknownColumnLabel": "New input columns",
+                        "unknownColumnDescription": "Columns that appear in the input later are cleaned too.",
+                        "typeGroups": [
+                          "text",
+                          "number",
+                          "date",
+                          "time"
+                        ]
+                      }
+                    },
+                    {
+                      "id": "23",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x12)"
+                      },
+                      "contains": [
+                        {
+                          "id": "11",
+                          "kind": "Layouts.Stack",
+                          "properties": {
+                            "gap": "var(--var-spaces-x6)",
+                            "direction": "horizontal",
+                            "alignY": "center"
+                          },
+                          "contains": [
+                            {
+                              "id": "8",
+                              "kind": "Atoms.Title",
+                              "properties": {
+                                "weight": "semiBold",
+                                "compact": true
+                              },
+                              "contains": [
+                                {
+                                  "id": "102",
+                                  "kind": "Atoms.NativeText",
+                                  "properties": {
+                                    "title": "Empty values",
+                                    "value": "Empty values"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "10",
+                              "kind": "Atoms.Hint",
+                              "properties": {
+                                "title": "Options for text, number, date and time columns show once columns of that type are selected above. Blank means an empty string: a value with no characters at all. A value of only spaces is blank too when Spaces at the start and end is on, since trimming runs first.",
+                                "color": "var(--var-colors-gray500)"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "22",
+                          "kind": "Layouts.Stack",
+                          "properties": {
+                            "gap": "var(--var-spaces-x16)"
+                          },
+                          "contains": [
+                            {
+                              "id": "3",
+                              "kind": "CleanEmptyValues",
+                              "properties": {
+                                "selectedColumns": "${component.properties.columnNames}",
+                                "excludedColumns": "${component.properties.excludedColumns}",
+                                "textMode": "${component.properties.textEmptyMode}",
+                                "textValue": "${component.properties.replaceNullTextWith}",
+                                "replaceNullText": "${component.properties.replaceNullTextFields}",
+                                "numberMode": "${component.properties.numberEmptyMode}",
+                                "numberValue": "${component.properties.replaceNullNumericWith}",
+                                "replaceNullNumber": "${component.properties.replaceNullForNumericFields}",
+                                "dateMode": "${component.properties.dateEmptyMode}",
+                                "dateValue": "${component.properties.replaceNullDateWith}",
+                                "replaceNullDate": "${component.properties.replaceNullDateFields}",
+                                "timeMode": "${component.properties.timeEmptyMode}",
+                                "timeValue": "${component.properties.replaceNullTimeWith}",
+                                "replaceNullTime": "${component.properties.replaceNullTimeFields}"
+                              }
+                            },
+                            {
+                              "id": "21",
+                              "kind": "Layouts.Columns",
+                              "properties": {
+                                "gap": "var(--var-spaces-x16)"
+                              },
+                              "contains": [
+                                {
+                                  "id": "17",
+                                  "kind": "Layouts.Columns.Column",
+                                  "properties": {
+                                    "width": "1fr"
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "16",
+                                      "kind": "Atoms.Switch",
+                                      "properties": {
+                                        "title": "Remove rows that are entirely NULL",
+                                        "label": "Remove rows that are entirely NULL",
+                                        "disabled": false,
+                                        "checked": "${component.properties.removeRowNullAllCols}",
+                                        "defaultValue": false
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "20",
+                                  "kind": "Layouts.Columns.Column",
+                                  "properties": {
+                                    "width": "1fr"
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "19",
+                                      "kind": "Atoms.Switch",
+                                      "properties": {
+                                        "title": "Remove columns that are entirely NULL",
+                                        "label": "Remove columns that are entirely NULL",
+                                        "disabled": false,
+                                        "checked": "${component.properties.removeColumnNullAllRows}",
+                                        "defaultValue": false
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "78",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x12)"
+                      },
+                      "contains": [
+                        {
+                          "id": "27",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "weight": "semiBold",
+                            "compact": true
+                          },
+                          "contains": [
+                            {
+                              "id": "103",
+                              "kind": "Atoms.NativeText",
+                              "properties": {
+                                "title": "Remove from text",
+                                "value": "Remove from text"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "77",
+                          "kind": "Layouts.Stack",
+                          "properties": {
+                            "gap": "var(--var-spaces-x16)"
+                          },
+                          "contains": [
+                            {
+                              "id": "52",
+                              "kind": "Layouts.Columns",
+                              "properties": {
+                                "gap": "1rem"
+                              },
+                              "contains": [
+                                {
+                                  "id": "40",
+                                  "kind": "Layouts.Columns.Column",
+                                  "properties": {
+                                    "width": "1fr"
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "39",
+                                      "kind": "Layouts.Stack",
+                                      "properties": {
+                                        "gap": "var(--var-spaces-x12)"
+                                      },
+                                      "contains": [
+                                        {
+                                          "id": "32",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Spaces at the start and end",
+                                            "label": "Spaces at the start and end",
+                                            "disabled": false,
+                                            "checked": "${component.properties.trimWhiteSpace}",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "34",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "All spaces",
+                                            "label": "All spaces",
+                                            "disabled": false,
+                                            "checked": "${component.properties.allWhiteSpace}",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "36",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Invisible characters",
+                                            "label": "Invisible characters",
+                                            "hint": "Zero-width spaces, soft hyphens and byte-order marks.",
+                                            "disabled": false,
+                                            "checked": "${component.properties.removeInvisibleCharacters}",
+                                            "hintStyle": "icon",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "38",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Numbers",
+                                            "label": "Numbers",
+                                            "disabled": false,
+                                            "checked": "${component.properties.cleanNumbers}",
+                                            "defaultValue": false
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "51",
+                                  "kind": "Layouts.Columns.Column",
+                                  "properties": {
+                                    "width": "1fr"
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "50",
+                                      "kind": "Layouts.Stack",
+                                      "properties": {
+                                        "gap": "var(--var-spaces-x12)"
+                                      },
+                                      "contains": [
+                                        {
+                                          "id": "43",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Tabs, line breaks and repeated spaces",
+                                            "label": "Tabs, line breaks and repeated spaces",
+                                            "hint": "Each run becomes a single space.",
+                                            "disabled": false,
+                                            "checked": "${component.properties.removeTabsLineBreaksAndDuplicateWhitespace}",
+                                            "hintStyle": "icon",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "45",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "HTML tags",
+                                            "label": "HTML tags",
+                                            "disabled": false,
+                                            "checked": "${component.properties.removeHtmlTags}",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "47",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Letters",
+                                            "label": "Letters",
+                                            "disabled": false,
+                                            "checked": "${component.properties.cleanLetters}",
+                                            "defaultValue": false
+                                          }
+                                        },
+                                        {
+                                          "id": "49",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Punctuation",
+                                            "label": "Punctuation",
+                                            "disabled": false,
+                                            "checked": "${component.properties.cleanPunctuations}",
+                                            "defaultValue": false
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": "60",
+                              "kind": "Condition",
+                              "properties": {
+                                "title": "Condition",
+                                "type": "Ternary",
+                                "operator": "Equal",
+                                "test_left": "${component.properties.cleanLetters}",
+                                "test_right": true,
+                                "consequent": [
+                                  {
+                                    "id": "59",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "width": "13rem"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "55",
+                                        "kind": "Atoms.TextBox",
+                                        "properties": {
+                                          "title": "Letters to keep",
+                                          "mono": true,
+                                          "placeholder": "e.g. abc",
+                                          "value": "${component.properties.lettersToKeep}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "alternate": []
+                              }
+                            },
+                            {
+                              "id": "68",
+                              "kind": "Condition",
+                              "properties": {
+                                "title": "Condition",
+                                "type": "Ternary",
+                                "operator": "Equal",
+                                "test_left": "${component.properties.cleanNumbers}",
+                                "test_right": true,
+                                "consequent": [
+                                  {
+                                    "id": "67",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "width": "13rem"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "63",
+                                        "kind": "Atoms.TextBox",
+                                        "properties": {
+                                          "title": "Digits to keep",
+                                          "mono": true,
+                                          "placeholder": "e.g. 0",
+                                          "value": "${component.properties.numbersToKeep}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "alternate": []
+                              }
+                            },
+                            {
+                              "id": "76",
+                              "kind": "Condition",
+                              "properties": {
+                                "title": "Condition",
+                                "type": "Ternary",
+                                "operator": "Equal",
+                                "test_left": "${component.properties.cleanPunctuations}",
+                                "test_right": true,
+                                "consequent": [
+                                  {
+                                    "id": "75",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "width": "13rem"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "71",
+                                        "kind": "Atoms.TextBox",
+                                        "properties": {
+                                          "title": "Punctuation to keep",
+                                          "mono": true,
+                                          "placeholder": "e.g. -_",
+                                          "value": "${component.properties.punctuationToKeep}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "alternate": []
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "85",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x12)"
+                      },
+                      "contains": [
+                        {
+                          "id": "82",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "weight": "semiBold",
+                            "compact": true
+                          },
+                          "contains": [
+                            {
+                              "id": "104",
+                              "kind": "Atoms.NativeText",
+                              "properties": {
+                                "title": "Text case",
+                                "value": "Text case"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "84",
+                          "kind": "Atoms.ToggleGroup",
+                          "properties": {
+                            "title": "Change case to",
+                            "value": "${component.properties.modifyCase}",
+                            "options": [
+                              {
+                                "label": "Leave as is",
+                                "value": "keepOriginal",
+                                "tooltip": "Text keeps its case."
+                              },
+                              {
+                                "label": "UPPER CASE",
+                                "value": "makeUppercase",
+                                "tooltip": "Every letter in upper case."
+                              },
+                              {
+                                "label": "lower case",
+                                "value": "makeLowercase",
+                                "tooltip": "Every letter in lower case."
+                              },
+                              {
+                                "label": "Title Case",
+                                "value": "makeTitlecase",
+                                "tooltip": "The first letter of each word in upper case."
+                              }
+                            ],
+                            "defaultValue": "keepOriginal"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "86",
+      "kind": "Dialogs.Footer",
+      "properties": {},
+      "contains": []
+    }
+  ]
+}

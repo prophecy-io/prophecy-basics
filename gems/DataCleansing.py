@@ -10,6 +10,90 @@ from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import *
 from pyspark.sql.types import *
 
+# The rules API arrived in ComponentBuilderPython 1.8.88, the atoms of the redesigned dialog (ColumnSelector,
+# CleanEmptyValues, Hint, ...) in 1.8.88.dev4. On an older CBP the gem still loads: it is never split or dynamic, and
+# the dialog is the one from before the redesign.
+try:
+    from prophecy.cb.sql.MacroBuilderBase import InputPortRule, PropertyRule, any_of
+except ImportError:  # older CBP
+    InputPortRule = PropertyRule = any_of = None
+try:
+    from prophecy.cb.ui.uispec import CleanEmptyValues, ColumnSelector, Hint, ToggleGroup, ToggleOption
+    _HAS_REDESIGN_ATOMS = True
+except ImportError:  # CBP older than 1.8.88.dev4
+    _HAS_REDESIGN_ATOMS = False
+
+# No gem version (the gem stays at version 1, no migration, no banner): an old gem, saved before the redesign, has
+# none of DC_NEW_FIELDS set and gets the original 19 positional arguments from apply(), exactly as before. A gem with
+# any of them set (a new gem starts with newGemProperties) writes named arguments, always with escapeTextValue=true,
+# which is also how loadProperties recognises the named form when the code is read back.
+
+# Empty-value modes. None (an old gem, or a setting never picked) means: what the original flag and value say.
+TEXT_MODES = ["leave", "nullToBlank", "blankToNull", "nullToCustom"]
+NUMBER_MODES = ["leave", "nullToZero", "zeroToNull", "nullToCustom"]
+DATE_MODES = ["leave", "nullToCustom"]
+
+# What a gem dropped on the canvas starts with (the redesigned dialog's defaults); never used to read a saved gem.
+DC_NEW_GEM_PROPERTIES = {
+    "textEmptyMode": "nullToBlank",
+    "numberEmptyMode": "nullToZero",
+    "dateEmptyMode": "leave",
+    "timeEmptyMode": "leave",
+    "trimWhiteSpace": True,
+}
+
+# The properties added with the redesign; any of them set means the gem writes the named form.
+DC_NEW_FIELDS = ["textEmptyMode", "numberEmptyMode", "dateEmptyMode", "timeEmptyMode", "removeInvisibleCharacters",
+                 "removeHtmlTags", "lettersToKeep", "numbersToKeep", "punctuationToKeep", "excludedColumns",
+                 "removeColumnNullAllRows"]
+
+# Cleaning every column but excludedColumns (a list, even an empty one: new input columns are cleaned too) and "Remove
+# columns that are entirely NULL" read the input when the model runs: the input is split into its own table
+# (input_relations=[...]) and the output columns depend on the data.
+if PropertyRule is not None:
+    DC_DYNAMIC_RULE = any_of(PropertyRule("excludedColumns", "exists"),
+                             PropertyRule("removeColumnNullAllRows", "==", True))
+    DC_SPLIT_INPUT = InputPortRule(ports=[0], kind="table", when=DC_DYNAMIC_RULE)
+else:
+    DC_DYNAMIC_RULE = None
+    DC_SPLIT_INPUT = None
+
+
+def dc_effective_text_mode(props) -> str:
+    mode = getattr(props, "textEmptyMode", None)
+    if mode:
+        return mode
+    if not props.replaceNullTextFields:
+        return "leave"
+    return "nullToBlank" if props.replaceNullTextWith == "" else "nullToCustom"
+
+
+def dc_effective_number_mode(props) -> str:
+    mode = getattr(props, "numberEmptyMode", None)
+    if mode:
+        return mode
+    if not props.replaceNullForNumericFields:
+        return "leave"
+    return "nullToZero" if props.replaceNullNumericWith == 0 else "nullToCustom"
+
+
+def dc_effective_date_mode(props) -> str:
+    mode = getattr(props, "dateEmptyMode", None)
+    if mode:
+        return mode
+    return "nullToCustom" if props.replaceNullDateFields else "leave"
+
+
+def dc_effective_time_mode(props) -> str:
+    mode = getattr(props, "timeEmptyMode", None)
+    if mode:
+        return mode
+    return "nullToCustom" if props.replaceNullTimeFields else "leave"
+
+
+def dc_is_set(value) -> bool:
+    return value is not None
+
 
 class DataCleansing(MacroSpec):
     name: str = "DataCleansing"
@@ -23,6 +107,9 @@ class DataCleansing(MacroSpec):
         ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = True
+    newGemProperties = DC_NEW_GEM_PROPERTIES
+    isDynamicOutput = DC_DYNAMIC_RULE
+    materializedInputPorts = DC_SPLIT_INPUT
 
     @dataclass(frozen=True)
     class DataCleansingProperties(MacroProperties):
@@ -34,7 +121,8 @@ class DataCleansing(MacroSpec):
         removeRowNullAllCols: bool = False
 
         # clean checks
-        columnNames: List[str] = field(default_factory=list)
+        # None when excludedColumns is a list (every column but those is cleaned)
+        columnNames: Optional[List[str]] = field(default_factory=list)
         replaceNullTextFields: bool = False
         replaceNullTextWith: str = "NA"
         replaceNullForNumericFields: bool = False
@@ -50,6 +138,27 @@ class DataCleansing(MacroSpec):
         replaceNullDateWith: str = "1970-01-01"
         replaceNullTimeFields: bool = False
         replaceNullTimeWith: str = "1970-01-01 00:00:00.0"
+
+        # Added with the gem version. All None by default and written only when set, so a gem saved before
+        # keeps its JSON; None means the original behaviour (the flags and values above).
+        textEmptyMode: Optional[str] = None  # leave | nullToBlank | blankToNull | nullToCustom
+        numberEmptyMode: Optional[str] = None  # leave | nullToZero | zeroToNull | nullToCustom
+        dateEmptyMode: Optional[str] = None  # leave | nullToCustom
+        timeEmptyMode: Optional[str] = None  # leave | nullToCustom
+        removeInvisibleCharacters: Optional[bool] = None
+        removeHtmlTags: Optional[bool] = None
+        lettersToKeep: Optional[str] = None
+        numbersToKeep: Optional[str] = None
+        punctuationToKeep: Optional[str] = None
+        # A list (even []): clean every input column except these, columns added upstream later too, and columnNames
+        # is None. None: clean exactly columnNames (every gem saved before has only columnNames).
+        excludedColumns: Optional[List[str]] = None
+        removeColumnNullAllRows: Optional[bool] = None
+        # Set by Prophecy's planner when the input is split: one relation per input port. Data Cleansing has one port and
+        # the planner sets the list only when a port has a relation, so the entry is always a string. Not
+        # Optional[List[Optional[str]]]: Prophecy's property parser can't type an Optional nested in an Optional (None.get)
+        # and drops the whole gem from the palette.
+        _inputRelations: Optional[List[str]] = None
 
     def get_relation_names(self, component: Component, context: SqlContext):
         relation_name = []
@@ -72,6 +181,127 @@ class DataCleansing(MacroSpec):
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
     def dialog(self) -> Dialog:
+        if not _HAS_REDESIGN_ATOMS:
+            return self._legacy_dialog()
+        return self._redesigned_dialog()
+
+    # ------------------------------------------------------------------------------------------ dialog
+    # Generic atoms: ToggleGroup (segmented control, the Alteryx-parity gems' single choice) for each choice, Switch,
+    # TextBox / NumberBox in a Condition, SchemaColumnsDropdown. Nothing is written into the properties until the
+    # user changes a control: a ToggleGroup shows its defaultValue while the property is unset.
+
+    @staticmethod
+    def _prop(name):
+        return PropExpr("component.properties." + name)
+
+    @staticmethod
+    def _choice(title, prop, options, default):
+        """options: (label, value, tooltip) per segment."""
+        segments = [ToggleOption(label, value, tooltip=tooltip) for label, value, tooltip in options]
+        return ToggleGroup(title, prop, segments, defaultValue=default)
+
+    @staticmethod
+    def _switch(label, prop, hint=None):
+        if hint:
+            return Switch(label, prop, hint=hint, hintStyle="icon", defaultValue=False)
+        return Switch(label, prop, defaultValue=False)
+
+    @staticmethod
+    def _space(n):
+        # theme spaces: the gem panel shrinks plain px and rem gaps
+        return f"var(--var-spaces-x{n})"
+
+    @staticmethod
+    def _heading(text):
+        return TitleElement(text).setWeight("semiBold").withCompact()
+
+    def _redesigned_dialog(self) -> Dialog:
+        space = self._space
+        # One reusable base atom for the columns: it reads the first input port's schema itself. A list in
+        # excludedColumns (even []) cleans every input column but those, new ones too, and columnNames is then None;
+        # excludedColumns None cleans exactly columnNames.
+        columns = ColumnSelector(
+            "Columns to clean", selectedColumns="columnNames", excludedColumns="excludedColumns",
+            description="Each option only touches the column types it fits.",
+            allowUnknownColumns=True,
+            unknownColumnLabel="New input columns",
+            unknownColumnDescription="Columns that appear in the input later are cleaned too.",
+            typeGroups=["text", "number", "date", "time"])
+
+        # Data Cleansing's own component: a block per column type that has a picked column, each with the mode and,
+        # for NULL to custom, the value. A gem saved before the modes shows the mode its flag and value mean (flag off:
+        # Leave as is; text '' or number 0: NULL to blank / NULL to 0; else NULL to custom); only a pick writes a mode.
+        empty_values = CleanEmptyValues(
+            selectedColumns="columnNames", excludedColumns="excludedColumns",
+            textMode="textEmptyMode", textValue="replaceNullTextWith", replaceNullText="replaceNullTextFields",
+            numberMode="numberEmptyMode", numberValue="replaceNullNumericWith",
+            replaceNullNumber="replaceNullForNumericFields",
+            dateMode="dateEmptyMode", dateValue="replaceNullDateWith", replaceNullDate="replaceNullDateFields",
+            timeMode="timeEmptyMode", timeValue="replaceNullTimeWith", replaceNullTime="replaceNullTimeFields")
+        empty_hint = ("Options for text, number, date and time columns show once columns of that type are selected "
+                      "above. Blank means an empty string: a value with no characters at all. A value of only spaces "
+                      "is blank too when Spaces at the start and end is on, since trimming runs first.")
+        empty = (StackLayout(gap=space(12))
+                 .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="center")
+                             .addElement(self._heading("Empty values"))
+                             .addElement(Hint(empty_hint, color="var(--var-colors-gray500)")))
+                 .addElement(StackLayout(gap=space(16))
+                             .addElement(empty_values)
+                             .addElement(ColumnsLayout(gap=space(16))
+                                         .addColumn(self._switch("Remove rows that are entirely NULL",
+                                                                 "removeRowNullAllCols"), "1fr")
+                                         .addColumn(self._switch("Remove columns that are entirely NULL",
+                                                                 "removeColumnNullAllRows"), "1fr"))))
+
+        # a short monospace value box
+        def keep_box(flag, title, prop, placeholder):
+            box = TextBox(title, prop, placeholder=placeholder).withMono()
+            return Condition().ifEqual(self._prop(flag), BooleanExpr(True)).then(
+                StackLayout(gap="0", width="13rem").addElement(box))
+
+        remove = (StackLayout(gap=space(12))
+                  .addElement(self._heading("Remove from text"))
+                  .addElement(StackLayout(gap=space(16))
+                              .addElement(ColumnsLayout(gap="1rem")
+                                          .addColumn(StackLayout(gap=space(12))
+                                                     .addElement(self._switch("Spaces at the start and end",
+                                                                              "trimWhiteSpace"))
+                                                     .addElement(self._switch("All spaces", "allWhiteSpace"))
+                                                     .addElement(self._switch("Invisible characters",
+                                                                              "removeInvisibleCharacters",
+                                                                              "Zero-width spaces, soft hyphens and "
+                                                                              "byte-order marks."))
+                                                     .addElement(self._switch("Numbers", "cleanNumbers")), "1fr")
+                                          .addColumn(StackLayout(gap=space(12))
+                                                     .addElement(self._switch("Tabs, line breaks and repeated spaces",
+                                                                              "removeTabsLineBreaksAndDuplicateWhitespace",
+                                                                              "Each run becomes a single space."))
+                                                     .addElement(self._switch("HTML tags", "removeHtmlTags"))
+                                                     .addElement(self._switch("Letters", "cleanLetters"))
+                                                     .addElement(self._switch("Punctuation", "cleanPunctuations")),
+                                                     "1fr"))
+                              .addElement(keep_box("cleanLetters", "Letters to keep", "lettersToKeep", "e.g. abc"))
+                              .addElement(keep_box("cleanNumbers", "Digits to keep", "numbersToKeep", "e.g. 0"))
+                              .addElement(keep_box("cleanPunctuations", "Punctuation to keep", "punctuationToKeep",
+                                                   "e.g. -_"))))
+
+        case = (StackLayout(gap=space(12))
+                .addElement(self._heading("Text case"))
+                .addElement(self._choice("Change case to", "modifyCase",
+                                         [("Leave as is", "keepOriginal", "Text keeps its case."),
+                                          ("UPPER CASE", "makeUppercase", "Every letter in upper case."),
+                                          ("lower case", "makeLowercase", "Every letter in lower case."),
+                                          ("Title Case", "makeTitlecase", "The first letter of each word in upper "
+                                                                          "case.")],
+                                         "keepOriginal")))
+
+        return Dialog("DataCleansing").addElement(
+            ColumnsLayout(gap="1rem", height="100%")
+            .addColumn(Ports(), "content")
+            .addColumn(StackLayout(gap=space(28)).addElement(columns).addElement(empty).addElement(remove)
+                       .addElement(case)))
+
+    def _legacy_dialog(self) -> Dialog:
         nullOpCheckBox = ColumnsLayout(gap="1rem", height="100%").addColumn(
             StackLayout(height="100%").addElement(
                 Checkbox("Remove rows with null in every column").bindProperty(
@@ -277,10 +507,20 @@ class DataCleansing(MacroSpec):
         except ValueError:
             return False
 
+    @staticmethod
+    def _is_number(value) -> bool:
+        if value is None or isinstance(value, bool):
+            return False
+        text = str(value).strip()
+        if text.startswith("-"):
+            text = text[1:]
+        parts = text.split(".")
+        return len(parts) <= 2 and all(p.isdigit() for p in parts)
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(DataCleansing, self).validate(context, component)
 
-        if len(component.properties.columnNames) > 0 and component.properties.schema:
+        if component.properties.columnNames and component.properties.schema:
             schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
 
             missingKeyColumns = [
@@ -298,8 +538,9 @@ class DataCleansing(MacroSpec):
                     )
                 )
 
-        if component.properties.replaceNullDateFields and not self.is_valid_date(
-            component.properties.replaceNullDateWith, "%Y-%m-%d"
+        props = component.properties
+        if dc_effective_date_mode(props) == "nullToCustom" and not self.is_valid_date(
+            props.replaceNullDateWith, "%Y-%m-%d"
         ):
             diagnostics.append(
                 Diagnostic(
@@ -309,16 +550,39 @@ class DataCleansing(MacroSpec):
                 )
             )
 
-        if component.properties.replaceNullTimeFields and not self.is_valid_date(
-            component.properties.replaceNullTimeWith, "%Y-%m-%d %H:%M:%S.%f"
+        # with or without fractional seconds: gems saved before keep 1970-01-01 00:00:00.0
+        if dc_effective_time_mode(props) == "nullToCustom" and not (
+            self.is_valid_date(props.replaceNullTimeWith, "%Y-%m-%d %H:%M:%S")
+            or self.is_valid_date(props.replaceNullTimeWith, "%Y-%m-%d %H:%M:%S.%f")
         ):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.replaceNullTimeFields",
-                    "Enter a valid timestamp in YYYY-MM-DD HH:MM:SS.sss format (e.g., 1970-01-01 00:00:00.000).",
+                    "Enter a valid timestamp in YYYY-MM-DD HH:MM:SS format (e.g., 1970-01-01 00:00:00).",
                     SeverityLevelEnum.Error,
                 )
             )
+
+        # checks of the redesigned dialog, for gems that use its settings
+        if self._uses_named_form(props):
+            if props.textEmptyMode == "nullToCustom" and (props.replaceNullTextWith or "") == "":
+                diagnostics.append(Diagnostic("component.properties.replaceNullTextWith",
+                                              "Enter the value that replaces NULL in text columns.",
+                                              SeverityLevelEnum.Error))
+            if dc_effective_number_mode(props) == "nullToCustom" and not self._is_number(props.replaceNullNumericWith):
+                diagnostics.append(Diagnostic("component.properties.replaceNullNumericWith",
+                                              "Enter the number that replaces NULL in number columns.",
+                                              SeverityLevelEnum.Error))
+            if not (props.columnNames or props.excludedColumns is not None or props.removeRowNullAllCols
+                    or props.removeColumnNullAllRows):
+                diagnostics.append(Diagnostic("component.properties.columnNames",
+                                              "Select at least one column to clean.", SeverityLevelEnum.Error))
+            for name, allowed in [("textEmptyMode", TEXT_MODES), ("numberEmptyMode", NUMBER_MODES),
+                                  ("dateEmptyMode", DATE_MODES), ("timeEmptyMode", DATE_MODES)]:
+                value = getattr(props, name, None)
+                if value is not None and value not in allowed:
+                    diagnostics.append(Diagnostic("component.properties." + name,
+                                                  f"Unknown option {value!r}.", SeverityLevelEnum.Error))
 
         return diagnostics
 
@@ -347,7 +611,14 @@ class DataCleansing(MacroSpec):
         # Hints are display only: on a CBP without these fields or icons, keep the component as it is
         try:
             props = component.properties
-            description = f"Cleaned columns: {self._names(props.columnNames)}" if props.columnNames else "Cleaned rows"
+            if props.excludedColumns is not None:
+                description = "Cleaned columns: all"
+                if props.excludedColumns:
+                    description += f" but {self._names(props.excludedColumns)}"
+            elif props.columnNames:
+                description = f"Cleaned columns: {self._names(props.columnNames)}"
+            else:
+                description = "Cleaned rows"
             if props.removeRowNullAllCols:
                 description += ", all-null rows dropped"
             outputs = [
@@ -369,7 +640,17 @@ class DataCleansing(MacroSpec):
         items = [str(i) for i in (items or []) if str(i).strip()]
         return ", ".join(items[:3]) + (f" +{len(items) - 3} more" if len(items) > 3 else "")
 
+    @staticmethod
+    def _uses_named_form(props) -> bool:
+        """A gem with any setting added with the redesign writes the named form."""
+        for name in DC_NEW_FIELDS:
+            if getattr(props, name, None) is not None:
+                return True
+        return False
+
     def apply(self, props: DataCleansingProperties) -> str:
+        if self._uses_named_form(props):
+            return self._apply_named(props)
 
         # generate the actual macro call given the component's
         resolved_macro_name = f"{self.projectName}.{self.name}"
@@ -385,7 +666,7 @@ class DataCleansing(MacroSpec):
             str(props.relation_name),
             props.schema,
             safe_str(props.modifyCase),
-            str(props.columnNames),
+            str(props.columnNames if props.columnNames is not None else []),
             str(props.replaceNullTextFields).lower(),
             safe_str(props.replaceNullTextWith),
             str(props.replaceNullForNumericFields).lower(),
@@ -405,6 +686,65 @@ class DataCleansing(MacroSpec):
 
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
+
+    @staticmethod
+    def _quoted(val) -> str:
+        # a Jinja string literal: backslashes and apostrophes escaped
+        escaped = str(val).replace("\\", "\\\\").replace("'", "\\'")
+        return "'" + escaped + "'"
+
+    def _named_arguments(self, props) -> list:
+        """(name, Jinja text) of the named form: the original 19 by name, escapeTextValue, then the newer settings
+        that are set, then the planner's split input."""
+        q = self._quoted
+        arguments = [
+            ("relation_name", str(list(props.relation_name or []))),
+            ("schema", props.schema if props.schema else "[]"),
+            ("modifyCase", q(props.modifyCase)),
+            ("columnNames", str(list(props.columnNames or []))),
+            ("replaceNullTextFields", str(props.replaceNullTextFields).lower()),
+            ("replaceNullTextWith", q(props.replaceNullTextWith)),
+            ("replaceNullForNumericFields", str(props.replaceNullForNumericFields).lower()),
+            ("replaceNullNumericWith", str(props.replaceNullNumericWith)),
+            ("trimWhiteSpace", str(props.trimWhiteSpace).lower()),
+            ("removeTabsLineBreaksAndDuplicateWhitespace",
+             str(props.removeTabsLineBreaksAndDuplicateWhitespace).lower()),
+            ("allWhiteSpace", str(props.allWhiteSpace).lower()),
+            ("cleanLetters", str(props.cleanLetters).lower()),
+            ("cleanPunctuations", str(props.cleanPunctuations).lower()),
+            ("cleanNumbers", str(props.cleanNumbers).lower()),
+            ("removeRowNullAllCols", str(props.removeRowNullAllCols).lower()),
+            ("replaceNullDateFields", str(props.replaceNullDateFields).lower()),
+            ("replaceNullDateWith", q(props.replaceNullDateWith)),
+            ("replaceNullTimeFields", str(props.replaceNullTimeFields).lower()),
+            ("replaceNullTimeWith", q(props.replaceNullTimeWith)),
+            ("escapeTextValue", "true"),
+        ]
+        for name in ["textEmptyMode", "numberEmptyMode", "dateEmptyMode", "timeEmptyMode",
+                     "lettersToKeep", "numbersToKeep", "punctuationToKeep"]:
+            value = getattr(props, name, None)
+            if value is not None:
+                arguments.append((name, q(value)))
+        for name in ["removeInvisibleCharacters", "removeHtmlTags", "removeColumnNullAllRows"]:
+            value = getattr(props, name, None)
+            if value is not None:
+                arguments.append((name, str(bool(value)).lower()))
+        if props.excludedColumns is not None:
+            arguments.append(("excludedColumns", str(list(props.excludedColumns))))
+        return arguments
+
+    @staticmethod
+    def _relation_text(relation) -> str:
+        if relation is None or str(relation).strip() == "":
+            return "none"
+        return str(relation)
+
+    def _apply_named(self, props) -> str:
+        arguments = [name + "=" + text for name, text in self._named_arguments(props)]
+        if props._inputRelations:
+            relations = [self._relation_text(r) for r in props._inputRelations]
+            arguments.append("input_relations=[" + ", ".join(relations) + "]")
+        return "{{ " + self.projectName + "." + self.name + "(" + ", ".join(arguments) + ") }}"
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         # Load the component's state given default macro property representation
@@ -439,11 +779,16 @@ class DataCleansing(MacroSpec):
         if numeric_with.is_integer():
             numeric_with = int(numeric_with)
 
+        named = self._load_named_settings(parametersMap)
+        # every column but excludedColumns: the state keeps no column list (the call writes columnNames=[])
+        column_names = (None if named.get("excludedColumns") is not None
+                        else _parse_py_literal(parametersMap.get("columnNames"), []))
+
         return DataCleansing.DataCleansingProperties(
             relation_name=_parse_py_literal(parametersMap.get("relation_name"), []),
             schema=parametersMap.get("schema") or "",
             modifyCase=_unquote(parametersMap.get("modifyCase"), "keepOriginal") or "keepOriginal",
-            columnNames=_parse_py_literal(parametersMap.get("columnNames"), []),
+            columnNames=column_names,
             replaceNullTextFields=_bool("replaceNullTextFields"),
             replaceNullTextWith=_unquote(parametersMap.get("replaceNullTextWith"), "NA"),
             replaceNullForNumericFields=_bool("replaceNullForNumericFields"),
@@ -463,10 +808,54 @@ class DataCleansing(MacroSpec):
             replaceNullTimeWith=_unquote(
                 parametersMap.get("replaceNullTimeWith"), "1970-01-01 00:00:00.0"
             ),
+            **named,
         )
+
+    @staticmethod
+    def _load_named_settings(parametersMap) -> dict:
+        """The settings only the named form writes, and the version: escapeTextValue is written by the named form
+        alone, so its presence means the code was written by a gem with the version. Absent settings stay None."""
+        def text(name):
+            raw = (parametersMap.get(name) or "").strip()
+            if raw == "":
+                return None
+            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+                raw = raw[1:-1]
+            return raw.replace("\\'", "'").replace("\\\\", "\\")
+
+        def flag(name):
+            raw = (parametersMap.get(name) or "").strip().lower()
+            if raw == "":
+                return None
+            return raw == "true"
+
+        def names(name):
+            raw = (parametersMap.get(name) or "").strip()
+            if raw == "":
+                return None
+            try:
+                value = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                return None
+            return [str(v) for v in value] if isinstance(value, (list, tuple)) else None
+
+        settings = {}
+        for name in ["textEmptyMode", "numberEmptyMode", "dateEmptyMode", "timeEmptyMode",
+                     "lettersToKeep", "numbersToKeep", "punctuationToKeep"]:
+            settings[name] = text(name)
+        for name in ["removeInvisibleCharacters", "removeHtmlTags", "removeColumnNullAllRows"]:
+            settings[name] = flag(name)
+        settings["excludedColumns"] = names("excludedColumns")
+        return settings
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
         # Convert component's state to default macro property representation
+        if self._uses_named_form(properties):
+            return BasicMacroProperties(
+                macroName=self.name,
+                projectName=self.projectName,
+                parameters=[MacroParameter(name, text) for name, text in self._named_arguments(properties)],
+            )
         return BasicMacroProperties(
             macroName=self.name,
             projectName=self.projectName,
@@ -474,7 +863,8 @@ class DataCleansing(MacroSpec):
                 MacroParameter("relation_name", json.dumps(properties.relation_name)),
                 MacroParameter("schema", str(properties.schema)),
                 MacroParameter("modifyCase", properties.modifyCase),
-                MacroParameter("columnNames", json.dumps(properties.columnNames)),
+                MacroParameter("columnNames", json.dumps(properties.columnNames if properties.columnNames is not None
+                                                         else [])),
                 MacroParameter(
                     "replaceNullTextFields",
                     str(properties.replaceNullTextFields).lower(),
@@ -535,7 +925,7 @@ class DataCleansing(MacroSpec):
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         remove_row_null_all_cols = self.props.removeRowNullAllCols
-        cleansing_columns = self.props.columnNames
+        cleansing_columns = list(self.props.columnNames or [])
         replace_null_text_fields = self.props.replaceNullTextFields
         replace_null_text_with = self.props.replaceNullTextWith
         replace_null_numeric_fields = self.props.replaceNullForNumericFields
@@ -625,3 +1015,142 @@ class DataCleansing(MacroSpec):
         result_df = result_df.select(*all_expressions)
 
         return result_df
+
+    def applyPythonV2(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
+        # PySpark for a gem with the version: applyPython above stays as it was for gems without one.
+        # Self-contained on purpose: the generated PySpark carries this method alone.
+        props = self.props
+        text_mode = props.textEmptyMode
+        if not text_mode:
+            if not props.replaceNullTextFields:
+                text_mode = "leave"
+            elif props.replaceNullTextWith == "":
+                text_mode = "nullToBlank"
+            else:
+                text_mode = "nullToCustom"
+        number_mode = props.numberEmptyMode
+        if not number_mode:
+            if not props.replaceNullForNumericFields:
+                number_mode = "leave"
+            elif props.replaceNullNumericWith == 0:
+                number_mode = "nullToZero"
+            else:
+                number_mode = "nullToCustom"
+        date_mode = props.dateEmptyMode
+        if not date_mode:
+            date_mode = "leave"
+            if props.replaceNullDateFields:
+                date_mode = "nullToCustom"
+        time_mode = props.timeEmptyMode
+        if not time_mode:
+            time_mode = "leave"
+            if props.replaceNullTimeFields:
+                time_mode = "nullToCustom"
+
+        letters_keep = props.lettersToKeep or ""
+        numbers_keep = props.numbersToKeep or ""
+        punctuation_keep = props.punctuationToKeep or ""
+
+        # 1) rows, then columns, that are entirely NULL are removed first
+        result_df = in0
+        if props.removeRowNullAllCols:
+            result_df = result_df.na.drop(how="all")
+        if props.removeColumnNullAllRows and len(result_df.columns) > 0:
+            counts = result_df.agg(*[count(col(c)).alias(c) for c in result_df.columns]).collect()[0].asDict()
+            total = result_df.count()
+            if total > 0:
+                kept = []
+                for c in result_df.columns:
+                    if counts[c] > 0:
+                        kept.append(c)
+                result_df = result_df.select(*[col(c) for c in kept])
+
+        # 2) the columns to clean
+        if props.excludedColumns is not None:
+            excluded = []
+            for c in props.excludedColumns or []:
+                excluded.append(c.lower())
+            cleansing_columns = []
+            for c in result_df.columns:
+                if c.lower() not in excluded:
+                    cleansing_columns.append(c)
+        else:
+            cleansing_columns = list(props.columnNames or [])
+
+        def class_without(chars, keep):
+            out = ""
+            for ch in chars:
+                if ch not in keep:
+                    out = out + ch
+            return out
+
+        def class_escape(keep):
+            out = ""
+            for ch in keep:
+                if ch.isalnum():
+                    out = out + ch
+                else:
+                    out = out + "\\" + ch
+            return out
+
+        all_expressions = []
+        for col_name in result_df.columns:
+            if col_name not in cleansing_columns:
+                all_expressions.append(col(col_name))
+                continue
+            col_type = result_df.schema[col_name].dataType
+            col_expr = col(col_name)
+            if isinstance(col_type, StringType):
+                if text_mode == "nullToBlank":
+                    col_expr = coalesce(col_expr, lit(""))
+                elif text_mode == "nullToCustom":
+                    col_expr = coalesce(col_expr, lit(props.replaceNullTextWith))
+                if props.removeHtmlTags:
+                    col_expr = regexp_replace(col_expr, r"<[^>]*>", "")
+                if props.removeInvisibleCharacters:
+                    col_expr = regexp_replace(col_expr, r"[\u200B\u200C\u200D\u00AD\uFEFF]", "")
+                if props.trimWhiteSpace:
+                    col_expr = trim(col_expr)
+                if props.removeTabsLineBreaksAndDuplicateWhitespace:
+                    col_expr = regexp_replace(col_expr, r"\s+", " ")
+                if props.allWhiteSpace:
+                    col_expr = regexp_replace(col_expr, r"\s+", "")
+                if props.cleanLetters:
+                    letters = class_without("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", letters_keep)
+                    if letters != "":
+                        col_expr = regexp_replace(col_expr, "[" + letters + "]", "")
+                if props.cleanPunctuations:
+                    col_expr = regexp_replace(col_expr, r"[^\w\s" + class_escape(punctuation_keep) + "]", "")
+                if props.cleanNumbers:
+                    digits = class_without("0123456789", numbers_keep)
+                    if digits != "":
+                        col_expr = regexp_replace(col_expr, "[" + digits + "]+", "")
+                if props.modifyCase == "makeLowercase":
+                    col_expr = lower(col_expr)
+                elif props.modifyCase == "makeUppercase":
+                    col_expr = upper(col_expr)
+                elif props.modifyCase == "makeTitlecase":
+                    col_expr = initcap(col_expr)
+                if text_mode == "blankToNull":
+                    col_expr = when(col_expr == "", lit(None).cast(StringType())).otherwise(col_expr)
+                all_expressions.append(col_expr.alias(col_name))
+            elif isinstance(col_type, (IntegerType, FloatType, DoubleType, LongType, ShortType, ByteType, DecimalType)):
+                if number_mode == "nullToZero":
+                    col_expr = coalesce(col_expr, lit(0).cast(col_type))
+                elif number_mode == "nullToCustom":
+                    col_expr = coalesce(col_expr, lit(props.replaceNullNumericWith).cast(col_type))
+                elif number_mode == "zeroToNull":
+                    col_expr = when(col_expr == 0, lit(None).cast(col_type)).otherwise(col_expr)
+                all_expressions.append(col_expr.alias(col_name))
+            elif isinstance(col_type, DateType):
+                if date_mode == "nullToCustom":
+                    col_expr = coalesce(col_expr, to_date(lit(props.replaceNullDateWith))).cast(DateType())
+                all_expressions.append(col_expr.alias(col_name))
+            elif isinstance(col_type, TimestampType):
+                if time_mode == "nullToCustom":
+                    col_expr = coalesce(col_expr, to_timestamp(lit(props.replaceNullTimeWith))).cast(TimestampType())
+                all_expressions.append(col_expr.alias(col_name))
+            else:
+                all_expressions.append(col(col_name))
+
+        return result_df.select(*all_expressions)

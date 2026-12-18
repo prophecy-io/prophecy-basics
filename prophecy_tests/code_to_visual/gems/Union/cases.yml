@@ -1,0 +1,49 @@
+# Each case fills in the gem's form with `properties`, generates the code with
+# apply(), reopens it as the SQL Editor does, and checks that the form and the
+# code come back unchanged. Every input gets the columns in schema.json.
+# Settings are written out: a reopened gem holds what apply() wrote (the defaults
+# of an absent setting), so an absent one would read back as its default.
+relations: [orders_2024, orders_2025]
+cases:
+  - name: by_name_defaults_written_out
+    properties:
+      columnMatch: name
+      keepColumns: all
+      onMismatch: warn
+      setStackOrder: false
+      preserveDuplicates: true
+      addSourceColumn: false
+      dynamicColumns: true
+  - name: by_position_stop_remove_duplicates
+    properties:
+      columnMatch: position
+      keepColumns: common
+      onMismatch: error
+      setStackOrder: false
+      preserveDuplicates: false
+      addSourceColumn: false
+      dynamicColumns: false
+  - name: source_column_and_stack_order
+    relations: [orders_2023, orders_2024, orders_2025]
+    properties:
+      columnMatch: name
+      keepColumns: all
+      onMismatch: ignore
+      setStackOrder: true
+      stackOrder: [{ port: in2 }, { port: in0 }, { port: in1 }]
+      preserveDuplicates: true
+      addSourceColumn: true
+      sourceColumnName: from_input
+      dynamicColumns: true
+  - name: manual_mapping
+    properties:
+      columnMatch: manual
+      keepColumns: all
+      onMismatch: warn
+      columnMapping:
+        - { output: id, sources: { in0: id, in1: id } }
+        - { output: label, sources: { in0: name, in1: "" } }
+      setStackOrder: false
+      preserveDuplicates: true
+      addSourceColumn: false
+      dynamicColumns: false
