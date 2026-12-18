@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 import json
 import re
 
+from jinja2 import Environment, TemplateSyntaxError, nodes
+
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import *
 from pyspark.sql.types import *
@@ -646,8 +648,6 @@ class Regex(MacroSpec):
     def apply(self, props: RegexProperties) -> str:
         # generate the actual macro call given the component's state
         resolved_macro_name = f"{self.projectName}.{self.name}"
-        # Create JSON string - json.dumps() handles double quotes, but we need to escape
-        # single quotes for SQL string literals. The safe_str() function will handle this.
         parse_columns_list = [
             {
                 "columnName": fld.columnName,
@@ -658,23 +658,11 @@ class Regex(MacroSpec):
         ]
 
         def safe_str(val):
-            """
-            Safely convert a value to a SQL string literal, handling None and empty strings.
-
-            For regex expressions: This escapes single quotes for the SQL string literal parameter.
-            The macro will then receive the unescaped value and escape it again via
-            escape_regex_pattern() for use in the actual SQL query. This two-stage escaping
-            is correct and necessary.
-
-            Note: Backslashes in regex expressions are NOT escaped here - they are preserved
-            as part of the regex pattern and will be handled by escape_regex_pattern() in the macro.
-            """
             if val is None or val == "":
                 return "''"
             if isinstance(val, str):
-                # Escape single quotes for SQL string literals ('' represents a single quote in SQL)
-                # This is the first stage of escaping - for the macro parameter
-                escaped = val.replace("'", "''")
+                escaped = (val.replace("\\", "\\\\").replace("'", "\\'")
+                           .replace("\n", "\\n").replace("\r", "\\r"))
                 return f"'{escaped}'"
             if isinstance(val, list):
                 return str(val)
@@ -722,6 +710,41 @@ class Regex(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _jinja_string_literal(source: str) -> str:
+            try:
+                parsed = Environment().parse("{{ " + source + " }}")
+            except (TemplateSyntaxError, TypeError) as exc:
+                raise ValueError("expected a constant Jinja string") from exc
+            body = parsed.body
+            if (len(body) != 1 or not isinstance(body[0], nodes.Output) or len(body[0].nodes) != 1
+                    or not isinstance(body[0].nodes[0], nodes.Const) or not isinstance(body[0].nodes[0].value, str)):
+                raise ValueError("expected a constant Jinja string")
+            return body[0].nodes[0].value
+
+        raw_output_method = (parametersMap.get("outputMethod") or "").strip()
+        from_code = (len(raw_output_method) >= 2 and raw_output_method[0] == raw_output_method[-1]
+                     and raw_output_method[0] in "'\"")
+        defaults = Regex.RegexProperties()
+
+        def _text(name):
+            raw = parametersMap.get(name)
+            if raw is None:
+                return getattr(defaults, name)
+            if not from_code:
+                return raw
+            try:
+                return _jinja_string_literal(raw)
+            except ValueError:
+                return raw.lstrip("'").rstrip("'")
+
+        def _flag(name):
+            raw = parametersMap.get(name)
+            return getattr(defaults, name) if raw is None else raw.lower() == "true"
+
+        def _count(name):
+            raw = parametersMap.get(name)
+            return getattr(defaults, name) if raw is None else int(raw)
+
         parseColumns = []
         parseCols = _parse_py_literal(parametersMap.get('parseColumns'), [])
         for fld in parseCols:
@@ -735,25 +758,21 @@ class Regex(MacroSpec):
         return Regex.RegexProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             parseColumns=parseColumns,
-            schema=parametersMap.get('schema').lstrip("'").rstrip("'"),
-            selectedColumnName=parametersMap.get('selectedColumnName').lstrip("'").rstrip("'"),
-            regexExpression=parametersMap.get('regexExpression').lstrip("'").rstrip("'"),
-            outputMethod=parametersMap.get('outputMethod').lstrip("'").rstrip("'"),
-            caseInsensitive=parametersMap.get("caseInsensitive").lower()
-                            == "true",
-            allowBlankTokens=parametersMap.get("allowBlankTokens").lower()
-                             == "true",
-            replacementText=parametersMap.get('replacementText').lstrip("'").rstrip("'"),
-            copyUnmatchedText=parametersMap.get("copyUnmatchedText").lower()
-                              == "true",
-            tokenizeOutputMethod=parametersMap.get('tokenizeOutputMethod').lstrip("'").rstrip("'"),
-            noOfColumns=int(parametersMap.get('noOfColumns')),
-            extraColumnsHandling=parametersMap.get('extraColumnsHandling').lstrip("'").rstrip("'"),
-            outputRootName=parametersMap.get('outputRootName').lstrip("'").rstrip("'"),
-            matchColumnName=parametersMap.get('matchColumnName').lstrip("'").rstrip("'"),
-            errorIfNotMatched=parametersMap.get("errorIfNotMatched").lower()
-                              == "true",
-            replaceOutputSuffix=parametersMap.get("replaceOutputSuffix", "'_replaced'").lstrip("'").rstrip("'"),
+            schema=_text('schema'),
+            selectedColumnName=_text('selectedColumnName'),
+            regexExpression=_text('regexExpression'),
+            outputMethod=_text('outputMethod'),
+            caseInsensitive=_flag("caseInsensitive"),
+            allowBlankTokens=_flag("allowBlankTokens"),
+            replacementText=_text('replacementText'),
+            copyUnmatchedText=_flag("copyUnmatchedText"),
+            tokenizeOutputMethod=_text('tokenizeOutputMethod'),
+            noOfColumns=_count('noOfColumns'),
+            extraColumnsHandling=_text('extraColumnsHandling'),
+            outputRootName=_text('outputRootName'),
+            matchColumnName=_text('matchColumnName'),
+            errorIfNotMatched=_flag("errorIfNotMatched"),
+            replaceOutputSuffix=_text("replaceOutputSuffix"),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:

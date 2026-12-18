@@ -37,3 +37,13 @@ cases:
       parseColumns:
         - { columnName: year, dataType: int, rgxExpression: "(\\d{4})" }
         - { columnName: label, dataType: string, rgxExpression: "(\\w+)" }
+  - name: apostrophe_in_regex
+    properties: { selectedColumnName: text, regexExpression: "it's", outputMethod: replace, replacementText: "x" }
+  - name: apostrophe_in_replacement
+    properties: { selectedColumnName: text, regexExpression: "Neil", outputMethod: replace, replacementText: "O'Neil" }
+  - name: regex_wrapped_in_quotes
+    properties: { selectedColumnName: text, regexExpression: "'[a-z]+'", outputMethod: replace, replacementText: "x" }
+  - name: backslash_word_boundary
+    properties: { selectedColumnName: text, regexExpression: "\\b[A-Z]{2,}\\b", outputMethod: replace, replacementText: "x" }
+  - name: backslash_group_reference
+    properties: { selectedColumnName: text, regexExpression: "(\\w+)", outputMethod: replace, replacementText: "<\\1>" }
