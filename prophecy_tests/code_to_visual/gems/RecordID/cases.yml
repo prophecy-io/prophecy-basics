@@ -20,3 +20,5 @@ cases:
         - { expression: { expression: updated_at, format: sql }, sortType: desc }
   - name: uuid
     properties: { method: uuid, incremental_id_column_name: record_uuid }
+  - name: apostrophe_in_column_name
+    properties: { method: incremental_id, incremental_id_column_name: "o'brien_id" }
