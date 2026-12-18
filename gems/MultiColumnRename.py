@@ -1,7 +1,6 @@
 import ast
 import dataclasses
 import json
-import re
 from dataclasses import dataclass
 
 from jinja2 import Environment, TemplateSyntaxError, nodes
@@ -11,7 +10,7 @@ from prophecy.cb.sql.Component import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 
-from pyspark.sql import DataFrame, SparkSession, Column
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import expr, col
 
 
@@ -47,21 +46,6 @@ class MultiColumnRename(MacroSpec):
         suffix: str = ""
         customExpression: str = ""
         relation_name: List[str] = field(default_factory=list)
-
-    def get_relation_names(self, component: Component, context: SqlContext):
-        relation_name = []
-        for input_port in component.ports.inputs:
-            if input_port.slug and not re.match(r'^in\d+$', input_port.slug):
-                relation_name.append(input_port.slug)
-            else:
-                upstream_label = ""
-                for connection in context.graph.connections:
-                    if connection.targetPort == input_port.id:
-                        upstream_node = context.graph.nodes.get(connection.source)
-                        if upstream_node is not None and upstream_node.label is not None:
-                            upstream_label = upstream_node.label
-                relation_name.append(upstream_label)
-        return relation_name
 
     @staticmethod
     def _is_empty_schema(schema) -> bool:
@@ -213,7 +197,6 @@ class MultiColumnRename(MacroSpec):
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super(MultiColumnRename, self).validate(context, component)
-        props = component.properties
 
         if len(component.properties.columnNames) == 0:
             diagnostics.append(
@@ -286,26 +269,28 @@ class MultiColumnRename(MacroSpec):
 
         return diagnostics
 
-    def onChange(
-            self, context: SqlContext, oldState: Component, newState: Component
-    ) -> Component:
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+    def _refresh(self, component: Component, context: SqlContext) -> Component:
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name,
-            columnNames=self._stored_columns(newState.properties.columnNames),
+            columnNames=self._stored_columns(component.properties.columnNames),
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
+
+    def onChange(
+            self, context: SqlContext, oldState: Component, newState: Component
+    ) -> Component:
+        return self._refresh(newState, context)
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -447,23 +432,7 @@ class MultiColumnRename(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-            columnNames=self._stored_columns(component.properties.columnNames),
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         new_cols = []
