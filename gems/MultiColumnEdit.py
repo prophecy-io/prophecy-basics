@@ -55,6 +55,16 @@ class MultiColumnEdit(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @staticmethod
+    def _adds_prefix(props) -> bool:
+        return props.prefixSuffixOption.lower() == "prefix"
+
+    @classmethod
+    def _new_column_name(cls, props, col: str) -> str:
+        if cls._adds_prefix(props):
+            return props.prefixSuffixToBeAdded + col
+        return col + props.prefixSuffixToBeAdded
+
     def dialog(self) -> Dialog:
         dialog = Dialog("MultiColumnEdit").addElement(
             ColumnsLayout(gap="1rem", height="100%")
@@ -208,14 +218,15 @@ class MultiColumnEdit(MacroSpec):
                 )
             )
         elif len(component.properties.columnNames) > 0:
-            schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
+            schema_names = [col["name"] for col in json.loads(component.properties.schema)]
+            schema_by_lower = {name.lower(): name for name in schema_names}
 
             missingKeyColumns = [
                 col
                 for col in component.properties.columnNames
-                if col.lower() not in schema_cols_lower
+                if col.lower() not in schema_by_lower
             ]
-            
+
             if missingKeyColumns:
                 diagnostics.append(
                     Diagnostic(
@@ -224,6 +235,40 @@ class MultiColumnEdit(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
+
+            edits_in_place = not component.properties.changeOutputFieldName
+            if edits_in_place:
+                for col in component.properties.columnNames:
+                    actual = schema_by_lower.get(col.lower())
+                    if actual is not None and col not in schema_names:
+                        diagnostics.append(
+                            Diagnostic(
+                                "component.properties.columnNames",
+                                f"Column '{col}' is called '{actual}' in the input. Select it again.",
+                                SeverityLevelEnum.Error,
+                            )
+                        )
+
+            if component.properties.changeOutputFieldName and len(component.properties.prefixSuffixToBeAdded) > 0:
+                taken = {name.strip().lower() for name in schema_names}
+                clashes = []
+                for col in component.properties.columnNames:
+                    new_name = self._new_column_name(component.properties, col)
+                    key = new_name.strip().lower()
+                    if key in taken:
+                        clashes.append(f"'{new_name}' (from '{col}')")
+                    taken.add(key)
+                if clashes:
+                    kind = "prefix" if self._adds_prefix(component.properties) else "suffix"
+                    shown = ", ".join(clashes[:5]) + (f" and {len(clashes) - 5} more" if len(clashes) > 5 else "")
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.prefixSuffixToBeAdded",
+                            f"Adding {kind} '{component.properties.prefixSuffixToBeAdded}' gives {shown}, "
+                            f"a name another output column also has. Choose a different {kind}.",
+                            SeverityLevelEnum.Error,
+                        )
+                    )
 
         return diagnostics
 
