@@ -285,7 +285,7 @@ class RunningTotal(MacroSpec):
             str(props.relation_name),
             safe_str(props.groupByColumnNames),
             safe_str(props.runningTotalColumnNames),
-            safe_str(prefix),
+            repr(prefix),
             str(order_rules),
         ]
 
@@ -324,7 +324,11 @@ class RunningTotal(MacroSpec):
         raw_running = parametersMap.get("runningTotalColumnNames") or "[]"
         raw_order = parametersMap.get("orderByColumns") or "[]"
 
-        output_prefix_raw = (parametersMap.get("outputPrefix") or "''").lstrip("'").rstrip("'")
+        raw_prefix = parametersMap.get("outputPrefix") or "''"
+        parsed_prefix = _parse_py_literal(raw_prefix, None)
+        output_prefix_raw = (
+            parsed_prefix if isinstance(parsed_prefix, str) else raw_prefix.lstrip("'").rstrip("'")
+        )
         output_prefix = output_prefix_raw if output_prefix_raw and output_prefix_raw != "None" else "RunTot_"
 
         return RunningTotal.RunningTotalProperties(
