@@ -292,6 +292,7 @@
             {%- endif -%}
             {%- set check_sql = 'false' if missing else 'true' -%}
             {%- if missing -%}
+                {%- do guards.append({'index': loop.index, 'sql': 'false'}) -%}
                 {%- set name_suffix.text = ' (missing: ' ~ (missing | join(', ')) ~ ')' -%}
                 {%- set message.sql = quote_text('The input is missing required column(s): ' ~ (missing | join(', '))) -%}
             {%- endif -%}
