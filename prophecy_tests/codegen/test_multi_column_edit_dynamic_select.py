@@ -123,4 +123,6 @@ def test_multi_column_edit_config_reference_still_goes_in_as_a_jinja_expression(
     call = gem.apply(edit_properties("{{ var('edit_expression') }}"))
     assert "var('edit_expression')" in call and "\"{{" not in call
     macro = source_properties(call, EDIT_ARGUMENTS, [MacroParameter("schema", SCHEMA)])
-    assert gem.loadProperties(macro).expressionToBeApplied == "var('edit_expression')"
+    loaded = gem.loadProperties(macro)
+    assert loaded.expressionToBeApplied == "{{ var('edit_expression') }}"
+    assert gem.apply(loaded) == call

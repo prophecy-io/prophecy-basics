@@ -18,3 +18,21 @@ cases:
       changeOutputFieldName: true
       prefixSuffixOption: Suffix
       prefixSuffixToBeAdded: _trimmed
+  - name: suffix_with_apostrophe
+    properties:
+      columnNames: [first_name]
+      expressionToBeApplied: trim(column_value)
+      changeOutputFieldName: true
+      prefixSuffixOption: Suffix
+      prefixSuffixToBeAdded: "_o'"
+  - name: prefix_with_backslash
+    properties:
+      columnNames: [first_name]
+      expressionToBeApplied: trim(column_value)
+      changeOutputFieldName: true
+      prefixSuffixOption: Prefix
+      prefixSuffixToBeAdded: 'a\b_'
+  - name: expression_from_config_variable
+    properties:
+      columnNames: [first_name]
+      expressionToBeApplied: "{{ var('edit_expression') }}"
