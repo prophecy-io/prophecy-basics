@@ -759,24 +759,32 @@ class DataEncoderDecoder(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _string_setting(name, macro_name=None, default=None):
+            raw = next((parametersMap[n] for n in (macro_name, name) if parametersMap.get(n)), None)
+            if raw is None:
+                return DataEncoderDecoder.DataEncoderDecoderProperties.__dataclass_fields__[name].default if default is None else default
+            try:
+                value = ast.literal_eval(raw.strip())
+            except (ValueError, SyntaxError):
+                return raw.lstrip("'").rstrip("'")
+            return value if isinstance(value, str) else raw.lstrip("'").rstrip("'")
+
         return DataEncoderDecoder.DataEncoderDecoderProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
             schema=parametersMap.get("schema"),
             column_names=_parse_py_literal(parametersMap.get("column_names"), []),
-            enc_dec_method=parametersMap.get('enc_dec_method').lstrip("'").rstrip("'"),
-            enc_dec_charSet=parametersMap.get('enc_dec_charSet').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretScope_key=parametersMap.get('aes_enc_dec_secretScope_key').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretKey_key=parametersMap.get('aes_enc_dec_secretKey_key').lstrip("'").rstrip("'"),
-            aes_enc_dec_mode=parametersMap.get('aes_enc_dec_mode').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretScope_aad=parametersMap.get('aes_enc_dec_secretScope_aad').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretKey_aad=parametersMap.get('aes_enc_dec_secretKey_aad').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretScope_iv=parametersMap.get('aes_enc_dec_secretScope_iv').lstrip("'").rstrip("'"),
-            aes_enc_dec_secretKey_iv=parametersMap.get('aes_enc_dec_secretKey_iv').lstrip("'").rstrip("'"),
-
-            # Macro params are prefix_suffix_opt / change_col_name / prefix_suffix_val; unloadProperties writes the property names
-            prefix_suffix_option=(parametersMap.get("prefix_suffix_opt") or parametersMap.get("prefix_suffix_option") or "Prefix").lstrip("'").rstrip("'"),
-            new_column_add_method=(parametersMap.get("change_col_name") or parametersMap.get("new_column_add_method") or "inplace_substitute").lstrip("'").rstrip("'"),
-            prefix_suffix_added=(parametersMap.get("prefix_suffix_val") or parametersMap.get("prefix_suffix_added") or "").lstrip("'").rstrip("'"),
+            enc_dec_method=_string_setting("enc_dec_method"),
+            enc_dec_charSet=_string_setting("enc_dec_charSet"),
+            aes_enc_dec_secretScope_key=_string_setting("aes_enc_dec_secretScope_key"),
+            aes_enc_dec_secretKey_key=_string_setting("aes_enc_dec_secretKey_key"),
+            aes_enc_dec_mode=_string_setting("aes_enc_dec_mode"),
+            aes_enc_dec_secretScope_aad=_string_setting("aes_enc_dec_secretScope_aad"),
+            aes_enc_dec_secretKey_aad=_string_setting("aes_enc_dec_secretKey_aad"),
+            aes_enc_dec_secretScope_iv=_string_setting("aes_enc_dec_secretScope_iv"),
+            aes_enc_dec_secretKey_iv=_string_setting("aes_enc_dec_secretKey_iv"),
+            prefix_suffix_option=_string_setting("prefix_suffix_option", "prefix_suffix_opt"),
+            new_column_add_method=_string_setting("new_column_add_method", "change_col_name"),
+            prefix_suffix_added=_string_setting("prefix_suffix_added", "prefix_suffix_val", default=""),
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:

@@ -37,3 +37,17 @@ cases:
       aes_enc_dec_secretKey_key: aes_key
       aes_enc_dec_secretScope_iv: my_scope
       aes_enc_dec_secretKey_iv: aes_iv
+  - name: apostrophe_prefix
+    properties:
+      column_names: [id]
+      enc_dec_method: base64
+      new_column_add_method: prefix_suffix_substitute
+      prefix_suffix_option: Prefix
+      prefix_suffix_added: "o'"
+  - name: backslash_suffix
+    properties:
+      column_names: [id]
+      enc_dec_method: base64
+      new_column_add_method: prefix_suffix_substitute
+      prefix_suffix_option: Suffix
+      prefix_suffix_added: "x\\y"
