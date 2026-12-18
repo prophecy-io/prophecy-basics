@@ -2,44 +2,50 @@
   RecordID Macro Gem
   ==================
 
-  Assigns every row a stable identifier: either a random UUID or a sequential id
+  Adds an identifier column to every row: either a random UUID or a sequential id
   that counts up across the table or within groups you define, with optional sort
-  order so the numbering matches how you want rows ranked.
+  order within groups (at tableLevel only on duckdb__) so the numbering matches how
+  you want rows ranked.
+
+  Identifiers are not stable across runs. UUIDs change on each run. Sequential ids follow
+  the window ordering; without an ordering (the window uses order by 1, a constant), or
+  when ordering values tie, which row gets which id may differ between runs.
 
   Parameters:
     - relation_name (list): Source relation(s).
-    - method: 'uuid' or other (incremental numeric/string id).
+    - method: the gem writes 'uuid' or 'incremental_id'; the macro treats any value other than 'uuid' as sequential.
     - incremental_id_column_name: Output column name (unquoted in default__ SELECT list).
     - incremental_id_type: 'string' (lpad) or other (numeric row_number expression).
     - incremental_id_size: Pad width for string ids.
     - incremental_id_starting_val: Added to row_number()-1 offset.
     - generationMethod: 'groupLevel' (partition by groupByColumnNames; window ORDER BY from orders when non-empty,
-        else order by 1) or 'tableLevel' (incremental id uses order by 1 in the window; orders is ignored).
+        else order by 1) or 'tableLevel' (default__, bigquery__ and snowflake__ use order by 1 in the
+        window and ignore orders; duckdb__ uses non-empty orders at tableLevel too).
     - position: 'first_column' or other (append after base.*).
     - groupByColumnNames (list): PARTITION BY columns when generationMethod is 'groupLevel'.
     - orders (list[dict]): Same shape as Prophecy orderByColumns (not used for uuid()). Each item:
         { "expression": { "expression": "<SQL expression>" }, "sortType": "<sort>" }
         sortType: asc, desc, asc_nulls_last, desc_nulls_first (else desc). Only affects incremental row_number
-        when generationMethod is 'groupLevel' and orders is non-empty.
+        when generationMethod is 'groupLevel' and orders is non-empty (duckdb__ also at 'tableLevel').
 
   Adapter Support:
-    - default__, bigquery__ (GENERATE_UUID, LPAD), snowflake__, duckdb__ (groupLevel uses orders for window ORDER BY)
+    - default__, bigquery__ (GENERATE_UUID, LPAD), snowflake__, duckdb__ (uses orders for window ORDER BY at groupLevel and tableLevel)
 
   Depends on schema parameter:
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.RecordID(['t'], 'incremental', 'rid', 'string', 10, 1, 'tableLevel', 'last_column', [], []) }}
+    {{ prophecy_basics.RecordID(['t'], 'incremental_id', 'rid', 'string', 10, 1, 'tableLevel', 'last_column', [], []) }}
     {{ prophecy_basics.RecordID(['t'], 'uuid', 'uid', 'string', 0, 1, 'tableLevel', 'first_column', [], []) }}
     {% set orders = [
       {'expression': {'expression': '`event_ts`'}, 'sortType': 'asc'},
       {'expression': {'expression': 'concat(`region`, `id`)'}, 'sortType': 'desc'}
     ] %}
-    {{ prophecy_basics.RecordID(['t'], 'incremental', 'rid', 'string', 10, 1, 'groupLevel', 'last_column', ['region'], orders) }}
+    {{ prophecy_basics.RecordID(['t'], 'incremental_id', 'rid', 'string', 10, 1, 'groupLevel', 'last_column', ['region'], orders) }}
 
   CTE Usage Example:
     Macro call (first example — tableLevel; empty orders; window order by 1):
-      {{ prophecy_basics.RecordID(['t'], 'incremental', 'rid', 'string', 10, 1, 'tableLevel', 'last_column', [], []) }}
+      {{ prophecy_basics.RecordID(['t'], 'incremental_id', 'rid', 'string', 10, 1, 'tableLevel', 'last_column', [], []) }}
 
     Resolved query (default__ — padded string id at end of row):
       with base as (
@@ -58,7 +64,7 @@
         {'expression': {'expression': '`event_ts`'}, 'sortType': 'asc'},
         {'expression': {'expression': 'concat(`region`, `id`)'}, 'sortType': 'desc'}
       ] %}
-      {{ prophecy_basics.RecordID(['t'], 'incremental', 'rid', 'string', 10, 1, 'groupLevel', 'last_column', ['region'], orders) }}
+      {{ prophecy_basics.RecordID(['t'], 'incremental_id', 'rid', 'string', 10, 1, 'groupLevel', 'last_column', ['region'], orders) }}
 
     Resolved query (default__):
       with base as (
