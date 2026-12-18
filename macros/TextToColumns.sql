@@ -211,7 +211,9 @@ SELECT * FROM {{ relation_list | join(', ') }}
                     THEN tokens[OFFSET({{ i - 1 }})]
                 ELSE null
             END AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix ~ quote_char }}, {% endfor %}
-        {%- if leave_extra %}
+        {%- if leave_extra and noOfColumns == 1 %}
+            {{ quoted_column_name }} AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix ~ quote_char }}
+        {%- elif leave_extra %}
             CASE
                 WHEN ARRAY_LENGTH(tokens) >= {{ noOfColumns }}
                     THEN ARRAY_TO_STRING(ARRAY(SELECT tokens[OFFSET(i)] FROM UNNEST(GENERATE_ARRAY({{ noOfColumns - 1 }}, ARRAY_LENGTH(tokens) - 1)) AS i), REGEXP_EXTRACT({{ quoted_column_name }}, {{ "r'" ~ pattern ~ "'" }}))
@@ -275,7 +277,9 @@ SELECT * FROM {{ relation_list | join(', ') }}
         {%- for i in range(1, noOfColumns) %}
             s.tokens[{{ i - 1 }}]::STRING AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix) }},
         {%- endfor %}
-        {%- if leave_extra %}
+        {%- if leave_extra and noOfColumns == 1 %}
+            {{ quoted_column_name }} AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
+        {%- elif leave_extra %}
             CASE
                 WHEN ARRAY_SIZE(s.tokens) >= {{ noOfColumns }}
                     THEN ARRAY_TO_STRING(ARRAY_SLICE(s.tokens, {{ noOfColumns - 1 }}, ARRAY_SIZE(s.tokens)), REGEXP_SUBSTR({{ quoted_column_name }}, '{{ delimiter_literal }}'))
@@ -319,13 +323,13 @@ SELECT * FROM {{ relation_list | join(', ') }}
 {%- set pattern = delimiter -%}
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 {%- set quoted_column = prophecy_basics.quote_identifier(columnNames) -%}
-{# Delimiter is treated as a regex: convert matches to a sentinel (global) then split on it. #}
+{# Delimiter is treated as a regex and split on natively. #}
 {%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
 
 {%- if split_strategy == 'splitColumns' -%}
     WITH source AS (
         SELECT *,
-            string_split(regexp_replace({{ quoted_column }}, '{{ pattern }}', '%%DELIM%%', 'g'), '%%DELIM%%') AS tokens
+            regexp_split_to_array({{ quoted_column }}, '{{ pattern }}') AS tokens
         FROM {{ relation_list | join(', ') }}
     ),
     all_data AS (
@@ -345,7 +349,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
                allowed here. (?s) lets the field span newlines. #}
             CASE
                 WHEN array_length(tokens) >= {{ noOfColumns }}
-                    THEN regexp_replace({{ quoted_column }}, '(?s)^(.*?{{ pattern }}){{ '{' ~ (noOfColumns - 1) ~ '}' }}', '')
+                    THEN regexp_replace({{ quoted_column }}, '(?s)^(.*?(?:{{ pattern }})){{ '{' ~ (noOfColumns - 1) ~ '}' }}', '')
                 ELSE null
             END AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
             {%- endif %}
@@ -362,7 +366,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
     s.col AS {{ prophecy_basics.quote_identifier(splitRowsColumnName) }}
   FROM {{ relation_list | join(', ') }} r
   CROSS JOIN UNNEST(
-    string_split(regexp_replace(coalesce(r.{{ quoted_column }}, ''), '{{ pattern }}', '%%DELIM%%', 'g'), '%%DELIM%%')
+    regexp_split_to_array(coalesce(r.{{ quoted_column }}, ''), '{{ pattern }}')
   ) AS s(col)
 
 {%- else -%}
