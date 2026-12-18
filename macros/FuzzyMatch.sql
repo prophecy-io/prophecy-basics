@@ -145,9 +145,9 @@ impose_function_match as (
         case
             when function_name = 'LEVENSHTEIN' then
                 (1 - ( LEVENSHTEIN(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
-            when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 = column_value_2 then
                 100.0
-            when function_name = 'EXACT' AND (column_value_1 <> REVERSE(column_value_2) OR column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 <> column_value_2 then
                 0.0
             when function_name = 'EQUALS' AND column_value_1 = column_value_2 then
                 100.0
@@ -294,9 +294,9 @@ impose_function_match as (
         case
             when function_name = 'EDIT_DISTANCE' then
                 (1 - ( EDIT_DISTANCE(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
-            when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 = column_value_2 then
                 100.0
-            when function_name = 'EXACT' AND (column_value_1 <> REVERSE(column_value_2) OR column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 <> column_value_2 then
                 0.0
             when function_name = 'EQUALS' AND column_value_1 = column_value_2 then
                 100.0
@@ -444,9 +444,9 @@ impose_function_match as (
                 (1 - ( EDITDISTANCE(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
             when function_name = 'JAROWINKLER_SIMILARITY' then
                 JAROWINKLER_SIMILARITY(column_value_1, column_value_2)
-            when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 = column_value_2 then
                 100.0
-            when function_name = 'EXACT' AND (column_value_1 <> REVERSE(column_value_2) OR column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 <> column_value_2 then
                 0.0
             when function_name = 'EQUALS' AND column_value_1 = column_value_2 then
                 100.0
@@ -589,9 +589,9 @@ impose_function_match as (
         case
             when function_name = 'LEVENSHTEIN' then
                 (1 - ( LEVENSHTEIN(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
-            when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 = column_value_2 then
                 100.0
-            when function_name = 'EXACT' AND (column_value_1 <> REVERSE(column_value_2) OR column_value_2 = REVERSE(column_value_1)) then
+            when function_name = 'EXACT' AND column_value_1 <> column_value_2 then
                 0.0
             when function_name = 'EQUALS' AND column_value_1 = column_value_2 then
                 100.0
