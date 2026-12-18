@@ -510,7 +510,7 @@ class FindDuplicates(MacroSpec):
                 return "''"
             if isinstance(val, list):
                 return str(val)
-            return f"'{val}'"
+            return repr(str(val))
 
         arguments = [
             str(props.relation_name),
@@ -543,6 +543,13 @@ class FindDuplicates(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        def _load_scalar(name, default):
+            raw = (parametersMap.get(name) or "").strip()
+            if not raw:
+                return default
+            value = _parse_py_literal(raw, None)
+            return str(value) if isinstance(value, (str, int, float)) else raw
+
         def _parse_order_columns(raw: str) -> List[OrderByRule]:
             order_list = _parse_py_literal(raw, [])
             return [
@@ -558,16 +565,14 @@ class FindDuplicates(MacroSpec):
 
         return FindDuplicates.FindDuplicatesProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
-            schema=parametersMap.get("schema"),
+            schema=parametersMap.get("schema") or "",
             groupByColumnNames=_parse_py_literal(parametersMap.get("groupByColumnNames"), []),
-            column_group_rownum_condition=parametersMap.get(
-                "column_group_rownum_condition"
-            ).lstrip("'").rstrip("'"),
-            grouped_count_rownum=parametersMap.get("grouped_count_rownum").lstrip("'").rstrip("'"),
-            lower_limit=parametersMap.get("lower_limit").lstrip("'").rstrip("'"),
-            upper_limit=parametersMap.get("upper_limit").lstrip("'").rstrip("'"),
-            output_type=parametersMap.get("output_type").lstrip("'").rstrip("'"),
-            generationMethod=parametersMap.get('generationMethod').lstrip("'").rstrip("'"),
+            column_group_rownum_condition=_load_scalar("column_group_rownum_condition", ""),
+            grouped_count_rownum=_load_scalar("grouped_count_rownum", ""),
+            lower_limit=_load_scalar("lower_limit", ""),
+            upper_limit=_load_scalar("upper_limit", ""),
+            output_type=_load_scalar("output_type", "unique"),
+            generationMethod=_load_scalar("generationMethod", "allCols"),
             orderByColumns=_parse_order_columns(parametersMap.get("orderByColumns")),
         )
 
