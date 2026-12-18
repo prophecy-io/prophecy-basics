@@ -128,6 +128,9 @@ class WeightedAverage(MacroSpec):
                 )
             )
 
+        if not (component.properties.schema or "").strip():
+            return diagnostics
+
         try:
             schema_js = json.loads(component.properties.schema or "[]")
         except Exception:
