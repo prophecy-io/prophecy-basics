@@ -182,7 +182,7 @@ class FuzzyMatch(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.mode",
-                    "Please select Merge/Purge mode",
+                    "Please select Merge or Purge mode",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -192,7 +192,7 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.recordIdCol",
-                        "Please select a Record Id",
+                        "Please select a Record ID column",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -201,7 +201,7 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.matchFields",
-                        "Please add a match field",
+                        "Please add at least one match field",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -211,7 +211,7 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.sourceIdCol",
-                        "Please select a Source Id",
+                        "Please select a Source ID column",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -220,7 +220,7 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.recordIdCol",
-                        "Please select a Record Id",
+                        "Please select a Record ID column",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -229,10 +229,21 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.matchFields",
-                        "Please add a match field",
+                        "Please add at least one match field",
                         SeverityLevelEnum.Error,
                     )
                 )
+
+        if component.properties.mode in ("PURGE", "MERGE"):
+            for position, match_field in enumerate(component.properties.matchFields, start=1):
+                if not match_field.columnName:
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.matchFields",
+                            f"Match field {position} has no column selected.",
+                            SeverityLevelEnum.Error,
+                        )
+                    )
 
         # The column checks below need the input schema; it is None or "" until the upstream one is inferred
         input_schema = component.ports.inputs[0].schema
@@ -262,17 +273,17 @@ class FuzzyMatch(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.recordIdCol",
-                        f"Selected recordId column {component.properties.recordIdCol} are not present in input schema.",
+                        f"Record ID column '{component.properties.recordIdCol}' is not in the input.",
                         SeverityLevelEnum.Error,
                     )
                 )
 
-        if len(component.properties.sourceIdCol) > 0:
+        if component.properties.mode == "MERGE" and len(component.properties.sourceIdCol) > 0:
             if component.properties.sourceIdCol not in field_names:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.sourceIdCol",
-                        f"Selected sourceId column {component.properties.sourceIdCol} are not present in input schema.",
+                        f"Source ID column '{component.properties.sourceIdCol}' is not in the input.",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -293,7 +304,7 @@ class FuzzyMatch(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.matchFields",
-                    f"Selected matchField columns {missing_match_columns} are not present in input schema.",
+                    f"Match field columns not in the input: {', '.join(missing_match_columns)}.",
                     SeverityLevelEnum.Error,
                 )
             )
