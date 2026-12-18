@@ -176,7 +176,7 @@
           when path <> '' and k is NULL then concat(path, '[', pos, ']')
           when path <> '' and k is not NULL then concat(path, '.', k)
           end as path,
-      case when op_path = '' and k is NULL then pos
+      case when op_path = '' and k is NULL then cast(pos as string)
           when op_path = '' and k is not NULL then k
           when op_path <> '' and k is NULL then concat(op_path, '.', pos)
           when op_path <> '' and k is not NULL then concat(op_path, '.', k)
