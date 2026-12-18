@@ -59,7 +59,7 @@
     - default__ (Databricks / Spark), duckdb__, snowflake__, bigquery__ (helper macros below differ per adapter)
 
   Depends on schema parameter:
-    Only for the required_columns check
+    The required_columns check, and the value_range type check (see the schema parameter above)
 
   Macro Call Examples:
     {{ prophecy_basics.DataQuality(['orders'], '[{"name": "order_id", "dataType": "Integer"}]',
