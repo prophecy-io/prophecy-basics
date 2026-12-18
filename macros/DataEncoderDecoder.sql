@@ -94,6 +94,9 @@
     {{ log("Applying encoding-specific column operations", info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- set withColumn_clause = [] -%}
+    {%- if enc_dec_method != "" and column_names | length > 0 and enc_dec_method not in ["aes_encrypt", "base64", "unbase64", "hex", "unhex", "encode", "decode"] -%}
+        {%- do exceptions.raise_compiler_error("DataEncoderDecoder: method '" ~ enc_dec_method ~ "' is not supported on Databricks. Supported methods: aes_encrypt, base64, unbase64, hex, unhex, encode, decode.") -%}
+    {%- endif -%}
     {%- if enc_dec_method == "aes_encrypt" -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -293,6 +296,9 @@
     {{ log("Applying encoding-specific column operations (Snowflake)", info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- set withColumn_clause = [] -%}
+    {%- if enc_dec_method != "" and column_names | length > 0 and enc_dec_method not in ["base64", "unbase64", "hex", "unhex"] -%}
+        {%- do exceptions.raise_compiler_error("DataEncoderDecoder: method '" ~ enc_dec_method ~ "' is not supported on Snowflake. Supported methods: base64, unbase64, hex, unhex.") -%}
+    {%- endif -%}
 
     {%- if enc_dec_method == "base64" -%}
         {% for column in column_names %}
@@ -398,6 +404,9 @@
     {{ log("Applying encoding-specific column operations", info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {%- set withColumn_clause = [] -%}
+    {%- if enc_dec_method != "" and column_names | length > 0 and enc_dec_method not in ["base64", "unbase64", "hex", "unhex"] -%}
+        {%- do exceptions.raise_compiler_error("DataEncoderDecoder: method '" ~ enc_dec_method ~ "' is not supported on DuckDB. Supported methods: base64, unbase64, hex, unhex.") -%}
+    {%- endif -%}
     
     {# Note: DuckDB doesn't have native AES encryption functions like Databricks #}
     {# For now, we'll implement basic encoding methods that DuckDB supports #}
