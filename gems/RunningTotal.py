@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, Window, DataFrame
-from pyspark.sql import functions as F
 
 
 @dataclass(frozen=True)
@@ -198,11 +197,11 @@ class RunningTotal(MacroSpec):
 
         for idx, rule in enumerate(component.properties.orderByColumns):
             expr_text = (rule.expression.expression or "").strip()
-            if rule.sortType and expr_text == "":
+            if expr_text == "":
                 diagnostics.append(
                     Diagnostic(
                         f"component.properties.orderByColumns[{idx}].expression.expression",
-                        "Order column expression is required when a sort direction is selected.",
+                        f"Order row {idx + 1} has no column or expression. Enter one, or remove the row.",
                         SeverityLevelEnum.Error,
                     )
                 )
@@ -223,15 +222,18 @@ class RunningTotal(MacroSpec):
     def onChange(
             self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
-        fields_array = self._fields_from_port_schema(newState.ports.inputs[0].schema)
-        relation_name = self.get_relation_names(newState, context)
+        return self._refresh_input_info(newState, context)
+
+    def _refresh_input_info(self, component: Component, context: SqlContext) -> Component:
+        fields_array = self._fields_from_port_schema(component.ports.inputs[0].schema)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name,
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -371,15 +373,7 @@ class RunningTotal(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        fields_array = self._fields_from_port_schema(component.ports.inputs[0].schema)
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh_input_info(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         from pyspark.sql.functions import sum as spark_sum, col, lit, coalesce, expr, monotonically_increasing_id 
