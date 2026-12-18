@@ -1,0 +1,1 @@
+{{ prophecy_basics.Sample(['source'], '[{"name": "id", "dataType": "Integer"}, {"name": "city", "dataType": "String"}, {"name": "salary", "dataType": "Double"}]', "sampleGroup", ["city"], 1002, "randomN", 10, []) }}
