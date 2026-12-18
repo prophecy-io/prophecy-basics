@@ -2,15 +2,11 @@ import ast
 import dataclasses
 import json
 import re
-from collections import defaultdict
 
 from prophecy.cb.sql.Component import *
 from prophecy.cb.server.base.ComponentBuilderBase import *
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
-
-from pyspark.sql import SparkSession, Window, DataFrame
-from pyspark.sql.functions import row_number, count, lit, expr
 
 
 @dataclass(frozen=True)
@@ -119,7 +115,7 @@ class Sample(MacroSpec):
                             )  # Returns random N rows.
                             .addOption(
                                 "Random N% of rows", "randomNPercent"
-                            )  # Returns N percent of rows. This option requires the data to pass through the tool twice: once to calculate the count of rows and again to return the specified percent of rows.
+                            )  # Returns N percent of rows.
                             .addOption(
                                 "First N rows", "firstN"
                             )  # Returns every row in the data from the beginning of the data through row N.
@@ -137,7 +133,7 @@ class Sample(MacroSpec):
                             )  # Randomly determines if each row is included in the sample, independent of the inclusion of any other rows. This method of selection results in N being an approximation.
                             .addOption(
                                 "First N% of rows", "nPercent"
-                            )  # Returns N percent of rows. This option requires the data to pass through the tool twice: once to calculate the count of rows and again to return the specified percent of rows.
+                            )  # Returns N percent of rows.
                             .bindProperty("currentModeSelection")
                         )
                     )
@@ -242,7 +238,7 @@ class Sample(MacroSpec):
                     .then(
                         Step().addElement(
                             NumberBox(
-                                "Random Seed for Sample", placeholder=1001
+                                "Random Seed for Sample", placeholder=1002
                             ).bindProperty("randomSeed")
                         )
                     )
@@ -255,7 +251,7 @@ class Sample(MacroSpec):
                         .then(
                             Step().addElement(
                                 NumberBox(
-                                    "Random Seed for Sample", placeholder=1001
+                                    "Random Seed for Sample", placeholder=1002
                                 ).bindProperty("randomSeed")
                             )
                         )
