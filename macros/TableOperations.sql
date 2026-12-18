@@ -107,7 +107,7 @@
     {#- Register Table in Catalog -#}
     {%- if action == 'registerTableInCatalog' -%}
         {%- set sql_command -%}
-            CREATE TABLE {{ target_table }} USING DELTA LOCATION '{{ path }}'
+            CREATE TABLE {{ target_table }} USING DELTA LOCATION '{{ path | replace('\\', '\\\\') | replace("'", "\\'") }}'
         {%- endset -%}
 
     {#- Vacuum Table -#}
