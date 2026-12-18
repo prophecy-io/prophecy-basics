@@ -121,7 +121,7 @@ WITH base AS (
     {% if replaceIncomingType == 'null_val' %}
         {% set filter_agg = qcol ~ ' IS NOT NULL' %}
     {% else %}
-        {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
+        {% set filter_agg = '(' ~ qcol ~ ' IS NOT NULL AND ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
     {# Change 4: aggregate expression with CAST for integer types #}
@@ -279,7 +279,7 @@ WITH base AS (
     {% if replaceIncomingType == 'null_val' %}
         {% set filter_agg = qcol ~ ' IS NOT NULL' %}
     {% else %}
-        {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' <> ' ~ incoming_lit ~ ')' %}
+        {% set filter_agg = '(' ~ qcol ~ ' IS NOT NULL AND ' ~ qcol ~ ' <> ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
     {# Change 4: aggregate expression with CAST for integer types #}
@@ -431,7 +431,7 @@ WITH base AS (
     {% if replaceIncomingType == 'null_val' %}
         {% set filter_agg = qcol ~ ' IS NOT NULL' %}
     {% else %}
-        {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
+        {% set filter_agg = '(' ~ qcol ~ ' IS NOT NULL AND ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
     {# Change 4: aggregate expression with CAST for integer types #}
@@ -544,7 +544,7 @@ FROM base
    - Quoting  : double-quotes via prophecy_basics.quote_identifier
    - Median   : MEDIAN() native aggregate
    - Mode     : ORDER BY COUNT(*) DESC, col ASC LIMIT 1 subquery
-                (Snowflake has no MODE() aggregate)
+                (grouped subquery for a deterministic tie-break, as in the Spark/BigQuery variants)
    ============================================================ #}
 {% macro snowflake__Imputation(
     relation_name,
@@ -589,7 +589,7 @@ WITH base AS (
     {% if replaceIncomingType == 'null_val' %}
         {% set filter_agg = qcol ~ ' IS NOT NULL' %}
     {% else %}
-        {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
+        {% set filter_agg = '(' ~ qcol ~ ' IS NOT NULL AND ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
     {# Change 4: aggregate expression with CAST for integer types #}
