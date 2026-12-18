@@ -609,7 +609,7 @@ from {{ src }}
             {%- if fn == 'irr' -%}
                 {%- do parts.append('(' ~ (c | trim) ~ ') / power(1 + (' ~ var ~ '), ' ~ loop.index0 ~ ')') -%}
             {%- else -%}
-                {%- set gap = day_offsets[loop.index0] if day_offsets | length > loop.index0 else '0' -%}
+                {%- set gap = 'cast(' ~ day_offsets[loop.index0] ~ ' as float64)' if day_offsets | length > loop.index0 else '0' -%}
                 {%- do parts.append('(' ~ (c | trim) ~ ') / power(1 + (' ~ var ~ '), (' ~ gap ~ ') / 365.0)') -%}
             {%- endif -%}
         {%- endfor -%}
