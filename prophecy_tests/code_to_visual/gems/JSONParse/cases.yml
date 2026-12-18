@@ -11,3 +11,9 @@ cases:
       sampleRecord: '{"user": {"name": "x", "tags": ["a", "b"]}, "score": 1.5}'
   - name: from_schema
     properties: { columnName: json_col, parsingMethod: parseFromSchema, sampleSchema: "STRUCT<a: INT, b: STRING>" }
+  - name: sample_record_with_apostrophe
+    properties: { columnName: json_col, parsingMethod: parseFromSampleRecord, sampleRecord: '{"name": "O''Brien"}' }
+  - name: sample_record_with_escaped_quote_and_backslash
+    properties: { columnName: json_col, parsingMethod: parseFromSampleRecord, sampleRecord: '{"q": "a\"b", "p": "C:\\tmp"}' }
+  - name: schema_with_quoted_comment
+    properties: { columnName: json_col, parsingMethod: parseFromSchema, sampleSchema: "STRUCT<a: INT COMMENT 'x'>" }
