@@ -32,19 +32,19 @@
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', '{"type":"struct","fields":[...]}') }}
+    {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', 'STRUCT<a: INT, b: STRING>') }}
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSampleRecord', '{"a":1}', '') }}
     {{ prophecy_basics.JSONParse(['t'], '', 'none', '', '') }}
     {{ prophecy_basics.JSONParse(['t'], 'payload', 'output_single_string_field', '', '', '', 'id, name') }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', '{"type":"struct","fields":[...]}') }}
+      {{ prophecy_basics.JSONParse(['t'], 'payload', 'parseFromSchema', '', 'STRUCT<a: INT, b: STRING>') }}
 
     Resolved query (default__ — schema string shortened):
       select
           *,
-          from_json(`payload`, '{"type":"struct","fields":[...]}') as `payload_parsed`
+          from_json(`payload`, 'STRUCT<a: INT, b: STRING>') as `payload_parsed`
       from t
 #}
 {% macro JSONParse(relation_name,
@@ -82,7 +82,7 @@
     max_depth=1
 ) %}
 
-    {{ log("Parsing JSON using method: " ~ parsingMethod, info=True) }}
+    {{ log("Parsing JSON using method: " ~ parsingMethod, info=False) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
     {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
@@ -276,7 +276,7 @@
     remaining_cols='',
     max_depth=1) -%}
 
-    {{ log("Parsing JSON using method: " ~ parsingMethod, info=True) }}
+    {{ log("Parsing JSON using method: " ~ parsingMethod, info=False) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
     {%- if parsingMethod in prophecy_basics._JSONParse_vertical_methods() -%}
