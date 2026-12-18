@@ -154,7 +154,7 @@ class TextToColumns(MacroSpec):
                                             )
                                             .addOption(
                                                 "Leave extra in last column",
-                                                "leaveExtraCharLastCol",
+                                                "Leave extra in last column",
                                             )
                                             .bindProperty("leaveExtraCharLastCol")
                                         )
@@ -368,6 +368,10 @@ class TextToColumns(MacroSpec):
         params = ",".join([param for param in arguments])
         return f"{{{{ {resolved_macro_name}({params}) }}}}"
 
+    @staticmethod
+    def _current_option_value(leave_extra: str) -> str:
+        return "Leave extra in last column" if leave_extra == "leaveExtraCharLastCol" else leave_extra
+
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         parametersMap = self.convertToParameterMap(properties.parameters)
         print(f"The name of the parametersMap is {parametersMap}")
@@ -377,7 +381,7 @@ class TextToColumns(MacroSpec):
             delimiter=self._unescape_delimiter(parametersMap.get('delimiter').lstrip('"').rstrip('"')),
             split_strategy=parametersMap.get('split_strategy').lstrip("'").rstrip("'"),
             noOfColumns=int(parametersMap.get("noOfColumns")),
-            leaveExtraCharLastCol=parametersMap.get('leaveExtraCharLastCol').lstrip("'").rstrip("'"),
+            leaveExtraCharLastCol=self._current_option_value(parametersMap.get('leaveExtraCharLastCol').lstrip("'").rstrip("'")),
             splitColumnPrefix=parametersMap.get('splitColumnPrefix').lstrip("'").rstrip("'"),
             splitColumnSuffix=parametersMap.get('splitColumnSuffix').lstrip("'").rstrip("'"),
             splitRowsColumnName=parametersMap.get('splitRowsColumnName').lstrip("'").rstrip("'"),

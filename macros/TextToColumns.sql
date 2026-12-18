@@ -191,7 +191,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
 {# Quote the column name properly #}
 {%- set quoted_column_name = prophecy_basics.quote_identifier(columnNames) -%}
 {# Delimiter is treated as a regex: convert matches to a sentinel then split on it. #}
-{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
+{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'leaveExtraCharLastCol' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
 
 {%- if split_strategy == 'splitColumns' -%}
     WITH source AS (
@@ -257,7 +257,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 {%- set quoted_column_name = prophecy_basics.quote_identifier(columnNames) -%}
 {%- set delimiter_literal = prophecy_basics.escape_sql_string(pattern, escape_backslashes=true) -%}
-{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
+{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'leaveExtraCharLastCol' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
 
 {%- if split_strategy == 'splitColumns' -%}
     WITH source AS (
@@ -320,7 +320,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 {%- set quoted_column = prophecy_basics.quote_identifier(columnNames) -%}
 {# Delimiter is treated as a regex: convert matches to a sentinel (global) then split on it. #}
-{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
+{%- set leave_extra = (leaveExtraCharLastCol == true or leaveExtraCharLastCol == 'Leave extra in last column' or leaveExtraCharLastCol == 'leaveExtraCharLastCol' or leaveExtraCharLastCol == 'true' or leaveExtraCharLastCol == 'True') -%}
 
 {%- if split_strategy == 'splitColumns' -%}
     WITH source AS (
