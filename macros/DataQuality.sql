@@ -383,7 +383,9 @@ with dq_flagged as (
     select
         *,
         {%- for c in checks %}
-        coalesce(({{ c.sql }}), false) as {{ c.column }}{{ ',' if not loop.last }}
+        coalesce((
+            {{ c.sql }}
+        ), false) as {{ c.column }}{{ ',' if not loop.last }}
         {%- endfor %}
     from {{ source_table }}
 ),
