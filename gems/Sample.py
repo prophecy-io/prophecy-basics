@@ -272,10 +272,8 @@ class Sample(MacroSpec):
             .addColumn(sample)
         )
 
-    def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
-
-        diagnostics = super(Sample, self).validate(context, component)
-
+    def _validate_data_columns(self, component: Component) -> List[Diagnostic]:
+        diagnostics = []
         missingDataColumns = []
         if self._is_empty_schema(component.ports.inputs[0].schema):
             if component.properties.dataColumns:
@@ -302,6 +300,27 @@ class Sample(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
+        return diagnostics
+
+    def _validate_sample_size(self, component: Component) -> List[Diagnostic]:
+        diagnostics = []
+        if component.properties.numberN is None:
+            diagnostics.append(
+                Diagnostic(
+                    "properties.numberN",
+                    "Sample Value is required.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+        return diagnostics
+
+    def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
+
+        diagnostics = super(Sample, self).validate(context, component)
+
+        if component.properties.sampleLevelSelection == "sampleGroup":
+            diagnostics.extend(self._validate_data_columns(component))
+        diagnostics.extend(self._validate_sample_size(component))
         if component.properties.currentModeSelection in ("firstN", "lastN"):
             for idx, rule in enumerate(component.properties.orderByColumns):
                 expr_text = (rule.expression.expression or "").strip()
