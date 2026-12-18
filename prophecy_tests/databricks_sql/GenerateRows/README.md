@@ -4,7 +4,8 @@ dbt tests for the `GenerateRows` macro (`macros/GenerateRows.sql`) on Databricks
 recursive `default__` adapter.
 
 Recursive CTEs need Databricks Runtime 17.0+ (or a current SQL warehouse) and stop at 100
-recursion levels by default, so every sequence here stays under 100 rows.
+recursion levels by default. The macro adds `MAX RECURSION LEVEL <max_rows>` when `max_rows`
+is above 100, so longer sequences run.
 
 ## Test Files
 
@@ -15,6 +16,7 @@ recursion levels by default, so every sequence here stays under 100 rows.
 2. **`test_generate_sequence.sql`** - sequences without a source table
 - a counter from 1 to 10
 - `max_rows` cutting off a condition that never fails
+- a 500-row sequence, past the default 100 recursion levels
 - business days of a week: generation stops at the first Saturday and does not resume
 
 ## How These Tests Work
