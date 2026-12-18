@@ -56,6 +56,16 @@
     column_name,
     max_rows,
     force_mode) -%}
+    {%- if relation_name is sequence and relation_name is not string -%}
+        {%- if relation_name | length > 1 -%}
+            {{ exceptions.raise_compiler_error("GenerateRows takes at most one input, but got " ~ (relation_name | length) ~ ". Remove the extra inputs.") }}
+        {%- endif -%}
+        {%- for name in relation_name -%}
+            {%- if name is none or (name is string and name | trim == '') -%}
+                {{ exceptions.raise_compiler_error("GenerateRows: the input's name is blank, so the input rows would be dropped. Reconnect the input or give the upstream step a name.") }}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endif -%}
     {{ return(adapter.dispatch('GenerateRows', 'prophecy_basics')(relation_name,
     schema,
     init_expr,
