@@ -37,6 +37,20 @@
           `b`
       from t
 #}
+{% macro _mce_fill_placeholders(expression, value_sql, name_sql) -%}
+    {%- set parts = modules.re.split('\\b(column_value|column_name)\\b', expression) -%}
+    {%- set filled = [] -%}
+    {%- for part in parts -%}
+        {%- if loop.index0 is odd -%}
+            {%- do filled.append((value_sql if part == 'column_value' else name_sql) | trim) -%}
+        {%- else -%}
+            {%- do filled.append(part) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{- filled | join('') -}}
+{%- endmacro %}
+
+
 {% macro MultiColumnEdit(relation_name,
     expressionToBeApplied,
     allColumnNames=[],
@@ -81,7 +95,7 @@
                 {%- set alias = col ~ prefixSuffixToBeAdded -%}
             {%- endif -%}
             {%- set quoted_alias = prophecy_basics.quote_identifier(alias) -%}
-            {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+            {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
             {%- do select_expressions.append(expr ~ ' as ' ~ quoted_alias) -%}
         {%- endfor -%}
     {%- else -%}
@@ -89,7 +103,7 @@
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
             {%- set col_name_replacement = '"' ~ col ~ '"' -%}
             {%- if col in columnNames -%}
-                {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+                {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
             {%- else -%}
                 {%- do select_expressions.append(quoted_col) -%}
@@ -127,7 +141,7 @@
             {%- else -%}
                 {%- set alias = prophecy_basics.quote_identifier(col ~ prefixSuffixToBeAdded) -%}
             {%- endif -%}
-            {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+            {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
             {%- do select_expressions.append(expr ~ ' as ' ~ alias) -%}
         {%- endfor -%}
     {%- else -%}
@@ -135,7 +149,7 @@
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
             {%- set col_name_replacement = prophecy_basics.quote_identifier(col) -%}
             {%- if col in columnNames -%}
-                {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+                {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
             {%- else -%}
                 {%- do select_expressions.append(quoted_col) -%}
@@ -173,7 +187,7 @@
             {%- else -%}
                 {%- set alias = prophecy_basics.quote_identifier(col ~ prefixSuffixToBeAdded) -%}
             {%- endif -%}
-            {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+            {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
             {%- do select_expressions.append(expr ~ ' as ' ~ alias) -%}
         {%- endfor -%}
     {%- else -%}
@@ -181,7 +195,7 @@
             {%- set quoted_col = prophecy_basics.quote_identifier(col) -%}
             {%- set col_name_replacement = '"' ~ col ~ '"' -%}
             {%- if col in columnNames -%}
-                {%- set expr = expressionToBeApplied | replace('column_value', quoted_col) | replace('column_name', col_name_replacement) -%}
+                {%- set expr = prophecy_basics._mce_fill_placeholders(expressionToBeApplied, quoted_col, col_name_replacement) -%}
                 {%- do select_expressions.append(expr ~ ' as ' ~ quoted_col) -%}
             {%- else -%}
                 {%- do select_expressions.append(quoted_col) -%}
