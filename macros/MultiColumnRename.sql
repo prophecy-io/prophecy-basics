@@ -82,25 +82,26 @@
         {%- do renamed_columns.append(renamed_column) -%}
     {%- endfor -%}
 
+    {#- Index the renames once by source column (unquoted, upper case) so each schema column
+        is matched with one lookup. Scanning every rename for every schema column made the
+        work grow with the square of the column count: a few thousand columns took minutes
+        to parse. The first rename of a column wins, as before. -#}
+    {%- set rename_by_column = {} -%}
+    {%- for expr in renamed_columns -%}
+        {%- set orig_col_name = expr.split(' AS ')[0] | trim -%}
+        {%- set orig_col_key = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
+        {%- if orig_col_key not in rename_by_column -%}
+            {%- do rename_by_column.update({orig_col_key: expr}) -%}
+        {%- endif -%}
+    {%- endfor -%}
+
     {# Get the schema of cleansed data #}
     {%- set output_columns = [] -%}
     {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {# Split on 'AS' to get the orig column name; assumes expression contains "AS" #}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-            
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}    
+        {%- set schema_col_key = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
+        {%- if schema_col_key in rename_by_column -%}
+            {%- do output_columns.append(rename_by_column[schema_col_key]) -%}
+        {%- else -%}
             {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
         {%- endif -%}
     {%- endfor -%}
@@ -142,23 +143,25 @@
         {%- do renamed_columns.append(renamed_column) -%}
     {%- endfor -%}
 
+    {#- Index the renames once by source column (unquoted, upper case) so each schema column
+        is matched with one lookup. Scanning every rename for every schema column made the
+        work grow with the square of the column count: a few thousand columns took minutes
+        to parse. The first rename of a column wins, as before. -#}
+    {%- set rename_by_column = {} -%}
+    {%- for expr in renamed_columns -%}
+        {%- set orig_col_name = expr.split(' AS ')[0] | trim -%}
+        {%- set orig_col_key = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
+        {%- if orig_col_key not in rename_by_column -%}
+            {%- do rename_by_column.update({orig_col_key: expr}) -%}
+        {%- endif -%}
+    {%- endfor -%}
+
     {%- set output_columns = [] -%}
     {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}
+        {%- set schema_col_key = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
+        {%- if schema_col_key in rename_by_column -%}
+            {%- do output_columns.append(rename_by_column[schema_col_key]) -%}
+        {%- else -%}
             {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
         {%- endif -%}
     {%- endfor -%}
@@ -199,25 +202,26 @@
         {%- do renamed_columns.append(renamed_column) -%}
     {%- endfor -%}
 
+    {#- Index the renames once by source column (unquoted, upper case) so each schema column
+        is matched with one lookup. Scanning every rename for every schema column made the
+        work grow with the square of the column count: a few thousand columns took minutes
+        to parse. The first rename of a column wins, as before. -#}
+    {%- set rename_by_column = {} -%}
+    {%- for expr in renamed_columns -%}
+        {%- set orig_col_name = expr.split(' AS ')[0] | trim -%}
+        {%- set orig_col_key = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
+        {%- if orig_col_key not in rename_by_column -%}
+            {%- do rename_by_column.update({orig_col_key: expr}) -%}
+        {%- endif -%}
+    {%- endfor -%}
+
     {# Get the schema of cleansed data #}
     {%- set output_columns = [] -%}
     {%- for col_name_val in schema -%}
-        {% set flag_dict = {"flag": false} %}
-        {%- for expr in renamed_columns -%}
-            {# Split on 'AS' to get the orig column name; assumes expression contains "AS" #}
-            {%- set parts = expr.split(' AS ') -%}
-            {%- set orig_col_name = parts[0] | trim -%}
-            {%- set unquoted_orig_col = prophecy_basics.unquote_identifier(orig_col_name) | upper -%}
-            {%- set unquoted_schema_col = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
-            
-            {%- if unquoted_schema_col == unquoted_orig_col -%}
-                {%- do output_columns.append(expr) -%}
-                {% do flag_dict.update({"flag": true}) %}
-                {%- break -%}
-            {%- endif -%}
-        {%- endfor -%}
-
-        {%- if flag_dict.flag == false -%}    
+        {%- set schema_col_key = prophecy_basics.unquote_identifier(col_name_val) | upper -%}
+        {%- if schema_col_key in rename_by_column -%}
+            {%- do output_columns.append(rename_by_column[schema_col_key]) -%}
+        {%- else -%}
             {%- do output_columns.append(prophecy_basics.quote_identifier(col_name_val)) -%}
         {%- endif -%}
     {%- endfor -%}
