@@ -68,6 +68,10 @@ DEFAULTS = {
     "dynamicColumns": True,
 }
 
+# Old gems this gem replaces (migrateFrom maps their properties).
+V1_NATIVE = ("Union", "SFUnion", "BQUnion")
+V1_UNION_BY_NAME = "prophecy_basics.UnionByName"
+
 _JINJA = ("{{", "{%", "{#")
 _BAD_NAME_CHARS = ('"', "`", "\n", "\r")
 
@@ -277,6 +281,7 @@ class Union(MacroSpec):
 
     isDynamicOutput = _IS_DYNAMIC_OUTPUT
     materializedInputPorts = _MATERIALIZED
+    replaces = list(V1_NATIVE) + [V1_UNION_BY_NAME]
 
     @dataclass(frozen=True)
     class UnionProperties(MacroProperties):
@@ -769,6 +774,20 @@ class Union(MacroSpec):
             parameters=[MacroParameter(name, value) for name, value in self._arguments(properties)],
         )
 
+    # ------------------------------------------------------------------------------------------ replacing old gems
+
+    def migrateFrom(self, component: str, properties: dict, inputFields: list) -> dict:
+        """An old gem (one of `replaces`) as version 1 properties giving the same rows and columns; raises
+        MigrationRefused when it can't be converted without changing what it computes."""
+        plain = properties if isinstance(properties, dict) else {}
+        if component in V1_NATIVE:
+            props = _from_native_union(plain)
+        elif component == V1_UNION_BY_NAME:
+            props = _from_union_by_name(plain)
+        else:
+            raise MigrationRefused("notSupported", f"A {component} gem can't be upgraded to Union.", [])
+        return {"properties": props, "gemVersion": 1}
+
     # ------------------------------------------------------------------------------------------ PySpark
 
     def applyPython(self, spark: SparkSession, in0: DataFrame, in1: DataFrame, *inDFs: DataFrame) -> DataFrame:
@@ -823,3 +842,64 @@ class Union(MacroSpec):
         if not _setting(props.preserveDuplicates, "preserveDuplicates"):
             result = result.distinct()
         return result
+
+
+class MigrationRefused(Exception):
+    """MigrationRefused(code, message, settings): code is notSupported | unsupportedSetting | incomplete. No __init__:
+    Prophecy's gem parser reads an __init__ of a class with a base as annotated fields only."""
+
+    @property
+    def code(self) -> str:
+        return self.args[0]
+
+    @property
+    def message(self) -> str:
+        return self.args[1]
+
+    @property
+    def settings(self) -> list:
+        return list(self.args[2])
+
+    def __str__(self):
+        return self.args[1]
+
+
+def _from_native_union(plain: dict) -> dict:
+    """By position, all columns, stop the run on a mismatch, the old duplicate setting; onChange fills the ports."""
+    raw = plain.get("operationType")
+    operation = (str(raw) if raw else "union").strip().lower()
+    refused = []
+    if operation != "union":
+        refused.append("operationType")
+    if plain.get("useMinus") is True:
+        refused.append("useMinus")
+    if refused:
+        what = {"intersect": "an Intersect", "except": "an Except"}.get(operation, f"a {operation}")
+        reason = f"This gem is {what}; the new Union only stacks rows." if operation != "union" else \
+            "This gem writes MINUS, which the new Union doesn't support."
+        raise MigrationRefused("unsupportedSetting", reason, refused)
+    aliases = plain.get("inputAliases")
+    slugs = [str(s) for s in aliases] if isinstance(aliases, list) else []
+    return {
+        "relation_name": list(slugs), "labels": [], "schemas": [""] * len(slugs), "slugs": slugs,
+        "columnMatch": MATCH_POSITION, "keepColumns": KEEP_ALL, "onMismatch": MISMATCH_ERROR, "setStackOrder": False,
+        "preserveDuplicates": bool(plain.get("preserveDuplicates")), "addSourceColumn": False,
+        "dynamicColumns": False,
+    }
+
+
+def _from_union_by_name(plain: dict) -> dict:
+    """By name, all columns, duplicates kept (it wrote UNION ALL); missing columns ignored or stop the run."""
+    ops = str(plain.get("missingColumnOps") or "allowMissingColumns").strip("'\"")
+    if ops not in ("allowMissingColumns", "nameBasedUnionOperation"):
+        raise MigrationRefused("unsupportedSetting", f"This UnionByName has an unknown setting ({ops}).",
+                               ["missingColumnOps"])
+    relations = [str(r) for r in (plain.get("relation_name") or [])]
+    schemas = [str(s) for s in (plain.get("schemas") or [])]
+    return {
+        "relation_name": relations, "schemas": schemas,
+        "slugs": [f"in{i}" for i in range(max(len(relations), len(schemas)))],
+        "columnMatch": MATCH_NAME, "keepColumns": KEEP_ALL,
+        "onMismatch": MISMATCH_IGNORE if ops == "allowMissingColumns" else MISMATCH_ERROR,
+        "setStackOrder": False, "preserveDuplicates": True, "addSourceColumn": False, "dynamicColumns": False,
+    }

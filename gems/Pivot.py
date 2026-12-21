@@ -115,10 +115,32 @@ PIVOT_CALCULATIONS = [
 ]
 CALCULATION_KEYS = [c["value"] for c in PIVOT_CALCULATIONS]
 
+# Old (native) Pivot kinds and their warehouse.
+V1_SNOWFLAKE = "Pivot"
+V1_DATABRICKS = "DbPivot"
+V1_BIGQUERY = "BQPivot"
+V1_DUCKDB = "DuckDBPivot"
+V1_COMPONENTS = (V1_SNOWFLAKE, V1_DATABRICKS, V1_BIGQUERY, V1_DUCKDB)
+
 _JINJA = ("{{", "{%", "{#")
 _IDENT = r"[A-Za-z_][A-Za-z0-9_$]*"
 _PART = r'(?:"(?:[^"]|"")+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_$]*)'
 _PLAIN_COLUMN = re.compile(r"^\s*(" + _PART + r"(?:\." + _PART + r")*)\s*$")
+_FUNCTION_CALL = re.compile(r"(?is)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(DISTINCT\s+)?(.*?)\s*\)\s*")
+_LISTAGG_ARGS = re.compile(r"(?s)(.+?)\s*,\s*'((?:[^']|'')*)'\s*")
+_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
+
+# FabricSpec.quoteKeywordIdentifier's COMMON_KEYWORDS_PATTERN, which the native gems quoted names with (Databricks,
+# BigQuery and DuckDB add no keywords of their own). Kept in step with macros/Pivot.sql pivot_is_keyword.
+_COMMON_KEYWORDS = re.compile(
+    r"(?:BY|ON|OR|FOLLOWING|ROWS|UNION|ORDER|IN|AND|AS|WHEN|MINUS|NULL|INTERSECT|BETWEEN|NOT|OF|GROUP|FROM|SELECT|ALL"
+    r"|THEN|EXISTS|CHECK|WHERE|VIEW|ELSE|HAVING|DISTINCT|ANY|IS|CASE|WITH|LIKE|CURRENT|INT|RLIKE|FOR|NUMERIC|NATURAL"
+    r"|EXTRACT|USING)", re.IGNORECASE)
+_UNQUOTED_IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
+_BACKTICK_IDENTIFIER = re.compile(r"`(?:``|[^`])*`")
+_DOUBLE_QUOTE_IDENTIFIER = re.compile(r'(?:"[^"]*")+')
+# What a backslash escape means in a string literal, where all the warehouses agree; others are refused.
+_ESCAPES = {"'": "'", '"': '"', "\\": "\\", "n": "\n", "t": "\t", "r": "\r"}
 
 
 class Pivot(MacroSpec):
@@ -138,6 +160,8 @@ class Pivot(MacroSpec):
     # input is split into its own table so run_query can read it (Prophecy's planner sets _inputRelations; the call gets input_relations=[...]).
     isDynamicOutput = _ALL_VALUES_RULE
     materializedInputPorts = _ALL_VALUES_INPUT
+    # The native Pivot kinds this gem replaces (migrateFrom maps their properties).
+    replaces = list(V1_COMPONENTS)
 
     @dataclass(frozen=True)
     class PivotProperties(MacroProperties):
@@ -554,6 +578,15 @@ class Pivot(MacroSpec):
                  if properties._inputRelations else []),
         )
 
+    # -------------------------------------------------------------------------------------- replacing native Pivot
+
+    def migrateFrom(self, component: str, properties: dict, inputFields: list) -> dict:
+        """A native Pivot (one of `replaces`) as version 1 properties giving the same output; raises MigrationRefused
+        when it can't be converted without changing what it computes."""
+        fields = [(str(f[0]), str(f[1] or "")) for f in inputFields or []]
+        plain = properties if isinstance(properties, dict) else {}
+        return {"properties": _PivotMigration(component, plain, fields).run(), "gemVersion": 1}
+
 
 def _relation_text(relation) -> str:
     """One planner relation as written in the macro call; none for a port that isn't split. A helper rather than an
@@ -561,3 +594,531 @@ def _relation_text(relation) -> str:
     if relation is None or not str(relation).strip():
         return "none"
     return str(relation).strip()
+
+
+class MigrationRefused(Exception):
+    """MigrationRefused(code, message, settings): code is notSupported | unsupportedSetting | incomplete. No __init__:
+    Prophecy's gem parser reads an __init__ of a class with a base as annotated fields only."""
+
+    @property
+    def code(self) -> str:
+        return self.args[0]
+
+    @property
+    def message(self) -> str:
+        return self.args[1]
+
+    @property
+    def settings(self) -> list:
+        return list(self.args[2])
+
+    def __str__(self):
+        return self.args[1]
+
+
+def _as_list(v) -> list:
+    return list(v) if isinstance(v, (list, tuple)) else []
+
+
+def _v1_text(v) -> str:
+    """Pivot._text of a saved (JSON) value."""
+    if isinstance(v, dict):
+        inner = v.get("expression")
+        if isinstance(inner, dict):
+            return str(inner.get("expression")) if bool(inner.get("expression")) else ""
+        return "" if inner is None else str(inner)
+    return "" if v is None else str(v)
+
+
+def _v1_alias(v) -> Optional[str]:
+    a = v.get("alias") if isinstance(v, dict) else None
+    return a if isinstance(a, str) and a.strip() else None
+
+
+def _expr(text: str, alias=None, description=None, row_id=None, text_row_id=None) -> dict:
+    """A PExpr as the gem's properties store it."""
+    return {"expression": {"expression": text, "_row_id": text_row_id}, "alias": alias, "description": description,
+            "_row_id": row_id}
+
+
+def _pexpr(v) -> Optional[dict]:
+    """Pivot._pexpr of a saved (JSON) value."""
+    if v is None:
+        return None
+    if isinstance(v, dict):
+        inner = v.get("expression")
+        text_row_id = inner.get("_row_id") if isinstance(inner, dict) else None
+        description = v.get("description") if bool(v.get("description")) else None
+        return _expr(_v1_text(v), _v1_alias(v), description, v.get("_row_id"), text_row_id)
+    return _expr(str(v))
+
+
+def _pexpr_or_empty(v) -> dict:
+    e = _pexpr(v)
+    return e if e is not None else _expr("")
+
+
+def _with(e: dict, **changes) -> dict:
+    """A copy of a PExpr with its text and/or alias changed."""
+    out = dict(e)
+    if "text" in changes:
+        out["expression"] = {"expression": changes["text"], "_row_id": e["expression"]["_row_id"]}
+    if "alias" in changes:
+        out["alias"] = changes["alias"]
+    return out
+
+
+def _text_of(e: dict) -> str:
+    return e["expression"]["expression"]
+
+
+def _pivot_kind(fields: list, column: str) -> str:
+    """macros/Pivot.sql pivot_field / pivot_kind: how the macro writes a value of the column."""
+    def unquote(n):
+        t = (n or "").strip()
+        return t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "`\"" else t
+    name = unquote(column)
+    candidates = [name] + ([unquote(name.split(".")[-1])] if "." in name else [])
+    found = None
+    for c in candidates:
+        found = next((f for f in fields if f[0].lower() == c.lower()), None)
+        if found is not None:
+            break
+    t = (found[1] if found is not None else "").strip().lower()
+    if not t:
+        return "unknown"
+    if t.startswith(("string", "varchar", "char", "text")):
+        return "text"
+    if t in ("integer", "int", "long", "bigint", "short", "smallint", "byte", "tinyint", "double", "float", "real",
+             "int64", "float64") or t.startswith(("decimal", "numeric", "number", "bignumeric")):
+        return "number"
+    if t in ("boolean", "bool"):
+        return "boolean"
+    if t == "date":
+        return "date"
+    if t.startswith("datetime"):
+        return "datetime"
+    if t.startswith("timestamp"):
+        return "timestamp"
+    return "unknown"
+
+
+def _macro_writes_string(kind: str, raw: str) -> bool:
+    """Whether the macro's native PIVOT writes a raw value as a string literal (pivot_native / pivot_literal)."""
+    t = raw.strip()
+    is_number = _NUMBER.fullmatch(t) is not None
+    is_bool = t.lower() in ("true", "false")
+    if kind in ("text", "date", "timestamp", "datetime"):
+        return True
+    if kind == "number":
+        return not is_number
+    if kind == "boolean":
+        return not is_bool
+    return not (is_number or is_bool)
+
+
+class _PivotMigration:
+    """A native Pivot's saved properties as prophecy_basics.Pivot version 1 properties (port of native PivotV2's
+    upgrade / upgradeSnowflake)."""
+
+    def __init__(self, component: str, v1: dict, fields: list):
+        self.component = component
+        self.v1 = v1
+        self.fields = fields
+
+    def run(self) -> dict:
+        if self.component not in V1_COMPONENTS:
+            raise MigrationRefused("notSupported", f"A {self.component} gem can't be upgraded to Pivot.", [])
+        # the old gem wrote its settings into the model, where dbt rendered {{ var(...) }}; the macro receives them as
+        # strings and writes them as they are, so Jinja in any setting would reach the warehouse unrendered
+        jinja = sorted(k for k, v in self.v1.items() if Pivot._has_jinja(json.dumps(v, default=str)))
+        if jinja:
+            self._refuse("This Pivot uses Jinja ({{ }}) in its settings, which the new Pivot can't render.", jinja)
+        if self._spec_version() >= 2:
+            props = self._copied()
+        elif self.component == V1_SNOWFLAKE:
+            props = self._snowflake()
+        else:
+            props = self._aggregate_functions()
+        alias = self.v1.get("inputAlias")
+        props["relation_name"] = [alias if isinstance(alias, str) and alias else "in0"]
+        props["schema"] = json.dumps([{"name": n, "dataType": t} for n, t in self.fields]) if self.fields else ""
+        return props
+
+    def _spec_version(self) -> int:
+        v = self.v1.get("specVersion")
+        try:
+            return int(v) if v is not None else 1
+        except (TypeError, ValueError):
+            return 1
+
+    @staticmethod
+    def _refuse(message, settings, code="unsupportedSetting"):
+        raise MigrationRefused(code, message, list(settings))
+
+    def _incomplete(self, what):
+        # v1 passes its input through unchanged when a setting is missing; the new Pivot would fail instead
+        self._refuse(f"This Pivot has no {what} yet, so it passes its input through unchanged. "
+                     "Finish it or add a new Pivot.", [], code="incomplete")
+
+    # ---------------------------------------------------------------------------------- reading v1 JSON
+
+    def _text(self, key) -> str:
+        v = self.v1.get(key)
+        return "" if v is None else _v1_text(v).strip()
+
+    @staticmethod
+    def _v1_expr(v) -> Optional[dict]:
+        e = _pexpr(v)
+        if e is None:
+            return None
+        return dict(e, expression={"expression": _text_of(e).strip(), "_row_id": None})
+
+    def _readable(self, v, setting) -> dict:
+        e = self._v1_expr(v)
+        if e is None:
+            self._refuse(f"This Pivot has an empty entry in {setting}, which the new Pivot can't read.", [setting])
+        return e
+
+    # ---------------------------------------------------------------------------------- names (quoting as v1)
+
+    def _quote_char(self) -> str:
+        return '"' if self.component == V1_DUCKDB else "`"
+
+    def _quote_keyword_identifier(self, identifier: str) -> str:
+        """FabricSpec.quoteKeywordIdentifier for the old gem's warehouse, as v1 applied it."""
+        q = self._quote_char()
+        if _COMMON_KEYWORDS.fullmatch(identifier):
+            return q + identifier.replace(q, q + q) + q
+        if _UNQUOTED_IDENTIFIER.fullmatch(identifier):
+            return identifier
+        quoted = _DOUBLE_QUOTE_IDENTIFIER if q == '"' else _BACKTICK_IDENTIFIER
+        if quoted.fullmatch(identifier):
+            return identifier
+        return q + identifier.replace(q, q + q) + q
+
+    def _column(self, key) -> Optional[dict]:
+        """The value or pivot column as v1 wrote it in the SQL (quoteKeywordIdentifierUnlessConfig)."""
+        e = self._v1_expr(self.v1.get(key))
+        if e is None or not _text_of(e) or self.component == V1_SNOWFLAKE:
+            return e
+        return _with(e, text=self._quote_keyword_identifier(_text_of(e)))
+
+    def _name(self, alias: Optional[str], setting: str) -> Optional[str]:
+        """A v1 name (a calculation's or a Rows field's alias) as the name it gave the column."""
+        if alias is None or self.component == V1_SNOWFLAKE:
+            return alias
+        q = self._quote_char()
+        written = self._quote_keyword_identifier(alias)
+        name = written[1:-1].replace(q + q, q) if len(written) >= 2 and written[0] == q == written[-1] else written
+        if self.component == V1_BIGQUERY and ("`" in name or "\\" in name):
+            # v1 doubled a backtick, which BigQuery doesn't read as one; the macro escapes it as BigQuery does
+            self._refuse(f"This Pivot has a name with a backtick or backslash ({alias}), which the new Pivot would "
+                         "write differently.", [setting])
+        return name
+
+    # ---------------------------------------------------------------------------------- literals
+
+    def _string_literal(self, code: str, setting: str) -> Optional[str]:
+        """The value of `code` when it is one string literal, read as the old gem's warehouse reads it; None when it
+        isn't one. What can't be read exactly is refused."""
+        if not code or code[0] not in "'\"":
+            return None
+        q = code[0]
+        if q == '"' and self.component not in (V1_DATABRICKS, V1_BIGQUERY):
+            return None  # Snowflake and DuckDB: "x" is a name
+        backslashes = self.component != V1_DUCKDB
+        out, i, n = [], 1, len(code)
+        while i < n:
+            ch = code[i]
+            if backslashes and ch == "\\":
+                if i + 1 >= n:
+                    return None
+                nxt = code[i + 1]
+                if nxt not in _ESCAPES:
+                    self._refuse(f"This Pivot has a text ({code}) with the escape \\{nxt}, which the new Pivot can't "
+                                 "reproduce exactly.", [setting])
+                out.append(_ESCAPES[nxt])
+                i += 2
+            elif ch == q:
+                if i + 1 < n and code[i + 1] == q:
+                    if self.component in (V1_DATABRICKS, V1_BIGQUERY):
+                        reads = "Databricks reads as two joined texts" if self.component == V1_DATABRICKS \
+                            else "BigQuery rejects"
+                        self._refuse(f"This Pivot has a text ({code}) with a doubled quote, which {reads}; "
+                                     "the new Pivot can't reproduce it.", [setting])
+                    out.append(q)
+                    i += 2
+                else:
+                    return "".join(out) if i == n - 1 else None
+            else:
+                out.append(ch)
+                i += 1
+        return None
+
+    def _refuse_sql_value(self, code):
+        self._refuse(f"This Pivot has pivot values written as SQL ({code}), which the new Pivot can't express.",
+                     ["pivotColumnValues"])
+
+    def _pivot_value(self, entry):
+        """A v1 pivot value as (a raw value, whether v1 wrote it as a string)."""
+        e = self._readable(entry, "pivotColumnValues")
+        code = _text_of(e)
+        flag = self.v1.get("isPivotColumnString")
+        # what v1 wrote: Databricks and BigQuery quote unquoted values unless told the column isn't text;
+        # DuckDB only when told it is; Snowflake writes the values as SQL
+        wraps = {V1_DATABRICKS: flag is not False, V1_BIGQUERY: flag is not False,
+                 V1_DUCKDB: flag is True}.get(self.component, False)
+        quoted = self._string_literal(code, "pivotColumnValues")
+        if quoted is not None:
+            return _with(e, text=quoted), True
+        if code.startswith("'") or code.startswith('"'):
+            # a quoted text v1 left as it was (DuckDB / Snowflake "x" is a name, not a string)
+            self._refuse_sql_value(code)
+        if wraps:
+            # v1 wrote '<value>', which the warehouse reads with its escapes
+            raw = self._string_literal("'" + code + "'", "pivotColumnValues")
+            if raw is None:
+                self._refuse_sql_value(code)
+            # DuckDB dropped the value's name when it added the quotes
+            alias = None if self.component == V1_DUCKDB else e["alias"]
+            return _with(e, text=raw, alias=alias), True
+        if _NUMBER.fullmatch(code) or code.lower() in ("true", "false"):
+            return e, False
+        self._refuse_sql_value(code)
+
+    def _check_value_types(self, column: dict, values):
+        """The macro writes a raw value by the pivot column's type; where that isn't how v1 wrote it, refused."""
+        kind = _pivot_kind(self.fields, _text_of(column))
+        for value, v1_string in values:
+            raw = _text_of(value)
+            if v1_string == _macro_writes_string(kind, raw):
+                continue
+            if kind == "unknown":
+                written_as = "number" if _NUMBER.fullmatch(raw.strip()) else "boolean"
+                if self.fields:
+                    why = f"The type of this Pivot's pivot column {_text_of(column)} isn't known from its input"
+                    then = ""
+                else:
+                    why = "This Pivot's input column types aren't known"
+                    then = " Connect the input and upgrade again."
+                self._refuse(f"{why}, so the new Pivot would write the text value {raw} as a {written_as}.{then}",
+                             ["pivotColumnValues"])
+            if self.component == V1_SNOWFLAKE:
+                how = "as text" if v1_string else "without quotes"
+                self._refuse(f"This Pivot writes the value {raw} {how} but the pivot column is {kind}, so the new "
+                             "Pivot would name its column differently.", ["pivotColumnValues"])
+            # elsewhere the column's type wins: the warehouse compares and names them alike
+
+    def _pivot_columns(self) -> list:
+        column = self._column("pivotColumn")
+        if column is not None and column["alias"] is not None:
+            self._refuse("This Pivot renames the pivot column, which the new Pivot doesn't support.", ["pivotColumn"])
+        values = [self._pivot_value(v) for v in _as_list(self.v1.get("pivotColumnValues"))]
+        if column is None or not _text_of(column):
+            self._incomplete("a pivot column")
+        if not values:
+            self._incomplete("pivot values")
+        self._check_value_types(column, values)
+        return [{"column": _with(column, alias=None), "valuesMode": VALUES_FIXED, "values": [v for v, _ in values]}]
+
+    @staticmethod
+    def _value(calculation, column, expression=None, alias=None) -> dict:
+        return {"calculation": calculation, "column": column, "expression": expression, "alias": alias}
+
+    @staticmethod
+    def _props(rows, columns, values, separator) -> dict:
+        return {"rows": rows, "columns": columns, "values": values, "filters": [], "separator": separator,
+                "output": {"grandTotals": False, "columnNames": None, "nameSeparator": " - ", "safeNames": False,
+                           "emptyCells": None, "emptyValue": ""}}
+
+    # ---------------------------------------------------------------------------------- Databricks / BigQuery / DuckDB
+
+    def _calculation_of_function(self, function: str) -> Optional[str]:
+        f = function.strip().upper()
+        common = {"SUM": "sum", "AVG": "avg", "MIN": "min", "MAX": "max", "COUNT": "count", "STDDEV": "stddev",
+                  "VARIANCE": "variance"}
+        if f in common:
+            return common[f]
+        if self.component == V1_DATABRICKS and f in ("FIRST", "LAST"):
+            return f.lower()
+        # v1 Databricks and BigQuery recognised CONCAT_WS / STRING_AGG only in capitals; DuckDB in any case
+        if self.component == V1_DATABRICKS and function.strip() == "CONCAT_WS":
+            return "concat"
+        if (self.component == V1_BIGQUERY and function.strip() == "STRING_AGG") or \
+                (self.component == V1_DUCKDB and f == "STRING_AGG"):
+            return "concat"
+        return None
+
+    def _separator(self) -> str:
+        code = self._text("separator")
+        if not code:
+            return ", "
+        if self.component == V1_DUCKDB:
+            # DuckDB v1 writes the separator as SQL
+            raw = self._string_literal(code, "separator")
+            if raw is None:
+                self._refuse(f"This Pivot has a separator written as SQL ({code}), which the new Pivot can't express.",
+                             ["separator"])
+            return raw
+        # Databricks / BigQuery v1 drop the separator's quotes and write it in '...', which the warehouse reads
+        inner = code[1:-1] if len(code) >= 2 and code[0] == code[-1] and code[0] in "'\"" else code
+        raw = self._string_literal("'" + inner + "'", "separator")
+        if raw is None:
+            self._refuse(f"This Pivot has a separator ({code}) that the new Pivot can't reproduce.", ["separator"])
+        return raw
+
+    def _group_row(self, entry) -> dict:
+        e = self._readable(entry, "groupAliases")
+        return _with(e, alias=self._name(e["alias"], "groupAliases"))
+
+    def _column_group(self, name) -> dict:
+        text = str(name)
+        return _expr(self._quote_keyword_identifier(text) if text.strip() else text)
+
+    def _group_rows(self) -> list:
+        rows = [self._group_row(r) for r in _as_list(self.v1.get("groupAliases"))]
+        if rows:
+            return rows
+        # gems saved before groupAliases: v1 filled them in from the column names, with quoteKeywordIdentifier
+        return [self._column_group(n) for n in _as_list(self.v1.get("columnGroups"))]
+
+    def _rows_naming(self, rows: list) -> list:
+        """A Rows field that is the pivot or value column unquoted is written quoted (the same column)."""
+        v1_raw = {self._text("pivotColumn"), self._text("valueColumn")}
+        out = []
+        for r in rows:
+            text = _text_of(r)
+            if text in v1_raw and self._quote_keyword_identifier(text) != text:
+                r = _with(r, text=self._quote_keyword_identifier(text))
+            out.append(r)
+        return out
+
+    def _aggregate_function(self, f, value_column) -> Optional[dict]:
+        function = _v1_text(f).strip() if f is not None else ""
+        if not function:
+            return None
+        alias = self._name(_v1_alias(f), "aggregateFunctions")
+        calc = self._calculation_of_function(function)
+        if calc is not None:
+            return self._value(calc, value_column, alias=alias)
+        column = _text_of(value_column) if value_column is not None else ""
+        return self._value("custom", value_column, _expr(f"{function}({column})"), alias)
+
+    def _aggregate_functions(self) -> dict:
+        value_column = self._column("valueColumn")
+        if value_column is not None and not _text_of(value_column):
+            value_column = None
+        if value_column is not None and value_column["alias"] is not None:
+            # v1 wrote "<column> AS <name>" as the column's name, which the warehouse rejects
+            self._refuse("This Pivot renames the value column, which the new Pivot doesn't support.", ["valueColumn"])
+        values = []
+        for f in _as_list(self.v1.get("aggregateFunctions")):
+            value = self._aggregate_function(f, value_column)
+            if value is not None:
+                values.append(value)
+        if value_column is None:
+            self._incomplete("value column")
+        if not values:
+            self._incomplete("aggregate function")
+        has_concat = any(v["calculation"] == "concat" for v in values)
+        rows = self._rows_naming(self._group_rows())
+        columns = self._pivot_columns()
+        return self._props(rows, columns, values, self._separator() if has_concat else ", ")
+
+    # ---------------------------------------------------------------------------------- Snowflake
+
+    def _snowflake_value(self, aggregate: dict):
+        code = _text_of(aggregate)
+        alias = aggregate["alias"]
+
+        def refuse():
+            self._refuse(f"This Pivot has a calculation written as SQL ({code}) that the new Pivot can't express.",
+                         ["aggregateExpression"])
+
+        def col(c):
+            return _expr(c.strip())
+
+        def plain(c):
+            return _PLAIN_COLUMN.fullmatch(c) is not None
+
+        m = _FUNCTION_CALL.fullmatch(code)
+        if not m:
+            refuse()
+        function, distinct, args = m.group(1), m.group(2), m.group(3)
+        fn = function.upper()
+        if fn == "COUNT" and distinct and plain(args):
+            return self._value("distinct", col(args), alias=alias), None
+        if distinct:
+            refuse()
+        if fn == "LISTAGG":
+            la = _LISTAGG_ARGS.fullmatch(args)
+            if la and plain(la.group(1)):
+                separator = self._string_literal("'" + la.group(2) + "'", "aggregateExpression")
+                if separator is None:
+                    refuse()
+                return self._value("concat", col(la.group(1)), alias=alias), separator
+            if plain(args):
+                return self._value("concat", col(args), alias=alias), ""
+            refuse()
+        if not plain(args):
+            refuse()
+        calc = self._calculation_of_function(fn)
+        if calc is not None:
+            return self._value(calc, col(args), alias=alias), None
+        # another function of one column (MEDIAN(amount)): kept as written, with its column
+        return self._value("custom", col(args), _expr(code.strip()), alias), None
+
+    def _snowflake(self) -> dict:
+        if _as_list(self.v1.get("expressions")):
+            self._refuse("This Pivot selects expressions after pivoting, which the new Pivot doesn't support.",
+                         ["expressions"])
+        aggregate = self._v1_expr(self.v1.get("aggregateExpression"))
+        if aggregate is None or not _text_of(aggregate):
+            self._incomplete("aggregate expression")
+        value, separator = self._snowflake_value(aggregate)
+        return self._props([_expr(ALL_COLUMNS)], self._pivot_columns(), [value],
+                           separator if separator is not None else ", ")
+
+    # ---------------------------------------------------------------------------------- native Pivot v2 (copied)
+
+    def _copied(self) -> dict:
+        """A gem saved as native Pivot v2 has this gem's property shape (Pivot._properties_from)."""
+        plain = self.v1
+        columns = plain.get("columns") if plain.get("columns") is not None else plain.get("pivotColumns")
+        out = plain.get("output") if isinstance(plain.get("output"), dict) else {}
+
+        def or_none(v):
+            return v if bool(v) else None
+
+        def or_default(v, default):
+            return default if v is None else v
+
+        def pivot_column(c):
+            return {"column": _pexpr_or_empty(c.get("column")),
+                    "valuesMode": str(c.get("valuesMode")) if bool(c.get("valuesMode")) else VALUES_ALL,
+                    "values": [_pexpr_or_empty(x) for x in _as_list(c.get("values"))]}
+
+        def value(v):
+            calculation = str(v.get("calculation")) if bool(v.get("calculation")) else ""
+            return self._value(calculation, _pexpr(v.get("column")), _pexpr(v.get("expression")),
+                               or_none(v.get("alias")))
+
+        def pivot_filter(f):
+            return {"column": _pexpr_or_empty(f.get("column")), "values": [str(x) for x in _as_list(f.get("values"))]}
+
+        return {
+            "rows": [_pexpr_or_empty(r) for r in _as_list(plain.get("rows"))],
+            "columns": [pivot_column(c) for c in _as_list(columns) if isinstance(c, dict)],
+            "values": [value(v) for v in _as_list(plain.get("values")) if isinstance(v, dict)],
+            "filters": [pivot_filter(f) for f in _as_list(plain.get("filters")) if isinstance(f, dict)],
+            "separator": or_default(plain.get("separator"), ", "),
+            "output": {
+                "grandTotals": out.get("grandTotals"),
+                "columnNames": or_none(out.get("columnNames")),
+                "nameSeparator": or_default(out.get("nameSeparator"), " - "),
+                "safeNames": out.get("safeNames") is not None and bool(out.get("safeNames")),
+                "emptyCells": or_none(out.get("emptyCells")),
+                "emptyValue": or_default(out.get("emptyValue"), ""),
+            },
+        }
