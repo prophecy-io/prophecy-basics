@@ -461,58 +461,31 @@
                                           ]
                                         },
                                         {
-                                          "id": "171",
-                                          "kind": "Layouts.Columns",
+                                          "id": "166",
+                                          "kind": "Atoms.Switch",
                                           "properties": {
-                                            "gap": "var(--var-spaces-x12)"
-                                          },
-                                          "contains": [
-                                            {
-                                              "id": "167",
-                                              "kind": "Layouts.Columns.Column",
-                                              "properties": {
-                                                "width": "1fr"
-                                              },
-                                              "contains": [
-                                                {
-                                                  "id": "166",
-                                                  "kind": "Atoms.Switch",
-                                                  "properties": {
-                                                    "title": "Remove duplicate rows",
-                                                    "label": "Remove duplicate rows",
-                                                    "hint": "Keeps the first of any rows that are identical in every column.",
-                                                    "disabled": false,
-                                                    "checked": "${component.properties.preserveDuplicates}",
-                                                    "hintStyle": "icon",
-                                                    "defaultValue": true,
-                                                    "inverted": true
-                                                  }
-                                                }
-                                              ]
-                                            },
-                                            {
-                                              "id": "170",
-                                              "kind": "Layouts.Columns.Column",
-                                              "properties": {
-                                                "width": "1fr"
-                                              },
-                                              "contains": [
-                                                {
-                                                  "id": "169",
-                                                  "kind": "Atoms.Switch",
-                                                  "properties": {
-                                                    "title": "Add a column naming the source",
-                                                    "label": "Add a column naming the source",
-                                                    "hint": "Shows which input each row came from.",
-                                                    "disabled": false,
-                                                    "checked": "${component.properties.addSourceColumn}",
-                                                    "hintStyle": "icon",
-                                                    "defaultValue": false
-                                                  }
-                                                }
-                                              ]
-                                            }
-                                          ]
+                                            "title": "Remove duplicate rows",
+                                            "label": "Remove duplicate rows",
+                                            "hint": "Keeps the first of any rows that are identical in every column.",
+                                            "disabled": false,
+                                            "checked": "${component.properties.preserveDuplicates}",
+                                            "hintStyle": "icon",
+                                            "defaultValue": true,
+                                            "inverted": true
+                                          }
+                                        },
+                                        {
+                                          "id": "169",
+                                          "kind": "Atoms.Switch",
+                                          "properties": {
+                                            "title": "Add a column naming the source",
+                                            "label": "Add a column naming the source",
+                                            "hint": "Shows which input each row came from.",
+                                            "disabled": false,
+                                            "checked": "${component.properties.addSourceColumn}",
+                                            "hintStyle": "icon",
+                                            "defaultValue": false
+                                          }
                                         },
                                         {
                                           "id": "179",

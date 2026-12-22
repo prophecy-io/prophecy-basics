@@ -405,7 +405,10 @@ class Union(MacroSpec):
                     .addElement(switch("Set the stacking order", "setStackOrder", helpText=order_help,
                                        resetProperties=reset_order))
                     .addElement(stacking)
-                    .addElement(ColumnsLayout(gap=space(12)).addColumn(dedupe(), "1fr").addColumn(source(), "1fr"))
+                    # One per line, like the switch above: side by side, the narrower column wraps "Add a column
+                    # naming the source" onto two lines and its toggle, centred on the label, drops below the other.
+                    .addElement(dedupe())
+                    .addElement(source())
                     .addElement(source_name()))
         def order_off():
             return (ColumnsLayout(gap=space(12))
