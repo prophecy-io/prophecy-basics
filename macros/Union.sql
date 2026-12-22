@@ -30,7 +30,7 @@
     | name, all, error            | check + UNION [ALL] BY NAME  | UNION ALL|DISTINCT BY NAME        | check + proj |
     | name, common                | projections                  | INNER UNION ALL|DISTINCT BY NAME  | projections  |
     | position, error             | SELECT * ... UNION [ALL] (BigQuery UNION ALL|DISTINCT), everywhere              |
-    | position, warn/ignore       | projections (NULL pad for all, truncate for common), everywhere                 |
+    | position, warn/ignore       | projections (NULL pad for all, truncate for common; a repeated name gets _<n>)  |
     | manual                      | projections from columnMapping, everywhere                                      |
     Projections: names match case-insensitively; the first input's columns come first, then new ones in first-seen
     order with first-seen casing; NULL where an input lacks a column; no casts.
@@ -168,20 +168,33 @@
     {{ return(outputs) }}
 {%- endmacro %}
 
-{# Output columns by position: a position's name comes from the first input that has it. #}
+{# Output columns by position: a position's name comes from the first input that has it. A name already used by an
+   earlier position (case-insensitively) becomes <name>_<position, from 1>, as the gem's Manually mapping names it
+   (then _2, _3, ... if that is taken too), so no two output columns share a name. #}
 {% macro union_by_position(columns, keepColumns) -%}
     {%- set widths = [] -%}
     {%- for cols in columns -%}{%- do widths.append(cols | length) -%}{%- endfor -%}
     {%- set width = (widths | min) if keepColumns == 'common' else (widths | max) -%}
     {%- set outputs = [] -%}
+    {%- set used = [] -%}
     {%- for k in range(width) -%}
         {%- set entry = {'name': none, 'cols': {}} -%}
         {%- for cols in columns -%}
             {%- if k < cols | length -%}
-                {%- if entry.name is none -%}{%- do entry.update({'name': cols[k]}) -%}{%- endif -%}
+                {%- if entry.name is none -%}{%- do entry.update({'name': cols[k] ~ ''}) -%}{%- endif -%}
                 {%- do entry.cols.update({loop.index0: cols[k]}) -%}
             {%- endif -%}
         {%- endfor -%}
+        {%- if (entry.name | lower) in used -%}
+            {%- set base = entry.name ~ '_' ~ (k + 1) -%}
+            {%- set ns = namespace(name=base, n=2) -%}
+            {%- for _ in range(width + 1) if (ns.name | lower) in used -%}
+                {%- set ns.name = base ~ '_' ~ ns.n -%}
+                {%- set ns.n = ns.n + 1 -%}
+            {%- endfor -%}
+            {%- do entry.update({'name': ns.name}) -%}
+        {%- endif -%}
+        {%- do used.append(entry.name | lower) -%}
         {%- do outputs.append(entry) -%}
     {%- endfor -%}
     {{ return(outputs) }}

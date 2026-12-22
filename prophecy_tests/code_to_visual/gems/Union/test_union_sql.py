@@ -178,3 +178,40 @@ def test_duckdb_projections_match_native_by_name():
     projected = render("databricks", args(relations=("a", "b", "c"), labels=("A", "B", "C"), cols=(A, B, A)))
     assert "BY NAME" in native and "BY NAME" not in projected
     assert _run(con, native) == _run(con, projected.replace("`", '"'))
+
+
+# ------------------------------------------------------------------------- By position: a repeated name
+
+WIDE = (["id", "name", "city"], ["name", "city", "country", "id"])
+
+
+@pytest.mark.parametrize("dialect,q", [("databricks", "`"), ("snowflake", '"'), ("bigquery", "`"), ("duckdb", '"')])
+def test_by_position_a_wider_later_input_never_repeats_a_name(dialect, q):
+    """The 4th position's name comes from the second input (id), which the 1st position already has: it becomes
+    id_4, as the gem's Reset by position names it, so the output has no two columns called id."""
+    sql = render(dialect, args(match="position", on="warn", cols=WIDE))
+    assert sql.splitlines()[0] == ("SELECT {0}id{0} AS {0}id{0}, {0}name{0} AS {0}name{0}, {0}city{0} AS {0}city{0}, "
+                                   "NULL AS {0}id_4{0} FROM a").format(q)
+    assert f"{q}id{q} AS {q}id_4{q}" in sql.splitlines()[1]
+
+
+def test_by_position_repeated_names_are_unique_case_insensitively_and_skip_taken_names():
+    sql = render("databricks", args(match="position", on="ignore",
+                                    cols=(["id", "id_3"], ["a", "b", "ID", "x", "id_3"])))
+    first = sql.splitlines()[0]
+    # ID (position 3) repeats id -> ID_3, which input 1 already uses (any case) -> ID_3_2; id_3 at position 5 -> id_3_5
+    assert first == ("SELECT `id` AS `id`, `id_3` AS `id_3`, NULL AS `ID_3_2`, NULL AS `x`, NULL AS `id_3_5` FROM a")
+
+
+def test_by_position_a_wider_later_input_runs_with_the_right_values_on_duckdb():
+    """The ticket's case run on DuckDB: the first column holds 1, 2, 2, Cat, Bob and every column has its own name."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute("CREATE TABLE a AS SELECT * FROM (VALUES (1, 'Ann', 'Rome'), (2, 'Bob', 'Oslo'), (2, 'Bob', 'Oslo')) "
+                "t(id, name, city)")
+    con.execute("CREATE TABLE b AS SELECT * FROM (VALUES ('Cat', 'Bonn', 'DE', 3), ('Bob', 'Oslo', 'NO', 2)) "
+                "t(name, city, country, id)")
+    sql = render("duckdb", args(match="position", on="ignore", cols=WIDE))
+    cur = con.execute(f"SELECT * FROM ({sql}) u WHERE id IS NOT NULL")
+    assert [c[0] for c in cur.description] == ["id", "name", "city", "id_4"]
+    assert sorted(r[0] for r in cur.fetchall()) == sorted(["1", "2", "2", "Cat", "Bob"])

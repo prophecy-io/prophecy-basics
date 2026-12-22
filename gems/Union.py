@@ -253,14 +253,25 @@ def _by_name(columns_in_order: List[List[str]], keep: str):
 
 def _by_position(columns_in_order: List[List[str]], keep: str):
     """Output columns of By position: [(output name, {input index: its column})]; a position's name comes from the
-    first input that has it; All pads to the widest input, Only common truncates to the narrowest."""
+    first input that has it, and a name an earlier position already has (case-insensitively) becomes <name>_<position>;
+    All pads to the widest input, Only common truncates to the narrowest."""
     widths = [len(c) for c in columns_in_order]
     if not widths:
         return []
     width = min(widths) if keep == KEEP_COMMON else max(widths)
-    result = []
+    result, used = [], set()
     for k in range(width):
         name = next(cols[k] for cols in columns_in_order if len(cols) > k)
+        if name.lower() in used:
+            # A wider later input can bring a name an earlier position already has (a, b + b, a, c): two output
+            # columns with one name make the next gem's reference ambiguous. Same rule as Manually's "Reset by
+            # position": <name>_<position, from 1>.
+            base = candidate = f"{name}_{k + 1}"
+            n = 2
+            while candidate.lower() in used:
+                candidate, n = f"{base}_{n}", n + 1
+            name = candidate
+        used.add(name.lower())
         result.append((name, {i: cols[k] for i, cols in enumerate(columns_in_order) if len(cols) > k}))
     return result
 
