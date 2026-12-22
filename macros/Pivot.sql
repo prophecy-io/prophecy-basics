@@ -553,13 +553,19 @@
     {%- set lits = [] -%}
     {%- for pv in pc.get('values') -%}
         {%- set raw = prophecy_basics.pivot_txt(pv) -%}
-        {#- native PIVOT names an empty value's column with no name: the conditional form names it empty -#}
-        {%- if raw == '' and prophecy_basics.pivot_alias(pv) is none and d != 'snowflake' -%}
-            {{ return(none) }}
-        {%- endif -%}
         {#- dates and timestamps as the old gem wrote them: a string the warehouse compares with the column -#}
         {%- set lit = prophecy_basics.pivot_literal(d, 'text' if kind in ['date', 'timestamp', 'datetime'] else kind, raw) -%}
         {%- set a = prophecy_basics.pivot_alias(pv) -%}
+        {#- native PIVOT gives an empty value's column no name (Snowflake names it ''): write it AS empty, or use the
+            conditional form when another value already takes that name -#}
+        {%- if raw == '' and a is none and d != 'snowflake' -%}
+            {%- for other in pc.get('values') -%}
+                {%- if ((prophecy_basics.pivot_alias(other) or prophecy_basics.pivot_txt(other)) ~ '') | lower == 'empty' -%}
+                    {{ return(none) }}
+                {%- endif -%}
+            {%- endfor -%}
+            {%- set a = 'empty' -%}
+        {%- endif -%}
         {%- do lits.append(lit ~ (' AS ' ~ prophecy_basics.pivot_native_name(d, a) if a is not none else '')) -%}
     {%- endfor -%}
 
@@ -860,7 +866,7 @@
     {%- set column_names = output.get('columnNames') or '' -%}
     {%- set seen = [] -%}
     {%- for r in row_items -%}{%- if r.name is not none -%}{%- do seen.append(r.name | lower) -%}{%- endif -%}{%- endfor -%}
-    {%- set cells = [] -%}
+    {%- set named = [] -%}
     {%- for combo in combos -%}
         {%- set by_field = {} -%}
         {%- for item in combo -%}{%- do by_field.update({order[loop.index0]: item}) -%}{%- endfor -%}
@@ -869,8 +875,10 @@
         {%- set value_names = [] -%}
         {%- set labels = [] -%}
         {%- set aliases = [] -%}
+        {%- set blank = namespace(any=false) -%}
         {%- for item in ordered -%}
-            {#- an empty value ('') has no name of its own: its column is named empty -#}
+            {#- an empty value ('') has no name of its own: its part of the column name is empty -#}
+            {%- if item.alias is none and item.raw == '' -%}{%- set blank.any = true -%}{%- endif -%}
             {%- do value_names.append(item.alias if item.alias is not none else (item.raw if item.raw != '' else 'empty')) -%}
             {%- do labels.append(item.label if item.label != '' else 'empty') -%}
             {%- do aliases.append(item.alias) -%}
@@ -885,24 +893,40 @@
                 {%- set name = prophecy_basics.pivot_automatic_name(d, labels, aliases, v, single, native_names) -%}
             {%- endif -%}
             {%- set name = prophecy_basics.pivot_safe_name(name) if output.get('safeNames') == true else prophecy_basics.pivot_storable_name(d, name) -%}
-            {%- set unique = namespace(name=name, n=2) -%}
-            {%- for _ in range(1000) -%}
-                {%- if unique.name | lower in seen -%}
-                    {%- set unique.name = name ~ '_' ~ unique.n -%}
-                    {%- set unique.n = unique.n + 1 -%}
-                {%- endif -%}
-            {%- endfor -%}
-            {%- do seen.append(unique.name | lower) -%}
-            {%- set code = prophecy_basics.pivot_cell(d, v, separator, condition, any_cell, partition) -%}
-            {%- set text = v.get('calculation') in ['min', 'max', 'first', 'last']
-                and prophecy_basics.pivot_kind(schema, prophecy_basics.pivot_txt(v.get('column'))) == 'text' -%}
-            {%- if d == 'snowflake' and column_names == '' and not native_names -%}
-                {%- set written = prophecy_basics.pivot_snowflake_cell_name(unique.name) -%}
-            {%- else -%}
-                {%- set written = prophecy_basics.pivot_quote(d, unique.name) -%}
-            {%- endif -%}
-            {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text) ~ ' AS ' ~ written) -%}
+            {%- do named.append({'name': name, 'blank': blank.any, 'v': v, 'condition': condition}) -%}
         {%- endfor -%}
+    {%- endfor -%}
+
+    {#- unique names, in order; a name made with the empty placeholder yields to the names of real values, so a
+        value that is really "empty" keeps its name and the '' column becomes empty_2 -#}
+    {%- for blank_pass in [false, true] -%}
+        {%- for cell in named -%}
+            {%- if cell.blank == blank_pass -%}
+                {%- set unique = namespace(name=cell.name, n=2) -%}
+                {%- for _ in range(1000) -%}
+                    {%- if unique.name | lower in seen -%}
+                        {%- set unique.name = cell.name ~ '_' ~ unique.n -%}
+                        {%- set unique.n = unique.n + 1 -%}
+                    {%- endif -%}
+                {%- endfor -%}
+                {%- do seen.append(unique.name | lower) -%}
+                {%- do cell.update({'unique': unique.name}) -%}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endfor -%}
+
+    {%- set cells = [] -%}
+    {%- for cell in named -%}
+        {%- set v = cell.v -%}
+        {%- set code = prophecy_basics.pivot_cell(d, v, separator, cell.condition, any_cell, partition) -%}
+        {%- set text = v.get('calculation') in ['min', 'max', 'first', 'last']
+            and prophecy_basics.pivot_kind(schema, prophecy_basics.pivot_txt(v.get('column'))) == 'text' -%}
+        {%- if d == 'snowflake' and column_names == '' and not native_names -%}
+            {%- set written = prophecy_basics.pivot_snowflake_cell_name(cell.unique) -%}
+        {%- else -%}
+            {%- set written = prophecy_basics.pivot_quote(d, cell.unique) -%}
+        {%- endif -%}
+        {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text) ~ ' AS ' ~ written) -%}
     {%- endfor -%}
 
     {%- set projection = [] -%}

@@ -91,5 +91,20 @@ def test_value_then_calculation_names_the_empty_value(con):
 def test_a_real_empty_value_keeps_its_name(con):
     con.execute("INSERT INTO in0 VALUES ('web', 'empty', 5)")
     sql, names, rows = _run(con, [pc.all_values("region")])
-    assert sorted(n for n in names if n.startswith("empty")) == ["empty", "empty_2"], (sql, names)
-    assert sorted([rows["web"]["empty"], rows["web"]["empty_2"]]) == [5, 1000], (sql, rows)
+    assert rows["web"]["empty"] == 5 and rows["web"]["empty_2"] == 1000, (sql, rows)
+
+
+@pytest.mark.parametrize("output", [{"grandTotals": False}, {"grandTotals": True}],
+                         ids=["native_pivot", "conditional_aggregation"])
+def test_a_real_fixed_empty_value_keeps_its_name(con, output):
+    con.execute("INSERT INTO in0 VALUES ('web', 'empty', 5)")
+    sql, names, rows = _run(con, [pc.fixed("region", "", "empty")], output=output)
+    assert rows["web"]["empty"] == 5 and rows["web"]["empty_2"] == 1000, (sql, rows)
+
+
+def test_native_pivot_stays_native_and_keeps_the_other_names():
+    """A migrated Pivot (fixed values, no totals) keeps native PIVOT; the '' value is written AS empty."""
+    sql = render("databricks", _args([pc.fixed("region", "", "East")],
+                                      values=[pc.calc("sum", "amount"), pc.calc("max", "amount")],
+                                      output={"grandTotals": False}))
+    assert " PIVOT" in sql and "'' AS empty" in sql, sql
