@@ -2,8 +2,9 @@
 
 The macro files are rendered as they are; adapter.dispatch is replaced by a
 lookup of <adapter>__<name>, falling back to default__<name>, as dbt does.
-`execute` is false, as it is when dbt parses a project, so advancedRename
-keeps each column's name. No warehouse connection is used.
+`execute` is false by default, as it is when dbt parses a project, so
+advancedRename keeps each column's name. Tests that need results pass a
+stand-in for run_query. No warehouse connection is used.
 Run: python -m pytest prophecy_tests/codegen
 """
 import re
@@ -17,13 +18,22 @@ MACROS = Path(__file__).resolve().parents[2] / "macros"
 ADAPTERS = {"default": "`", "duckdb": '"', "snowflake": '"'}
 
 
+class MacroReturn(Exception):
+    """dbt's return(): ends the macro and hands the value back unrendered."""
+
+
+def macro_return(value):
+    raise MacroReturn(value)
+
+
 class Package:
     """prophecy_basics as dbt exposes it: dispatched helpers, with a count of unquote calls."""
 
-    def __init__(self, adapter):
+    def __init__(self, adapter, run_query=None):
         env = Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
         self.unquote_calls = 0
-        context = {"prophecy_basics": self, "execute": False}
+        context = {"prophecy_basics": self, "execute": run_query is not None, "run_query": run_query,
+                   "return": macro_return}
         self._modules = [
             env.from_string((MACROS / name).read_text()).make_module(context)
             for name in ("identifier_helpers.sql", "evaluate_expression.sql", "MultiColumnRename.sql")
@@ -47,6 +57,13 @@ class Package:
 
     def evaluate_expression(self, expression, column=""):
         return self._dispatch("evaluate_expression")(expression, column)
+
+    def evaluate_expressions(self, expressions, fallbacks):
+        macro = next(m.evaluate_expressions for m in self._modules if hasattr(m, "evaluate_expressions"))
+        try:
+            return macro(expressions, fallbacks)
+        except MacroReturn as returned:
+            return returned.args[0]
 
     def MultiColumnRename(self, *args):
         return self._dispatch("MultiColumnRename")(*args)
@@ -109,3 +126,65 @@ def test_advanced_rename_while_parsing_keeps_the_names(adapter, expected):
     sql = Package(adapter).MultiColumnRename(["r1", "r2"], ["a"], "advancedRename", ["a", "b"], "", "",
                                              "UPPER(column_name)")
     assert select_list(sql) == f"select {expected} from r1, r2"
+
+
+class Warehouse:
+    """run_query for `SELECT <expr> AS <name>, ...`: answers each expression with `value(argument)`."""
+
+    def __init__(self, value=str.upper, rows=1):
+        self.queries = []
+        self._value = value
+        self._rows = rows
+
+    def __call__(self, sql):
+        self.queries.append(sql)
+        row = [self._value(argument) for argument in re.findall(r"f\('([^']*)'\)", sql)]
+        return SimpleNamespace(rows=[row] * self._rows)
+
+
+ALIASES = {"default": "`{0}` AS `{1}`", "duckdb": "{0} AS '{1}'", "snowflake": '"{0}" AS "{1}"'}
+
+
+def advanced_rename(adapter, warehouse, columns, expression="f(column_name)"):
+    return select_list(Package(adapter, warehouse).MultiColumnRename(
+        ["src"], columns, "advancedRename", columns, "", "", expression))
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS)
+@pytest.mark.parametrize("count, queries", [(1, 1), (500, 1), (501, 2), (1956, 4)])
+def test_advanced_rename_evaluates_names_in_batches(adapter, count, queries):
+    # One query per column made a model with 1956 renamed columns take close to an hour to compile.
+    columns = [f"c{i:04d}" for i in range(count)]
+    warehouse = Warehouse()
+    sql = advanced_rename(adapter, warehouse, columns)
+    assert len(warehouse.queries) == queries
+    expected = ", ".join(ALIASES[adapter].format(c, c.upper()) for c in columns)
+    assert sql == f"select {expected} from src"
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS)
+@pytest.mark.parametrize("value, name", [(None, "None"), (True, "True"), (7, "7"), ("  x  ", "x")])
+def test_advanced_rename_renders_results_like_evaluate_expression(adapter, value, name):
+    single = str(Package(adapter, Warehouse(lambda _: value)).evaluate_expression("f('a')", "a")).strip()
+    assert single == name
+    assert advanced_rename(adapter, Warehouse(lambda _: value), ["a"]) == f"select {ALIASES[adapter].format('a', name)} from src"
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS)
+def test_advanced_rename_keeps_the_names_when_the_query_returns_no_rows(adapter):
+    expected = ", ".join(ALIASES[adapter].format(c, c) for c in ("a", "b"))
+    assert advanced_rename(adapter, Warehouse(rows=0), ["a", "b"]) == f"select {expected} from src"
+
+
+def test_advanced_rename_expression_may_end_with_a_comment():
+    warehouse = Warehouse()
+    advanced_rename("default", warehouse, ["a", "b"], "f(column_name) -- note")
+    code = " ".join(re.sub(r"--.*", "", warehouse.queries[0]).split())
+    assert code == "SELECT f('a') AS result_0, f('b') AS result_1"
+
+
+@pytest.mark.parametrize("adapter", ADAPTERS)
+def test_prefix_and_suffix_renames_run_no_queries(adapter):
+    warehouse = Warehouse()
+    Package(adapter, warehouse).MultiColumnRename(["src"], ["a"], "editPrefixSuffix", ["a"], "Prefix", "p_")
+    assert warehouse.queries == []
