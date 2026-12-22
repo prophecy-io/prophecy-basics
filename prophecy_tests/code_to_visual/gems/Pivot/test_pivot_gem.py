@@ -329,9 +329,11 @@ def test_validate_refuses_two_rows_with_the_same_output_name(gem, gem_module, mo
     assert messages([pc.x("channel", "note"), pc.x("note")]) == [
         ("properties.rows[1].alias", "Output column names must be unique: Rows 1 is already named note.")]
     assert [p for p, _ in messages([pc.x("note"), pc.x("channel", "NOTE")])] == ["properties.rows[1].alias"]
-    # two aliases, and a qualified or quoted column named like an alias
+    # two aliases, and a quoted column named like an alias
     assert [p for p, _ in messages([pc.x("channel", "x"), pc.x("note", "x")])] == ["properties.rows[1].alias"]
-    assert [p for p, _ in messages([pc.x("in0.`note`"), pc.x("channel", "note")])] == ["properties.rows[1].alias"]
+    assert [p for p, _ in messages([pc.x("`note`"), pc.x("channel", "note")])] == ["properties.rows[1].alias"]
+    # the macro names an unaliased qualified column after its whole text (in0.note), so it doesn't clash with note
+    assert messages([pc.x("in0.note"), pc.x("note")]) == []
     # distinct names, an alias equal to its own column, and unnamed expressions pass
     assert messages([pc.x("channel", "ch"), pc.x("note")]) == []
     assert messages([pc.x("note", "note"), pc.x("channel")]) == []

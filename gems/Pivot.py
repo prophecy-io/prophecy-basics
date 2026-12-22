@@ -126,6 +126,9 @@ _JINJA = ("{{", "{%", "{#")
 _IDENT = r"[A-Za-z_][A-Za-z0-9_$]*"
 _PART = r'(?:"(?:[^"]|"")+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_$]*)'
 _PLAIN_COLUMN = re.compile(r"^\s*(" + _PART + r"(?:\." + _PART + r")*)\s*$")
+# macros/Pivot.sql pivot_is_plain_column
+_MACRO_PART = r'(?:`[^`]+`|"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)'
+_MACRO_PLAIN_COLUMN = re.compile(_MACRO_PART + r"(?:\." + _MACRO_PART + r")*")
 _FUNCTION_CALL = re.compile(r"(?is)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(DISTINCT\s+)?(.*?)\s*\)\s*")
 _LISTAGG_ARGS = re.compile(r"(?s)(.+?)\s*,\s*'((?:[^']|'')*)'\s*")
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
@@ -247,17 +250,15 @@ class Pivot(MacroSpec):
 
     @staticmethod
     def _row_output_name(e, text: str) -> Optional[str]:
-        """The name a Rows field gets in the output: its alias, else a plain column's own name (in0.`a b` -> a b);
-        None for an unnamed expression (the warehouse names it)."""
+        """The name macros/Pivot.sql gives a Rows field: its alias, else a plain column's text without its outer quotes
+        (pivot_unquote: `a b` -> a b, in0.note stays in0.note); None for an unnamed expression."""
         alias = Pivot._alias(e)
         if alias is not None:
-            return alias.strip()
-        if text == ALL_COLUMNS or not _PLAIN_COLUMN.match(text or ""):
+            return alias
+        t = (text or "").strip()
+        if not _MACRO_PLAIN_COLUMN.fullmatch(t):
             return None
-        last = re.search(_PART + r"\s*$", text).group(0).strip()
-        if last.startswith('"') and last.endswith('"'):
-            return last[1:-1].replace('""', '"')
-        return last.strip('`')
+        return t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in '`"' else t
 
     @staticmethod
     def _has_jinja(text) -> bool:
