@@ -324,7 +324,7 @@ class Pivot(MacroSpec):
                 name = self._row_output_name(r, row_texts[i])
                 if name is not None:
                     named.setdefault(name.lower(), []).append(i)
-            for clash in (ix for ix in named.values() if len(ix) > 1):
+            for clash in [ix for ix in named.values() if len(ix) > 1]:
                 name = self._row_output_name(rows[clash[0]], row_texts[clash[0]])
                 listed = ", ".join(str(i + 1) for i in clash[:-1]) + f" and {clash[-1] + 1}"
                 for i in clash:
