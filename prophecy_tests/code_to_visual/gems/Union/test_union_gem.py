@@ -475,7 +475,7 @@ def test_validate_stop_the_run_names_the_inputs(gem, mod):
 
 
 def test_validate_names_an_input_with_unknown_columns(gem, mod):
-    # UNI-19: an upstream gem whose SQL fails leaves its port without a schema. With the columns read from the ports,
+    # An upstream gem whose SQL fails leaves its port without a schema. With the columns read from the ports,
     # the gem names that input, and the different-columns warning says it was left out of the comparison.
     broken = INPUTS + [("in2", "gpd2_data", None)]
     ds = diagnostics(gem, mod, broken, dynamicColumns=False)
@@ -483,7 +483,7 @@ def test_validate_names_an_input_with_unknown_columns(gem, mod):
     assert unknown and unknown[0].startswith("Union: the columns of input 'gpd2_data' are unknown."), ds
     assert "Read columns when the pipeline runs" in unknown[0]
     mismatch = [m for m in messages(ds, "Warning") if "different columns" in m]
-    assert len(mismatch) == 1 and "Input 'gpd2_data' is not compared: its columns are unknown." in mismatch[0]
+    assert len(mismatch) == 1 and "The input 'gpd2_data' is not compared: its columns are unknown." in mismatch[0]
 
     # columns read when the pipeline runs: the run reads them, so no warning about the input itself
     ds = diagnostics(gem, mod, broken, dynamicColumns=True)
@@ -492,6 +492,12 @@ def test_validate_names_an_input_with_unknown_columns(gem, mod):
     # an empty schema reads the same as none
     ds = diagnostics(gem, mod, INPUTS + [("in2", "gpd2_data", [])], dynamicColumns=False)
     assert any("input 'gpd2_data' are unknown" in m for m in messages(ds, "Warning")), ds
+
+    # two unknown inputs read as plural; Stop the run carries the same note
+    ds = diagnostics(gem, mod, broken + [("in3", "more", None)], dynamicColumns=False, onMismatch="error")
+    assert any("Union: the columns of inputs 'gpd2_data', 'more' are unknown." in m for m in messages(ds, "Warning")), ds
+    assert any("so the run stops" in m and "The inputs 'gpd2_data', 'more' are not compared: their columns are unknown."
+               in m for m in messages(ds, "Error")), ds
 
     # every input known: no such warning
     ds = diagnostics(gem, mod, INPUTS, dynamicColumns=False)

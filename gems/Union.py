@@ -606,9 +606,12 @@ class Union(MacroSpec):
         slug_wired = {p.slug for p in component.ports.inputs if p.id in wired}
         unknown = [s for s in order if s in slug_wired and not columns.get(s)]
         unknown_names = "', '".join(labels.get(s, s) for s in unknown)
+        unknown_inputs = f"input '{unknown_names}'" if len(unknown) == 1 else f"inputs '{unknown_names}'"
+        not_compared = f" The {unknown_inputs} {'is' if len(unknown) == 1 else 'are'} not compared: " \
+                       f"{'its' if len(unknown) == 1 else 'their'} columns are unknown." if unknown else ""
         if unknown and match != MATCH_MANUAL and _setting(props.dynamicColumns, "dynamicColumns") is False:
-            warning("ports.inputs", f"Union: the columns of input '{unknown_names}' are unknown. Run the upstream gem "
-                                    f"so its columns are known, or turn on Read columns when the pipeline runs.")
+            warning("ports.inputs", f"Union: the columns of {unknown_inputs} are unknown. Fix or run the upstream "
+                                    f"gem so its columns are known, or turn on Read columns when the pipeline runs.")
 
         # source column
         if _setting(props.addSourceColumn, "addSourceColumn"):
@@ -672,7 +675,7 @@ class Union(MacroSpec):
                 # (a positional UNION of inputs of different widths). Port schemas can be out of date when the
                 # columns are read at run time, so that case is a warning.
                 stop = f"The inputs have different columns ({'; '.join(missing)}), so the run stops. To run anyway, " \
-                       f"choose Warn and continue or Continue quietly."
+                       f"choose Warn and continue or Continue quietly.{not_compared}"
                 dynamic = _setting(props.dynamicColumns, "dynamicColumns") is not False
                 if dynamic:
                     warning("ports.inputs", stop)
@@ -680,9 +683,8 @@ class Union(MacroSpec):
                     error("ports.inputs", stop)
             elif missing:
                 then = "are dropped" if keep == KEEP_COMMON else "are left empty"
-                skipped = f" Input '{unknown_names}' is not compared: its columns are unknown." if unknown else ""
                 warning("ports.inputs", f"The inputs have different columns ({'; '.join(missing)}). "
-                                        f"Missing columns {then}.{skipped}")
+                                        f"Missing columns {then}.{not_compared}")
 
         # names that differ only in case: Snowflake keeps quoted names apart when it unions by name
         if match == MATCH_NAME and len(known) >= 2:
