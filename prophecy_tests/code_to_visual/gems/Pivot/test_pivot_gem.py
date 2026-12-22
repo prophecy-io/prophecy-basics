@@ -111,6 +111,25 @@ def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):
     assert gem.validate(None, types.SimpleNamespace(properties=clean)) == []
 
 
+def test_validate_asks_for_a_name_for_an_unnamed_rows_expression(gem, gem_module, monkeypatch):
+    """A Rows expression without an Output name would be named by the warehouse (PIV-44): it is flagged on its alias.
+    Plain columns (also qualified or quoted), All columns and named expressions aren't."""
+    import types
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    form = next(f for f in pc.FORMS if f["id"] == "names_filters_calcs")
+
+    def paths(rows):
+        props = gem._properties_from({**form, "rows": rows})
+        return [(d.path, d.message) for d in gem.validate(None, types.SimpleNamespace(properties=props))]
+
+    flagged = paths([pc.x("region"), pc.x("YEAR(signup_date)"), pc.x("YEAR(signup_date)", "   ")])
+    assert flagged == [("properties.rows[1].alias", "Give this expression an output name."),
+                       ("properties.rows[2].alias", "Give this expression an output name.")]
+    assert paths([pc.x("region"), pc.x("YEAR(signup_date)", "signup_year")]) == []
+    assert paths([pc.x("in0.region"), pc.x("`my col`"), pc.x('"Region"')]) == []
+    assert paths([pc.x("*")]) == []
+
+
 ORDERS_SQL = ("SELECT * FROM (VALUES (1, 'completed', 10.5), (2, 'completed', 4.5), (3, 'pending', 7.0), "
               "(4, 'cancelled', 1.0)) AS t(order_id, status, order_amount)")
 ORDERS_PORT_SCHEMA = __import__("json").dumps({"fields": [
