@@ -310,3 +310,14 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+@pytest.mark.parametrize("expression, uses", [
+    ("MIN(CONCAT('units:', units))", True),
+    ("MIN(CONCAT('units:', 1))", False),
+    ("COUNT(*) -- units", False),
+    ("COUNT(*) /* units */", False),
+    ("SUM(in0.units)", True),
+])
+def test_column_named_only_in_a_literal_or_comment_does_not_count(gem_module, expression, uses):
+    assert gem_module.Pivot._uses_column(expression, "units") is uses

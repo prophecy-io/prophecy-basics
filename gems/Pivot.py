@@ -126,6 +126,8 @@ _JINJA = ("{{", "{%", "{#")
 _IDENT = r"[A-Za-z_][A-Za-z0-9_$]*"
 _PART = r'(?:"(?:[^"]|"")+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_$]*)'
 _PLAIN_COLUMN = re.compile(r"^\s*(" + _PART + r"(?:\." + _PART + r")*)\s*$")
+# Single-quoted string literals and comments of a custom calculation, which the macro doesn't substitute in.
+_LITERALS_AND_COMMENTS = re.compile(r"'(?:[^'\\]|\\.)*'|--[^\n]*|/\*.*?\*/", re.DOTALL)
 _FUNCTION_CALL = re.compile(r"(?is)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(DISTINCT\s+)?(.*?)\s*\)\s*")
 _LISTAGG_ARGS = re.compile(r"(?s)(.+?)\s*,\s*'((?:[^']|'')*)'\s*")
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
@@ -251,7 +253,9 @@ class Pivot(MacroSpec):
 
     @staticmethod
     def _uses_column(expression: str, column: str) -> bool:
-        """Whether a custom calculation names its column (also qualified, in0.amount), as the macro splits it."""
+        """Whether a custom calculation names its column (also qualified, in0.amount), as the macro splits it.
+        Text in '...' literals and comments doesn't count: the macro leaves it as written."""
+        expression = _LITERALS_AND_COMMENTS.sub(" ", expression)
         written = column.strip()
         if not written:
             return False
