@@ -414,7 +414,49 @@ def test_manual_mapping_follows_the_ports(gem, mod):
     mapping = [mod.ColumnMappingRow(output="id", sources={"in0": "id", "gone": "x"})]
     props = U(columnMatch="manual", columnMapping=mapping)
     p = changed(gem, mod, INPUTS, props, props)
-    assert p.columnMapping[0].sources == {"in0": "id", "in1": ""}
+    # a deleted port is dropped; a new one is filled by name (in1 has an id column)
+    assert p.columnMapping[0].sources == {"in0": "id", "in1": "id"}
+
+
+def test_manual_a_newly_connected_input_is_filled_by_name(gem, mod):
+    """A port added to a Manually union, then connected, is filled by name (its cells were all Empty, so
+    every row of it came out NULL)."""
+    U = mod.Union.UnionProperties
+    two = [("in0", "A", ["id", "name", "city"]), ("in1", "B", ["id", "name", "city", "country"])]
+    old = U(columnMatch="name")
+    p = changed(gem, mod, two, old, dataclasses.replace(old, columnMatch="manual"))
+    assert [r.output for r in p.columnMapping] == ["id", "name", "city", "country"]
+    # the port is added, nothing connected yet: its cells stay empty
+    added = two + [("in2", "in2", None)]
+    p = changed(gem, mod, added, p, p, old_inputs=two)
+    assert [r.sources["in2"] for r in p.columnMapping] == ["", "", "", ""]
+    # a source is connected: its columns arrive and are lined up by name (case-insensitively)
+    connected = two + [("in2", "C", ["ID", "name", "city"])]
+    p = changed(gem, mod, connected, p, p, old_inputs=added)
+    assert [r.sources["in2"] for r in p.columnMapping] == ["ID", "name", "city", ""]
+    # a port added already connected is filled the same way
+    p3 = changed(gem, mod, connected, dataclasses.replace(p, columnMapping=[
+        dataclasses.replace(r, sources={k: v for k, v in r.sources.items() if k != "in2"}) for r in p.columnMapping]),
+        dataclasses.replace(p, columnMapping=[
+            dataclasses.replace(r, sources={k: v for k, v in r.sources.items() if k != "in2"})
+            for r in p.columnMapping]), old_inputs=two)
+    assert [r.sources["in2"] for r in p3.columnMapping] == ["ID", "name", "city", ""]
+    # once filled, the user's choices are kept: emptying a cell, or every cell, sticks
+    cleared = [dataclasses.replace(r, sources=dict(r.sources, in2="")) for r in p.columnMapping]
+    p = changed(gem, mod, connected, p, dataclasses.replace(p, columnMapping=cleared))
+    assert [r.sources["in2"] for r in p.columnMapping] == ["", "", "", ""]
+
+
+def test_validate_manual_warns_an_input_with_nothing_mapped(gem, mod):
+    """Manually, an input whose columns are known but whose every cell is empty only adds NULL rows."""
+    three = INPUTS + [("in2", "More", ["id"])]
+    rows = [mod.ColumnMappingRow(output="id", sources={"in0": "id", "in1": "id", "in2": ""})]
+    ds = diagnostics(gem, mod, three, columnMatch="manual", columnMapping=rows)
+    warns = [m for m in messages(ds, "Warning") if "no columns mapped" in m]
+    assert len(warns) == 1 and "More" in warns[0] and "Orders" not in warns[0], ds
+    rows = [mod.ColumnMappingRow(output="id", sources={"in0": "id", "in1": "id", "in2": "id"})]
+    ds = diagnostics(gem, mod, three, columnMatch="manual", columnMapping=rows)
+    assert not any("no columns mapped" in m for m in messages(ds, "Warning"))
 
 
 def test_a_renamed_port_is_renamed_everywhere(gem, mod):
