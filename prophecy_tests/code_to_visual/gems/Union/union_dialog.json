@@ -278,9 +278,9 @@
                                 "id": "134",
                                 "kind": "Atoms.Switch",
                                 "properties": {
-                                  "title": "Read columns when the pipeline runs",
-                                  "label": "Read columns when the pipeline runs",
-                                  "hint": "Picks up columns added upstream without reopening this gem. Off: uses the columns shown in the input ports.",
+                                  "title": "Include new input columns",
+                                  "label": "Include new input columns",
+                                  "hint": "When on, input columns are checked each time the pipeline runs, so columns added upstream are included automatically. When off, only the columns shown in the input ports are used.",
                                   "disabled": false,
                                   "checked": "${component.properties.dynamicColumns}",
                                   "hintStyle": "icon",

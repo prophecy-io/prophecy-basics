@@ -360,9 +360,10 @@ class Union(MacroSpec):
                   .addElement(title("Line up columns", "sm", "semiBold"))
                   .addElement(choices)
                   .addElement(Condition().ifNotEqual(column_match, StringExpr(MATCH_MANUAL))
-                              .then(switch("Read columns when the pipeline runs", "dynamicColumns",
-                                           hint="Picks up columns added upstream without reopening this gem. "
-                                                "Off: uses the columns shown in the input ports.",
+                              .then(switch("Include new input columns", "dynamicColumns",
+                                           hint="When on, input columns are checked each time the pipeline runs, so "
+                                                "columns added upstream are included automatically. When off, only "
+                                                "the columns shown in the input ports are used.",
                                            hintStyle="icon"))))
 
         # A fixed list of rows (no add-row button, no empty last row: appendNewRow False keeps the row list as it
