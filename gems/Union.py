@@ -519,7 +519,9 @@ class Union(MacroSpec):
             for r in mapping:
                 sources = _row_sources(r)
                 out = (_row_output(r) or "").strip().lower()
-                new_sources = {s: (fill[s].get(out, "") if s in fill else sources.get(s, "")) for s in slugs}
+                new_sources = {}
+                for s in slugs:
+                    new_sources[s] = fill[s].get(out, "") if s in fill else sources.get(s, "")
                 synced.append(r if new_sources == sources else dataclasses.replace(r, sources=new_sources))
             mapping = synced
         return dataclasses.replace(props, stackOrder=stack, columnMapping=mapping)
@@ -674,10 +676,11 @@ class Union(MacroSpec):
             unmapped = [s for s in order if columns.get(s) and rows and not any(_row_sources(r).get(s) for r in rows)]
             if unmapped:
                 names = ", ".join(labels.get(s, s) for s in unmapped)
-                warning("properties.columnMapping",
-                        f"The input{'s' if len(unmapped) > 1 else ''} {names} {'have' if len(unmapped) > 1 else 'has'} "
-                        f"no columns mapped, so {'their' if len(unmapped) > 1 else 'its'} rows are all NULL. Pick "
-                        f"{'their' if len(unmapped) > 1 else 'its'} columns in the mapping, or use Reset by name.")
+                many = len(unmapped) > 1
+                subject = f"The inputs {names} have" if many else f"The input {names} has"
+                its = "their" if many else "its"
+                warning("properties.columnMapping", f"{subject} no columns mapped, so {its} rows are all NULL. "
+                                                    f"Pick {its} columns in the mapping, or use Reset by name.")
             return diagnostics
 
         # By name / By position: the columns each input misses
