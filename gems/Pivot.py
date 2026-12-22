@@ -335,10 +335,11 @@ class Pivot(MacroSpec):
                 elif raw in seen:
                     error(f"{path}.values[{j}]", f"The value {raw} is listed twice.")
                 elif not self._has_jinja(raw) and not _value_fits(kind, raw):
-                    # the macro writes it as text; it never equals a number or boolean, so its columns stay empty
+                    # the macro writes it as text: Databricks then matches no row (a NULL column), Snowflake and
+                    # BigQuery reject the comparison when the model runs
                     warning(f"{path}.values[{j}]",
-                            f"{column} holds {'numbers' if kind == 'number' else 'true/false'}, so no row matches "
-                            f"'{raw.strip()}' and its columns will be empty (NULL) in every row.")
+                            f"{column} holds {'numbers' if kind == 'number' else 'true/false'}, so '{raw.strip()}' "
+                            f"won't match any row: its columns will be empty (NULL), or the run fails on some warehouses.")
                 seen.add(raw)
                 no_jinja(f"{path}.values[{j}]", raw, "A value")
                 no_jinja(f"{path}.values[{j}].alias", self._alias(v), "A value's name")
