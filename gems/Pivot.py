@@ -294,7 +294,10 @@ class Pivot(MacroSpec):
             if self._has_jinja(text):
                 error(path, f"{what} can't use Jinja ({{{{, {{% or {{#}}).")
 
-        fields = [(f["name"], f["dataType"]) for f in self._schema_fields(props.schema)]
+        try:
+            fields = [(f["name"], f["dataType"]) for f in self._schema_fields(props.schema)]
+        except (ValueError, SyntaxError, TypeError):
+            fields = []  # an unreadable schema: no type warnings rather than a failed validate
         rows = list(props.rows or [])
         row_texts = [self._text(r).strip() for r in rows]
         for i, t in enumerate(row_texts):
@@ -331,7 +334,7 @@ class Pivot(MacroSpec):
                     error(f"{path}.values[{j}]", "Write a value or remove it.")
                 elif raw in seen:
                     error(f"{path}.values[{j}]", f"The value {raw} is listed twice.")
-                elif not _value_fits(kind, raw):
+                elif not self._has_jinja(raw) and not _value_fits(kind, raw):
                     # the macro writes it as text; it never equals a number or boolean, so its columns stay empty
                     warning(f"{path}.values[{j}]",
                             f"{column} holds {'numbers' if kind == 'number' else 'true/false'}, so no row matches "
@@ -381,7 +384,7 @@ class Pivot(MacroSpec):
         if output.emptyCells == "value":
             empty = (output.emptyValue or "").strip()
             numeric = [_calculation_label(v, self._text(v.column)) for v in values if _gives_number(fields, v, self._text(v.column))]
-            if numeric and not _NUMBER.fullmatch(empty):
+            if numeric and not _NUMBER.fullmatch(empty) and not self._has_jinja(empty):
                 shown = ", ".join(numeric[:3]) + (", ..." if len(numeric) > 3 else "")
                 if not empty:
                     warning("properties.output.emptyValue",

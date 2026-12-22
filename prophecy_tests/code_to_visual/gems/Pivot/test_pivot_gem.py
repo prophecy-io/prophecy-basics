@@ -353,3 +353,12 @@ def test_validate_warns_when_a_setting_changes_the_output_type(gem, gem_module, 
     assert check(by_region, text_calcs, {"emptyCells": "value", "emptyValue": "N/A"}) == {}
     assert "properties.output.emptyValue" in check(by_region, [pc.calc("max", "units")],
                                                    {"emptyCells": "value", "emptyValue": "N/A"})
+
+    # an unreadable schema gives no type warnings, and a Jinja value gets only its Jinja error
+    props = gem._properties_from({"rows": [pc.x("channel")], "columns": [pc.fixed("units", "abc")], "values": total,
+                                  "filters": [], "separator": ", ", "output": {}})
+    assert gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(props, schema="not a schema {"))) == []
+    jinja = gem._properties_from({"rows": [pc.x("channel")], "columns": [pc.fixed("units", "{{ var('u') }}")],
+                                  "values": total, "filters": [], "separator": ", ", "output": {}})
+    diags = gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(jinja, schema=schema)))
+    assert [d.severity for d in diags] == [gem_module.SeverityLevelEnum.Error], [(d.path, d.message) for d in diags]
