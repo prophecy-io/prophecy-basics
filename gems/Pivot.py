@@ -919,7 +919,7 @@ class _PivotMigration:
             self._refuse("This Pivot renames the pivot column, which the new Pivot doesn't support.", ["pivotColumn"])
         values = [self._pivot_value(v) for v in _as_list(self.v1.get("pivotColumnValues"))]
         if column is None or not _text_of(column):
-            self._incomplete("a pivot column")
+            self._incomplete("pivot column")
         if not values:
             self._incomplete("pivot values")
         self._check_value_types(column, values)

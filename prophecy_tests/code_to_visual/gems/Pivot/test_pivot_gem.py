@@ -286,6 +286,10 @@ def test_refusals_carry_the_reason_the_user_sees(gem, gem_module):
 
     assert _refusal(gem_module, "DbPivot", dict(jinja, pivotColumn=_e("quarter"), pivotColumnValues=[None])).message \
         == "This Pivot has an empty entry in pivotColumnValues, which the new Pivot can't read."
+    unfinished = _refusal(gem_module, "DbPivot", dict(jinja, pivotColumn=_e("")))
+    assert (unfinished.code, unfinished.message) == \
+        ("incomplete", "This Pivot has no pivot column yet, so it passes its input through unchanged. "
+                       "Finish it or add a new Pivot.")
     other = _refusal(gem_module, "prophecy_basics.UnionByName", {})
     assert (other.code, other.message, other.settings) == \
         ("notSupported", "A prophecy_basics.UnionByName gem can't be upgraded to Pivot.", [])
