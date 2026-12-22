@@ -321,3 +321,7 @@ def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
 ])
 def test_column_named_only_in_a_literal_or_comment_does_not_count(gem_module, expression, uses):
     assert gem_module.Pivot._uses_column(expression, "units") is uses
+
+
+def test_a_quote_inside_a_quoted_column_does_not_open_a_literal(gem_module):
+    assert gem_module.Pivot._uses_column("SUM(`o'units`) + COUNT('x')", "`o'units`") is True
