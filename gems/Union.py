@@ -263,9 +263,6 @@ def _by_position(columns_in_order: List[List[str]], keep: str):
     for k in range(width):
         name = next(cols[k] for cols in columns_in_order if len(cols) > k)
         if name.lower() in used:
-            # A wider later input can bring a name an earlier position already has (a, b + b, a, c): two output
-            # columns with one name make the next gem's reference ambiguous. Same rule as Manually's "Reset by
-            # position": <name>_<position, from 1>.
             base = candidate = f"{name}_{k + 1}"
             n = 2
             while candidate.lower() in used:
@@ -628,6 +625,10 @@ class Union(MacroSpec):
             else:
                 if match == MATCH_MANUAL:
                     taken = [_row_output(r) or "" for r in props.columnMapping or []]
+                elif match == MATCH_POSITION:
+                    # the output names, which can be <name>_<position> where a wider input repeats a name
+                    taken = [c for s in order for c in columns.get(s, [])] + \
+                        [n for n, _ in _by_position([columns[s] for s in order if columns.get(s)], KEEP_ALL)]
                 else:
                     taken = [c for s in order for c in columns.get(s, [])]
                 if source.strip().lower() in [t.lower() for t in taken]:

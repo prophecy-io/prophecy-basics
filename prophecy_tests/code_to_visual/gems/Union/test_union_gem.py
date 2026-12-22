@@ -742,3 +742,13 @@ def test_switching_from_position_seeds_unique_output_names(gem, mod):
     old = U(columnMatch="position", keepColumns="all")
     p = changed(gem, mod, wide, old, dataclasses.replace(old, columnMatch="manual"))
     assert [r.output for r in p.columnMapping] == ["id", "name", "city", "id_4"]
+
+
+def test_validate_source_column_against_by_position_output_names(gem, mod):
+    U = mod.Union.UnionProperties
+    wide = [("in0", "A", ["id", "name", "city"]), ("in1", "B", ["name", "city", "country", "id"])]
+    props = U(columnMatch="position", addSourceColumn=True, sourceColumnName="id_4")
+    comp, context = component(gem, mod, wide, props)
+    comp = gem.onChange(context, comp, comp)
+    messages = [d.message for d in gem.validate(context, comp)]
+    assert any("named id_4" in m for m in messages)

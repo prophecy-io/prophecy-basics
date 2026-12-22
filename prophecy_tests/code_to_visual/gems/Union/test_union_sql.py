@@ -204,7 +204,7 @@ def test_by_position_repeated_names_are_unique_case_insensitively_and_skip_taken
 
 
 def test_by_position_a_wider_later_input_runs_with_the_right_values_on_duckdb():
-    """The ticket's case run on DuckDB: the first column holds 1, 2, 2, Cat, Bob and every column has its own name."""
+    """The reported case run on DuckDB: the first column holds 1, 2, 2, Cat, Bob and every column has its own name."""
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect()
     con.execute("CREATE TABLE a AS SELECT * FROM (VALUES (1, 'Ann', 'Rome'), (2, 'Bob', 'Oslo'), (2, 'Bob', 'Oslo')) "
