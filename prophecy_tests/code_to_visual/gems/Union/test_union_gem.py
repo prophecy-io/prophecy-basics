@@ -1,5 +1,6 @@
 """Union gem (gems/Union.py): the dialog against the frontend's uiSpec, the rules the backend reads, apply /
-loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate and applyPython.
+loadProperties, onChange (seeding the mapping, the stacking order, port renames), validate, applyPython and
+migrateFrom (the old gems it replaces).
 Needs ComponentBuilderPython 1.8.88.dev4 (dialog atoms, rules); skipped on an older CBP.
 """
 import ast
@@ -201,7 +202,6 @@ def test_opening_writes_nothing(gem, mod, settings):
 
 def test_rules_json(gem):
     attrs = gem.staticAttributesJson()
-    assert not attrs.get("replaces")  # CBP before 1.8.88.dev6 still exports "replaces": []
     assert attrs["isDynamicOutput"] == {"op": "allOf", "rules": [
         {"op": "!=", "path": "dynamicColumns", "value": False},
         {"op": "!=", "path": "columnMatch", "value": "manual"}]}
@@ -511,10 +511,11 @@ def test_warehouses(gem):
     assert {p.name for p in gem.supportedProviderTypes} == {"Databricks", "Snowflake", "BigQuery", "ProphecyManaged"}
 
 
-def test_no_replace_a_gem_hooks(gem):
-    """Union declares no replace-a-gem contract: no `replaces`, and no migrateUp / migrateDown of its own (those names
-    are the per-gem versioning hooks the sandbox calls)."""
-    for name in ("replaces", "migrateUp", "migrateDown"):
+def test_replaces_the_native_unions_and_union_by_name(gem):
+    """Union replaces the native Union kinds and prophecy_basics.UnionByName through migrateFrom; it has no
+    per-version hooks of its own."""
+    assert gem.replaces == ["Union", "SFUnion", "BQUnion", "prophecy_basics.UnionByName"]
+    for name in ("migrateUp", "migrateDown"):
         assert name not in type(gem).__dict__, name
 
 
@@ -667,3 +668,59 @@ def test_migrated_union_fed_by_gems_reads_their_ctes(gem, mod, preserve):
     # before the fix: the migrated gem read the native slug for every input, never formula_1
     stale_sql = render_code("duckdb", gem.apply(migrated_props))
     assert "formula_1" not in stale_sql
+
+
+# ---------------------------------------------------------------------------------------------- migrateFrom
+
+with open(os.path.join(HERE, "migrate_from_cases.json"), encoding="utf-8") as _f:
+    MIGRATE_FROM_CASES = json.load(_f)
+
+
+def _refusal(mod, component, properties):
+    with pytest.raises(mod.MigrationRefused) as refused:
+        mod.Union().migrateFrom(component, properties, [])
+    return refused.value
+
+
+@pytest.mark.parametrize("case", MIGRATE_FROM_CASES, ids=[c["id"] for c in MIGRATE_FROM_CASES])
+def test_migrate_from_golden_case(gem, mod, case):
+    """Each case: a native Union kind's saved properties, and the new gem's properties or the refusal. Recorded from
+    the first mapping (Python, then the backend's NativeGemReplacements); the mapping must not drift."""
+    if "expected" in case:
+        assert gem.migrateFrom(case["component"], case["properties"], case["fields"]) == \
+            {"properties": case["expected"], "gemVersion": 1}
+    else:
+        refused = _refusal(mod, case["component"], case["properties"])
+        assert {"code": refused.code, "message": refused.message, "settings": refused.settings} == case["refusal"]
+
+
+def test_a_native_union_stacks_by_position_stops_on_a_mismatch_and_keeps_its_duplicate_setting(gem):
+    """Input schemas are left empty (one per input): onChange fills relations, labels, schemas and slugs."""
+    p = gem.migrateFrom("Union", {"operationType": "union", "preserveDuplicates": True, "useMinus": False,
+                                  "inputAliases": ["in0", "in1"]}, [])["properties"]
+    assert (p["columnMatch"], p["keepColumns"], p["onMismatch"]) == ("position", "all", "error")
+    assert p["preserveDuplicates"] is True and p["dynamicColumns"] is False
+    assert (p["slugs"], p["schemas"]) == (["in0", "in1"], ["", ""])
+
+
+def test_native_refusals_carry_the_reason_the_user_sees(mod):
+    intersect = _refusal(mod, "SFUnion", {"operationType": "intersect", "preserveDuplicates": False})
+    assert (intersect.code, intersect.message, intersect.settings) == \
+        ("unsupportedSetting", "This gem is an Intersect; the new Union only stacks rows.", ["operationType"])
+    assert str(intersect) == intersect.message
+    assert _refusal(mod, "Union", {"useMinus": True}).message == \
+        "This gem writes MINUS, which the new Union doesn't support."
+    other = _refusal(mod, "DbPivot", {})
+    assert (other.code, other.message, other.settings) == ("notSupported", "A DbPivot gem can't be upgraded to Union.",
+                                                           [])
+
+
+def test_migrated_properties_are_the_gems_properties(gem, mod):
+    """Every mapped old gem is version 1 properties of this gem: its fields only, and it generates a macro call."""
+    names = {f.name for f in dataclasses.fields(mod.Union.UnionProperties)}
+    olds = [(c["component"], c["properties"]) for c in MIGRATE_FROM_CASES if "expected" in c] + \
+        [("prophecy_basics.UnionByName", {"relation_name": ["a", "b"], "schemas": ["[]", "[]"]})]
+    for component, properties in olds:
+        props = gem.migrateFrom(component, properties, [])["properties"]
+        assert set(props) <= names and "_oldMacroProperties" not in props, component
+        assert gem.apply(mod.Union.UnionProperties(**props)).startswith("{{ prophecy_basics.Union("), component

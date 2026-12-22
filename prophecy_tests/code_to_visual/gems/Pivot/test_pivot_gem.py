@@ -1,6 +1,6 @@
 """Pivot gem (gems/Pivot.py): the planner's input relations, validate, a Pivot upgraded from a native Pivot fed by
-another gem, and the `columns` property name. Needs ComponentBuilderPython 1.8.88 (the rules API); skipped on an
-older CBP.
+another gem, the `columns` property name and migrateFrom (the native Pivot kinds it replaces). Needs
+ComponentBuilderPython 1.8.88 (the rules API); skipped on an older CBP.
 """
 import importlib.util
 import os
@@ -36,12 +36,11 @@ def gem(gem_module):
     return gem_module.Pivot()
 
 
-def test_no_replace_a_gem_hooks(gem):
-    """Pivot declares no replace-a-gem contract: no `replaces`, and no migrateUp / migrateDown of its own (those names
-    are the per-gem versioning hooks the sandbox calls)."""
-    for name in ("replaces", "migrateUp", "migrateDown"):
+def test_replaces_the_native_pivots(gem):
+    """Pivot replaces the four native Pivot kinds through migrateFrom; it has no per-version hooks of its own."""
+    assert gem.replaces == ["Pivot", "DbPivot", "BQPivot", "DuckDBPivot"]
+    for name in ("migrateUp", "migrateDown"):
         assert name not in type(gem).__dict__, name
-    assert not gem.staticAttributesJson().get("replaces")  # CBP before 1.8.88.dev6 still exports "replaces": []
 
 
 def test_planner_relations_are_written_unquoted_and_queried(gem, gem_module):
@@ -194,3 +193,116 @@ def test_columns_is_the_property_and_argument_name(gem, gem_module):
         return
     dialog = json.dumps(gem.dialog().json())
     assert '"pivotColumns": "${component.properties.columns}"' in dialog
+
+
+# ---------------------------------------------------------------------------------------------- migrateFrom
+
+with open(os.path.join(HERE, "migrate_from_cases.json"), encoding="utf-8") as _f:
+    MIGRATE_FROM_CASES = __import__("json").load(_f)
+
+
+def _e(text, alias=None):
+    return {"expression": {"expression": text, "_row_id": None}, "alias": alias, "description": None, "_row_id": None}
+
+
+def _refusal(gem_module, component, properties, fields=()):
+    with pytest.raises(gem_module.MigrationRefused) as refused:
+        gem_module.Pivot().migrateFrom(component, properties, [list(f) for f in fields])
+    return refused.value
+
+
+def test_the_golden_cases_are_there():
+    assert len(MIGRATE_FROM_CASES) > 150
+
+
+@pytest.mark.parametrize("case", MIGRATE_FROM_CASES, ids=[c["id"] for c in MIGRATE_FROM_CASES])
+def test_migrate_from_golden_case(gem, gem_module, case):
+    """Each case: an old gem's kind, saved properties and input columns, and the new gem's properties or the refusal.
+    Recorded from the first mapping (Python, then the backend's NativeGemReplacements); the mapping must not drift."""
+    if "expected" in case:
+        result = gem.migrateFrom(case["component"], case["properties"], case["fields"])
+        assert result == {"properties": case["expected"], "gemVersion": 1}
+    else:
+        refused = _refusal(gem_module, case["component"], case["properties"], case["fields"])
+        assert {"code": refused.code, "message": refused.message, "settings": refused.settings} == case["refusal"]
+
+
+def test_migrated_properties_are_the_gems_properties(gem, gem_module):
+    """Every mapped case is version 1 properties of this gem: its fields only, and it generates a macro call."""
+    import dataclasses
+    names = {f.name for f in dataclasses.fields(gem_module.Pivot.PivotProperties)}
+    for case in MIGRATE_FROM_CASES:
+        if "expected" not in case:
+            continue
+        props = gem.migrateFrom(case["component"], case["properties"], case["fields"])["properties"]
+        assert set(props) <= names and "_oldMacroProperties" not in props, case["id"]
+        extra = {"relation_name": props["relation_name"], "schema": props["schema"]}
+        assert gem.apply(gem._properties_from(props, **extra)).startswith("{{ prophecy_basics.Pivot("), case["id"]
+
+
+def test_a_databricks_pivot_keeps_its_calculations_names_rows_and_fixed_values(gem):
+    """No grand totals, Automatic names; without the input's columns the schema is left for onChange to fill."""
+    v1 = {"mode": "simple", "aggregateFunctions": [_e("SUM", "total"), _e("AVG")], "valueColumn": _e("amount"),
+          "pivotColumn": _e("quarter"), "pivotColumnValues": [_e("Q1"), _e("'Q2'", "second")],
+          "groupAliases": [_e("region")], "isPivotColumnString": True, "inputAlias": "in0"}
+    p = gem.migrateFrom("DbPivot", v1, [])["properties"]
+    assert [v["calculation"] for v in p["values"]] == ["sum", "avg"]
+    assert [v["alias"] for v in p["values"]] == ["total", None]
+    assert p["rows"] == [_e("region")]
+    assert p["columns"] == [{"column": _e("quarter"), "valuesMode": "fixed", "values": [_e("Q1"), _e("Q2", "second")]}]
+    assert (p["output"]["grandTotals"], p["output"]["columnNames"]) == (False, None)
+    assert (p["relation_name"], p["schema"]) == (["in0"], "")
+
+
+def test_snowflakes_native_pivot_maps_its_aggregate_expression_over_all_columns(gem):
+    v1 = {"aggregateExpression": _e("LISTAGG(product, ' | ')", "names"), "pivotColumn": _e("quarter"),
+          "pivotColumnValues": [_e("'Q1'"), _e("'Q''4'")], "expressions": []}
+    p = gem.migrateFrom("Pivot", v1, [])["properties"]
+    assert p["rows"] == [_e("*")]
+    assert (p["values"][0]["calculation"], p["values"][0]["alias"], p["separator"]) == ("concat", "names", " | ")
+    assert [v["expression"]["expression"] for v in p["columns"][0]["values"]] == ["Q1", "Q'4"]
+
+
+def test_refusals_carry_the_reason_the_user_sees(gem, gem_module):
+    jinja = {"aggregateFunctions": [_e("SUM")], "valueColumn": _e("amount"), "pivotColumn": _e("{{ var('pc') }}"),
+             "pivotColumnValues": [_e("Q1")], "groupAliases": [_e("region")]}
+    refused = _refusal(gem_module, "DbPivot", jinja)
+    assert (refused.code, refused.message, refused.settings) == \
+        ("unsupportedSetting", "This Pivot uses Jinja ({{ }}) in its settings, which the new Pivot can't render.",
+         ["pivotColumn"])
+    assert str(refused) == refused.message
+
+    doubled = dict(jinja, pivotColumn=_e("quarter"), pivotColumnValues=[_e("'a''b'")])
+    assert _refusal(gem_module, "BQPivot", doubled).message == \
+        "This Pivot has a text ('a''b') with a doubled quote, which BigQuery rejects; the new Pivot can't reproduce it."
+    assert _refusal(gem_module, "DbPivot", doubled).message == \
+        "This Pivot has a text ('a''b') with a doubled quote, which Databricks reads as two joined texts; the new " \
+        "Pivot can't reproduce it."
+
+    # without the input's types a text value that looks like a number would be written as a number
+    year = dict(jinja, pivotColumn=_e("year"), pivotColumnValues=[_e("2023")])
+    assert _refusal(gem_module, "DbPivot", year).settings == ["pivotColumnValues"]
+    assert gem.migrateFrom("DbPivot", year, [["year", "Integer"]])["gemVersion"] == 1
+
+    assert _refusal(gem_module, "DbPivot", dict(jinja, pivotColumn=_e("quarter"), pivotColumnValues=[None])).message \
+        == "This Pivot has an empty entry in pivotColumnValues, which the new Pivot can't read."
+    other = _refusal(gem_module, "prophecy_basics.UnionByName", {})
+    assert (other.code, other.message, other.settings) == \
+        ("notSupported", "A prophecy_basics.UnionByName gem can't be upgraded to Pivot.", [])
+
+
+@pytest.mark.parametrize("data_type, kind", [
+    ("String", "text"), ("Varchar(10)", "text"), ("Boolean", "boolean"), ("Date", "date"), ("Timestamp", "timestamp"),
+    ("TimestampTZ", "timestamp"), ("Datetime", "datetime"), ("Integer", "number"), ("Bigint", "number"),
+    ("Int64", "number"), ("Decimal(10, 2)", "number"), ("Number(38, 0)", "number"), ("BigNumeric", "number"),
+    ("HugeInt", "unknown"), ("", "unknown"),
+])
+def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_type, kind):
+    """As macros/Pivot.sql pivot_kind: a type it doesn't know is unknown, and a value whose writing depends on it is
+    refused."""
+    assert gem_module._pivot_kind([("c", data_type)], "c") == kind
+    assert gem_module._pivot_kind([("c", data_type)], "in0.C") == kind
+
+
+def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
+    assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"

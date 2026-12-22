@@ -22,39 +22,9 @@ class UnionByName(MacroSpec):
         ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = True
-    # Replaced by prophecy_basics.Union (fullMigrate below): hidden from the palette with the new gem designs; its gems
-    # still open, generate and run.
+    # Replaced by prophecy_basics.Union (its migrateFrom maps this gem): hidden from the palette; its gems still open,
+    # generate and run.
     isHidden: bool = True
-
-    def fullMigrate(self, properties: dict) -> dict:
-        """This gem as prophecy_basics.Union, with the same rows and columns: by name, all columns;
-        allowMissingColumns -> continue quietly, nameBasedUnionOperation -> stop the run; duplicates kept (this gem
-        writes UNION ALL). An unknown setting refuses (the editor shows the message)."""
-        ops = str(properties.get("missingColumnOps") or "allowMissingColumns").strip("'\"")
-        if ops not in ("allowMissingColumns", "nameBasedUnionOperation"):
-            raise ValueError(f"This UnionByName has an unknown setting ({ops}).")
-        relations = [str(r) for r in (properties.get("relation_name") or [])]
-        schemas = [str(s) for s in (properties.get("schemas") or [])]
-        # not max(): pyspark.sql.functions shadows it in this module
-        count = len(relations) if len(relations) >= len(schemas) else len(schemas)
-        slugs = [f"in{i}" for i in range(count)]
-        return {
-            "component": "Union",
-            "projectName": self.projectName,
-            "gemVersion": 1,
-            "properties": {
-                "relation_name": relations,
-                "schemas": schemas,
-                "slugs": slugs,
-                "columnMatch": "name",
-                "keepColumns": "all",
-                "onMismatch": "ignore" if ops == "allowMissingColumns" else "error",
-                "setStackOrder": False,
-                "preserveDuplicates": True,
-                "addSourceColumn": False,
-                "dynamicColumns": False,
-            },
-        }
 
     @dataclass(frozen=True)
     class UnionByNameProperties(MacroProperties):
