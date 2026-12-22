@@ -706,6 +706,28 @@ def _pivot_kind(fields: list, column: str) -> str:
     return "unknown"
 
 
+def _column_parts(column: str) -> Optional[list]:
+    """The parts of a column reference (in0.`a b`, "x"."y") without their quotes; None when it isn't one."""
+    if _PLAIN_COLUMN.fullmatch(column or "") is None:
+        return None
+    parts = []
+    for part in re.findall(_PART, column):
+        if len(part) >= 2 and part[0] == part[-1] and part[0] in "`\"":
+            part = part[1:-1].replace(part[0] * 2, part[0])
+        parts.append(part)
+    return parts
+
+
+def _input_has_column(fields: list, column: str) -> bool:
+    """Whether a column reference names one of the input's (top-level) columns: the whole name, its last part (a
+    qualified in0.c) or its first (a field of a struct, s.x). What isn't a plain reference counts as present."""
+    parts = _column_parts(column)
+    if not parts:
+        return True
+    names = {f[0].lower() for f in fields}
+    return any(c.lower() in names for c in (".".join(parts), parts[-1], parts[0]))
+
+
 def _macro_writes_string(kind: str, raw: str) -> bool:
     """Whether the macro's native PIVOT writes a raw value as a string literal (pivot_native / pivot_literal)."""
     t = raw.strip()
@@ -763,6 +785,14 @@ class _PivotMigration:
         # v1 passes its input through unchanged when a setting is missing; the new Pivot would fail instead
         self._refuse(f"This Pivot has no {what} yet, so it passes its input through unchanged. "
                      "Finish it or add a new Pivot.", [], code="incomplete")
+
+    def _check_on_input(self, column: dict, what: str, setting: str):
+        """A pivot or value column the connected input doesn't have would fail in the new Pivot as it failed in the
+        old one; refused so the user fixes the old gem first. Not checked when the input's columns aren't known."""
+        name = _text_of(column)
+        if self.fields and not _input_has_column(self.fields, name):
+            self._refuse(f"This Pivot's {what} {name} isn't a column of its input. Pick a column the input has, "
+                         "then upgrade again.", [setting])
 
     # ---------------------------------------------------------------------------------- reading v1 JSON
 
@@ -922,6 +952,7 @@ class _PivotMigration:
             self._incomplete("pivot column")
         if not values:
             self._incomplete("pivot values")
+        self._check_on_input(column, "pivot column", "pivotColumn")
         self._check_value_types(column, values)
         return [{"column": _with(column, alias=None), "valuesMode": VALUES_FIXED, "values": [v for v, _ in values]}]
 
@@ -1024,6 +1055,7 @@ class _PivotMigration:
             self._incomplete("value column")
         if not values:
             self._incomplete("aggregate function")
+        self._check_on_input(value_column, "value column", "valueColumn")
         has_concat = any(v["calculation"] == "concat" for v in values)
         rows = self._rows_naming(self._group_rows())
         columns = self._pivot_columns()
@@ -1080,6 +1112,7 @@ class _PivotMigration:
         if aggregate is None or not _text_of(aggregate):
             self._incomplete("aggregate expression")
         value, separator = self._snowflake_value(aggregate)
+        self._check_on_input(value["column"], "value column", "aggregateExpression")
         return self._props([_expr(ALL_COLUMNS)], self._pivot_columns(), [value],
                            separator if separator is not None else ", ")
 

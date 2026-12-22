@@ -282,7 +282,7 @@ def test_refusals_carry_the_reason_the_user_sees(gem, gem_module):
     # without the input's types a text value that looks like a number would be written as a number
     year = dict(jinja, pivotColumn=_e("year"), pivotColumnValues=[_e("2023")])
     assert _refusal(gem_module, "DbPivot", year).settings == ["pivotColumnValues"]
-    assert gem.migrateFrom("DbPivot", year, [["year", "Integer"]])["gemVersion"] == 1
+    assert gem.migrateFrom("DbPivot", year, [["year", "Integer"], ["amount", "Double"]])["gemVersion"] == 1
 
     assert _refusal(gem_module, "DbPivot", dict(jinja, pivotColumn=_e("quarter"), pivotColumnValues=[None])).message \
         == "This Pivot has an empty entry in pivotColumnValues, which the new Pivot can't read."
@@ -310,3 +310,65 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+ORDERS = [["o_orderkey", "Long"], ["o_orderstatus", "String"], ["o_totalprice", "Decimal(18,2)"],
+          ["o_orderpriority", "String"], ["address", "Struct"]]
+
+
+def _orders_pivot(pivot_column, value_column):
+    """The ticket's legacy Pivot, as code view saves SELECT * FROM (...) PIVOT (SUM(<value>) AS total FOR <pivot> IN
+    ('F', 'O'))."""
+    return {"aggregateFunctions": [_e("SUM", "total")], "valueColumn": _e(value_column),
+            "pivotColumn": _e(pivot_column), "pivotColumnValues": [_e("'F'"), _e("'O'")],
+            "groupAliases": [_e("o_orderpriority")], "isPivotColumnString": True, "inputAlias": "in0"}
+
+
+@pytest.mark.parametrize("component", ["DbPivot", "BQPivot", "DuckDBPivot"])
+def test_a_pivot_column_the_input_doesnt_have_is_refused(gem_module, component):
+    refused = _refusal(gem_module, component, _orders_pivot("o_status_old", "o_totalprice"), ORDERS)
+    assert (refused.code, refused.message, refused.settings) == \
+        ("unsupportedSetting", "This Pivot's pivot column o_status_old isn't a column of its input. Pick a column the "
+                               "input has, then upgrade again.", ["pivotColumn"])
+
+
+@pytest.mark.parametrize("component", ["DbPivot", "BQPivot", "DuckDBPivot"])
+def test_a_value_column_the_input_doesnt_have_is_refused(gem_module, component):
+    refused = _refusal(gem_module, component, _orders_pivot("o_orderstatus", "o_amount_old"), ORDERS)
+    assert (refused.code, refused.message, refused.settings) == \
+        ("unsupportedSetting", "This Pivot's value column o_amount_old isn't a column of its input. Pick a column the "
+                               "input has, then upgrade again.", ["valueColumn"])
+
+
+def test_snowflake_columns_the_input_doesnt_have_are_refused(gem_module):
+    v1 = {"aggregateExpression": _e("SUM(o_amount_old)"), "pivotColumn": _e("O_ORDERSTATUS"),
+          "pivotColumnValues": [_e("'F'")], "expressions": []}
+    assert _refusal(gem_module, "Pivot", v1, ORDERS).settings == ["aggregateExpression"]
+    v1 = dict(v1, aggregateExpression=_e("SUM(O_TOTALPRICE)"), pivotColumn=_e("o_status_old"))
+    assert _refusal(gem_module, "Pivot", v1, ORDERS).settings == ["pivotColumn"]
+
+
+@pytest.mark.parametrize("pivot_column, value_column", [
+    ("o_orderstatus", "o_totalprice"),          # as written
+    ("O_OrderStatus", "O_TOTALPRICE"),          # names are matched in any case
+    ("`o_orderstatus`", "`o_totalprice`"),      # quoted
+])
+def test_columns_the_input_has_still_upgrade(gem, pivot_column, value_column):
+    result = gem.migrateFrom("DbPivot", _orders_pivot(pivot_column, value_column), ORDERS)
+    assert result["gemVersion"] == 1
+
+
+@pytest.mark.parametrize("pivot_column, aggregate", [
+    ("in0.o_orderstatus", "SUM(in0.o_totalprice)"),    # qualified by the input
+    ('"O_ORDERSTATUS"', "MAX(address.city)"),         # quoted; a field of a struct column
+])
+def test_snowflake_columns_the_input_has_still_upgrade(gem, pivot_column, aggregate):
+    """Snowflake's old gem wrote its columns as they are, so a qualified or struct reference reaches the input."""
+    v1 = {"aggregateExpression": _e(aggregate), "pivotColumn": _e(pivot_column), "pivotColumnValues": [_e("'F'")],
+          "expressions": []}
+    assert gem.migrateFrom("Pivot", v1, ORDERS)["gemVersion"] == 1
+
+
+def test_without_the_inputs_columns_a_missing_column_isnt_judged(gem):
+    """An unconnected input, or one whose schema isn't known yet, gives no columns: the upgrade isn't refused for it."""
+    assert gem.migrateFrom("DbPivot", _orders_pivot("o_status_old", "o_amount_old"), [])["gemVersion"] == 1
