@@ -316,3 +316,61 @@ def test_apply_ignores_the_saved_version(gem, mod):
     # the sandbox passes gemVersion only to an apply that declares it; this one doesn't
     import inspect
     assert "gemVersion" not in inspect.signature(gem.apply).parameters
+
+
+# ------------------------------------------------------------------------------------------ a newly dropped gem
+
+def new_gem_props(gem, mod):
+    """A gem dropped on the canvas, as the backend builds it: the dataclass defaults, then newGemProperties as JSON
+    (Python None arrives as null, which the properties read back as None)."""
+    new_gem = json.loads(json.dumps(mod.DC_NEW_GEM_PROPERTIES))
+    return props(mod, **new_gem)
+
+
+def test_new_gem_cleans_every_column_including_future_ones(gem, mod):
+    p = new_gem_props(gem, mod)
+    # "New input columns" on: excludedColumns a list (empty), columnNames unset
+    assert p.excludedColumns == [] and p.columnNames is None
+    assert json.loads(json.dumps(mod.DC_NEW_GEM_PROPERTIES))["columnNames"] is None
+
+
+@needs_cbp_1_8_88
+def test_new_gem_static_attributes_carry_the_column_default(gem, mod):
+    new_gem = gem.staticAttributesJson()["newGemProperties"]
+    assert new_gem["excludedColumns"] == [] and new_gem["columnNames"] is None
+    # dynamic, with its input split into a table: the columns are read when the model runs
+    assert gem.isDynamicOutput.evaluate(dataclasses.asdict(new_gem_props(gem, mod)))
+
+
+def test_new_gem_writes_the_named_call_over_every_column(gem, mod):
+    code = gem.apply(new_gem_props(gem, mod))
+    params = dict(named_params(code))
+    assert "escapeTextValue" in params
+    assert params["columnNames"] == "[]" and params["excludedColumns"] == "[]"
+    loaded = reload(gem, list(named_params(code)))
+    assert (loaded.columnNames, loaded.excludedColumns) == (None, [])
+    assert gem.apply(loaded) == code
+
+
+def test_new_gem_validates_with_no_column_picked(gem, mod):
+    from prophecy.cb.sql.Component import Component as C
+    comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"),
+             properties=new_gem_props(gem, mod),
+             ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
+    context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
+                         dependencyProjectMacros={})
+    def property_errors(c):
+        return [d for d in gem.validate(context, c) if "component.properties" in str(getattr(d, "path", ""))]
+    assert property_errors(comp) == []
+    # the check is still there: a redesigned gem with nothing picked and no "New input columns" fails it
+    picked_nothing = dataclasses.replace(comp.properties, excludedColumns=None, columnNames=None)
+    assert any("Select at least one column" in d.message
+               for d in property_errors(dataclasses.replace(comp, properties=picked_nothing)))
+
+
+def test_saved_gem_without_excluded_columns_still_cleans_exactly_its_columns(gem, mod):
+    old = props(mod, columnNames=["name"], replaceNullTextFields=True)
+    assert old.excludedColumns is None
+    code = gem.apply(old)
+    assert "escapeTextValue" not in code and "excludedColumns" not in code
+    assert not gem.isDynamicOutput.evaluate(dataclasses.asdict(old)) if HAS_REDESIGN_ATOMS else True

@@ -40,6 +40,10 @@ DC_NEW_GEM_PROPERTIES = {
     "dateEmptyMode": "leave",
     "timeEmptyMode": "leave",
     "trimWhiteSpace": True,
+    # Clean every input column, columns added upstream later too ("New input columns" on in the ColumnSelector):
+    # excludedColumns a list, columnNames None. A saved gem has no excludedColumns and cleans exactly columnNames.
+    "excludedColumns": [],
+    "columnNames": None,
 }
 
 # The properties added with the redesign; any of them set means the gem writes the named form.
