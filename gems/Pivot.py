@@ -879,8 +879,9 @@ class _PivotMigration:
             # a quoted text v1 left as it was (DuckDB / Snowflake "x" is a name, not a string)
             self._refuse_sql_value(code)
         if wraps:
-            # v1 wrote '<value>', which the warehouse reads with its escapes
-            raw = self._string_literal("'" + code + "'", "pivotColumnValues")
+            # v1 wrote '<value>' with the value as saved, spaces included ("East " is not "East"), which the
+            # warehouse reads with its escapes
+            raw = self._string_literal("'" + _v1_text(entry) + "'", "pivotColumnValues")
             if raw is None:
                 self._refuse_sql_value(code)
             # DuckDB dropped the value's name when it added the quotes
