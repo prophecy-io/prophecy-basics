@@ -643,6 +643,20 @@ class Union(MacroSpec):
                               f"The input {labels.get(slug, slug)} has no column {column}.")
             return diagnostics
 
+        dynamic = _setting(props.dynamicColumns, "dynamicColumns") is not False
+
+        # Only columns in every input, and the inputs share none: the macro stops the run ("the inputs have no column
+        # in common"), so say it here. Only when every input's columns are known; a warning when the columns are read
+        # at run time, as the port schemas can be out of date.
+        if keep == KEEP_COMMON and len(known) >= 2 and len(known) == len(order):
+            in_order = [columns[s] for s in known]
+            lined_up = _by_position(in_order, KEEP_COMMON) if match == MATCH_POSITION else _by_name(in_order, KEEP_COMMON)
+            if not lined_up:
+                message = "The inputs have no column in common, so the run stops. Choose All columns under Columns to " \
+                          "keep, or match the columns Manually."
+                (warning if dynamic else error)("ports.inputs", message)
+                return diagnostics
+
         # By name / By position: the columns each input misses
         if on_mismatch in (MISMATCH_WARN, MISMATCH_ERROR) and len(known) >= 2:
             in_order = [columns[s] for s in known]
@@ -664,7 +678,6 @@ class Union(MacroSpec):
                 # columns are read at run time, so that case is a warning.
                 stop = f"The inputs have different columns ({'; '.join(missing)}), so the run stops. To run anyway, " \
                        f"choose Warn and continue or Continue quietly."
-                dynamic = _setting(props.dynamicColumns, "dynamicColumns") is not False
                 if dynamic:
                     warning("ports.inputs", stop)
                 else:
