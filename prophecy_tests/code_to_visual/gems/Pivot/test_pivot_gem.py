@@ -310,3 +310,29 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+def test_validate_refuses_two_rows_with_the_same_output_name(gem, gem_module, monkeypatch):
+    """Rows channel named note beside Rows note gave two output columns named note: the channel values
+    and the Grand total label were lost to readers by name. The name is the alias, else a plain column's own name,
+    compared without case."""
+    import types
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    form = next(f for f in pc.FORMS if f["id"] == "names_filters_calcs")
+
+    def messages(rows):
+        props = gem._properties_from({**form, "rows": rows})
+        return [(d.path, d.message) for d in gem.validate(None, types.SimpleNamespace(properties=props))
+                if d.path.startswith("properties.rows")]
+
+    # the reported case: an alias equal to another Rows column, either order, any case
+    assert messages([pc.x("channel", "note"), pc.x("note")]) == [
+        ("properties.rows[1].alias", "Output column names must be unique: Rows 1 is already named note.")]
+    assert [p for p, _ in messages([pc.x("note"), pc.x("channel", "NOTE")])] == ["properties.rows[1].alias"]
+    # two aliases, and a qualified or quoted column named like an alias
+    assert [p for p, _ in messages([pc.x("channel", "x"), pc.x("note", "x")])] == ["properties.rows[1].alias"]
+    assert [p for p, _ in messages([pc.x("in0.`note`"), pc.x("channel", "note")])] == ["properties.rows[1].alias"]
+    # distinct names, an alias equal to its own column, and unnamed expressions pass
+    assert messages([pc.x("channel", "ch"), pc.x("note")]) == []
+    assert messages([pc.x("note", "note"), pc.x("channel")]) == []
+    assert messages([pc.x("year(d)", "y"), pc.x("lower(note)", "z"), pc.x("note")]) == []

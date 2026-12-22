@@ -246,6 +246,20 @@ class Pivot(MacroSpec):
         return a if isinstance(a, str) and a.strip() else None
 
     @staticmethod
+    def _row_output_name(e, text: str) -> Optional[str]:
+        """The name a Rows field gets in the output: its alias, else a plain column's own name (in0.`a b` -> a b);
+        None for an unnamed expression (the warehouse names it)."""
+        alias = Pivot._alias(e)
+        if alias is not None:
+            return alias.strip()
+        if text == ALL_COLUMNS or not _PLAIN_COLUMN.match(text or ""):
+            return None
+        last = re.search(_PART + r"\s*$", text).group(0).strip()
+        if last.startswith('"') and last.endswith('"'):
+            return last[1:-1].replace('""', '"')
+        return last.strip('`')
+
+    @staticmethod
     def _has_jinja(text) -> bool:
         return isinstance(text, str) and any(j in text for j in _JINJA)
 
@@ -301,6 +315,20 @@ class Pivot(MacroSpec):
             no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
+        else:
+            # the macro names each Rows column by its output name, else a plain column by itself; two Rows with the
+            # same name give two output columns with that name, and readers by name then see only one of them
+            named = {}
+            for i, r in enumerate(rows):
+                name = self._row_output_name(r, row_texts[i])
+                if name is None:
+                    continue
+                key = name.lower()
+                if key in named:
+                    error(f"properties.rows[{i}].alias",
+                          f"Output column names must be unique: Rows {named[key] + 1} is already named {name}.")
+                else:
+                    named[key] = i
 
         columns = list(props.columns or [])
         if not columns:
