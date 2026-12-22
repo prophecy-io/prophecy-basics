@@ -36,7 +36,8 @@ def test_non_ascii_values_keep_their_names():
 
 def test_a_new_value_does_not_move_a_name_to_other_data():
     before = render_all_values(["East", "大阪", "東京"], [pc.calc("sum", "amount")])
-    after = render_all_values(["Ω", "East", "大阪", "東京"], [pc.calc("sum", "amount")])
+    # the report's case: an empty value ('') sorts first and has no letters of its own
+    after = render_all_values(["", "Ω", "East", "大阪", "東京"], [pc.calc("sum", "amount")])
     for value in ["大阪", "東京"]:
         cell = f"region = '{value}' THEN amount END) AS `{value}`"
         assert cell in before and cell in after, (before, after)
@@ -65,6 +66,13 @@ def test_other_characters_are_still_replaced(value, expected):
 
 
 def test_other_warehouses_are_unchanged():
-    for d, expected in [("databricks", "大阪"), ("duckdb", "大阪"), ("snowflake", "大阪")]:
+    for d, alias in [("databricks", " AS `大阪`"), ("duckdb", ' AS "大阪"'), ("snowflake", ' AS "大阪"')]:
         sql = render(d, [["in0"], SCHEMA, [], [pc.fixed("region", "大阪")], [pc.calc("sum", "amount")]])
-        assert expected in sql, (d, sql)
+        assert sql.endswith(alias + " FROM in0") or alias + "," in sql or alias + " " in sql, (d, sql)
+
+
+def test_safe_names_option_stays_ascii():
+    """"Safe names" asks for plain ASCII names, so it still drops non-ASCII letters (unchanged by this fix)."""
+    sql = render("bigquery", [["in0"], SCHEMA, [], [pc.fixed("region", "大阪", "München")],
+                              [pc.calc("sum", "amount")], [], ", ", {"safeNames": True}])
+    assert names(sql) == ["col", "M_nchen"], sql
