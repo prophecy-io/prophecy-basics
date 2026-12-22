@@ -63,6 +63,67 @@ def test_sql(dialect, kw, sql):
     assert render(dialect, args(**kw)) == sql
 
 
+# ---------------------------------------------------------------------------------------------- stacking order
+
+@pytest.mark.parametrize("dialect,kw,sql", [
+    # projections: the stacked-first input (b) is projected onto the first port's (a's) names
+    ("databricks", {"match": "position", "on": "warn"},
+     "SELECT `NAME` AS `id`, `id` AS `Name`, `extra` AS `amt` FROM b\n"
+     "UNION ALL SELECT `id` AS `id`, `Name` AS `Name`, `amt` AS `amt` FROM a"),
+    ("databricks", {},
+     "SELECT `id` AS `id`, `NAME` AS `Name`, NULL AS `amt`, `extra` AS `extra` FROM b\n"
+     "UNION ALL SELECT `id` AS `id`, `Name` AS `Name`, `amt` AS `amt`, NULL AS `extra` FROM a"),
+    # native forms: an empty branch of the first port leads, so the warehouse names the columns after it
+    ("databricks", {"match": "position", "on": "error"},
+     "SELECT * FROM a WHERE 1 = 0\nUNION ALL SELECT * FROM b\nUNION ALL SELECT * FROM a"),
+    ("bigquery", {"match": "position", "on": "error", "preserve": False, "source": "src"},
+     "SELECT *, 'A' AS `src` FROM a WHERE 1 = 0\nUNION DISTINCT SELECT *, 'B\\'s' AS `src` FROM b\n"
+     "UNION DISTINCT SELECT *, 'A' AS `src` FROM a"),
+    ("snowflake", {},
+     "SELECT * FROM a WHERE 1 = 0\nUNION ALL BY NAME SELECT * FROM b\nUNION ALL BY NAME SELECT * FROM a"),
+    ("bigquery", {"keep": "common"},
+     "SELECT * FROM a WHERE 1 = 0\nINNER UNION ALL BY NAME SELECT * FROM b\nINNER UNION ALL BY NAME SELECT * FROM a"),
+])
+def test_stacking_order_keeps_the_first_ports_names(dialect, kw, sql):
+    """The stacking order orders the rows only; the output names come from the inputs in port order."""
+    assert render(dialect, args(stack=["in1"], **kw)) == sql
+    # in port order already: no empty branch
+    assert "WHERE 1 = 0" not in render(dialect, args(stack=["in0", "in1"], **kw))
+
+
+def _ticket_con():
+    """The ticket's inputs, cut down: customer_master_2 has name and city swapped and segment where notes is."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute("CREATE TABLE m1 AS SELECT * FROM (VALUES (1, 'Alice', 'Boston', 'vip')) t(id, name, city, notes)")
+    con.execute("CREATE TABLE m2 AS SELECT * FROM (VALUES (7, 'Miami', 'Ivan', 'retail')) t(id, city, name, segment)")
+    return con
+
+
+@pytest.mark.parametrize("kw", [{"on": "warn"}, {"on": "ignore"}, {"on": "error"}])
+def test_duckdb_by_position_with_in1_stacked_first_keeps_in0_names(kw):
+    """Regression: By position, in1 moved to the top. The columns keep in0's names, so in0's row reads
+    name=Alice city=Boston (it read city=Alice name=Boston under in1's names), and in1's branch comes first."""
+    con = _ticket_con()
+    cols = (["id", "name", "city", "notes"], ["id", "city", "name", "segment"])
+    sql = render("duckdb", args(match="position", stack=["in1"], source="src", relations=("m1", "m2"),
+                                labels=("customer_master", "customer_master_2"), cols=cols, **kw))
+    cur = con.execute(sql)
+    assert [c[0] for c in cur.description] == ["id", "name", "city", "notes", "src"]
+    assert sorted(cur.fetchall()) == [(1, "Alice", "Boston", "vip", "customer_master"),
+                                      (7, "Miami", "Ivan", "retail", "customer_master_2")]
+    assert sql.index("FROM m2") < sql.rindex("FROM m1")  # in1's branch first (a leading empty m1 branch adds no rows)
+
+
+def test_duckdb_by_name_with_in1_stacked_first_keeps_in0_columns():
+    """By name, in1 on top: the native BY NAME form keeps in0's column order and spelling, as the projections do."""
+    con = _con()
+    native = render("duckdb", args(stack=["in1"]))
+    projected = render("databricks", args(stack=["in1"])).replace("`", '"')
+    assert _run(con, native) == _run(con, projected)
+    assert _run(con, native)[0] == ["id", "Name", "amt", "extra"]
+
+
 @pytest.mark.parametrize("dialect,sql", [
     ("databricks", "SELECT `x``y` AS `x``y` FROM a\nUNION ALL SELECT `x``y` AS `x``y` FROM b"),
     ("bigquery", "SELECT `x\\`y` AS `x\\`y` FROM a\nUNION ALL SELECT `x\\`y` AS `x\\`y` FROM b"),
@@ -160,7 +221,7 @@ def _run(con, sql):
      ["(1, 'x', Decimal('1.50'), None)", "(1, 'x', None, None)", "(2, 'y', None, 'e')"]),
     ({"keep": "common", "source": "src"}, ["id", "Name", "src"],
      ["(1, 'x', 'A')", "(1, 'x', 'A')", "(1, 'x', \"B's\")", "(2, 'y', \"B's\")"]),
-    ({"match": "position", "keep": "common", "on": "ignore", "stack": ["in1"]}, ["NAME", "id", "extra"],
+    ({"match": "position", "keep": "common", "on": "ignore", "stack": ["in1"]}, ["id", "Name", "amt"],
      ["('1', 'x', '1.50')", "('1', 'x', '1.50')", "('x', '1', None)", "('y', '2', 'e')"]),
     ({"match": "manual", "mapping": [{"output": "key", "sources": {"in0": "id", "in1": "id"}},
                                      {"output": "label", "sources": {"in0": "Name", "in1": ""}}]},

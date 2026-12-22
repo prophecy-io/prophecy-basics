@@ -469,14 +469,14 @@ class Union(MacroSpec):
 
     @staticmethod
     def _seed_mapping(props, by_position: bool) -> List[ColumnMappingRow]:
-        """Manually's first rows: the By name (or, leaving By position, the By position) result, inputs in stacking
-        order."""
+        """Manually's first rows: the By name (or, leaving By position, the By position) result. Names come from the
+        inputs in port order, as the macro's; the stacking order only orders the rows."""
         columns = Union._columns_by_slug(props)
-        order = _effective_order(list(props.slugs or []), props.setStackOrder, props.stackOrder)
+        slugs = list(props.slugs or [])
         keep = _setting(props.keepColumns, "keepColumns")
-        in_order = [columns.get(s, []) for s in order]
+        in_order = [columns.get(s, []) for s in slugs]
         lined_up = _by_position(in_order, keep) if by_position else _by_name(in_order, keep)
-        return [ColumnMappingRow(output=name, sources={s: sources.get(i, "") for i, s in enumerate(order)})
+        return [ColumnMappingRow(output=name, sources={s: sources.get(i, "") for i, s in enumerate(slugs)})
                 for name, sources in lined_up]
 
     @staticmethod
@@ -796,12 +796,15 @@ class Union(MacroSpec):
                 projections.append([(col(f"`{r['sources'].get(slugs[i], '')}`") if r["sources"].get(slugs[i], "")
                                      else lit(None)).alias(r["output"]) for r in rows])
         else:
-            in_order = [list(df.columns) for df in dfs]
+            # Names and column order come from the inputs in port order, as the macro's; the stacking order only
+            # orders the rows.
+            in_ports = sorted(picked)
+            in_order = [list(frames[i].columns) for i in in_ports]
             lined_up = _by_position(in_order, keep) if match == MATCH_POSITION else _by_name(in_order, keep)
             if on_mismatch == MISMATCH_ERROR:
                 lacking = [] if match == MATCH_POSITION else \
                     [(labels[i], [n for n, s in _by_name(in_order, KEEP_ALL) if k not in s])
-                     for k, i in enumerate(picked)]
+                     for k, i in enumerate(in_ports)]
                 lacking = [(l, m) for l, m in lacking if m]
                 widths = {len(c) for c in in_order}
                 if lacking or (match == MATCH_POSITION and len(widths) > 1):
@@ -809,7 +812,8 @@ class Union(MacroSpec):
                         "the inputs have different numbers of columns"
                     raise Exception(f"Union: {detail}")
             projections = []
-            for k, df in enumerate(dfs):
+            for i in picked:
+                k = in_ports.index(i)
                 projections.append([(col(f"`{sources[k]}`") if k in sources else lit(None)).alias(name)
                                     for name, sources in lined_up])
 

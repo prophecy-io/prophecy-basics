@@ -15,7 +15,8 @@
     - keepColumns: 'all' (missing columns are NULL) | 'common' (only columns every input has). Not used by 'manual'.
     - onMismatch: 'warn' (log the missing columns) | 'ignore' | 'error' (stop the run). Not used by 'manual'.
     - columnMapping (list): 'manual' only: [{'output': name, 'sources': {<slug>: column or ''}}]; '' is NULL.
-    - stackOrder (list): slugs in stacking order; [] = port order. Ports it misses follow in port order.
+    - stackOrder (list): slugs in stacking order; [] = port order. Ports it misses follow in port order. It orders the
+      rows only: output names and column order always come from the inputs in port order (in0 first).
     - preserveDuplicates (bool): true = UNION ALL; false removes duplicate rows (UNION / UNION DISTINCT).
     - sourceColumnName (string): the name of the column holding each row's input label; '' = no such column.
     - dynamicColumns (bool): read each input's columns when the model runs (adapter.get_columns_in_relation on the
@@ -33,7 +34,9 @@
     | position, warn/ignore       | projections (NULL pad for all, truncate for common), everywhere                 |
     | manual                      | projections from columnMapping, everywhere                                      |
     Projections: names match case-insensitively; the first input's columns come first, then new ones in first-seen
-    order with first-seen casing; NULL where an input lacks a column; no casts.
+    order with first-seen casing; NULL where an input lacks a column; no casts. "First" is port order (in0 first),
+    whatever the stacking order: the stacking order only orders the branches. When it puts another input on top, the
+    native forms start with an empty branch of the first port (WHERE 1 = 0), so the warehouse takes the names from it.
 
   Adapter Support:
     - default__ (Databricks), snowflake__, bigquery__, duckdb__ (all render with union_render and a dialect)
@@ -264,14 +267,15 @@
     {%- set check = by_name and onMismatch == 'error' and d != 'bigquery' -%}
     {%- set needs_columns = (not native_by_name and not native_positional) or check -%}
     {%- set columns = [] -%}
+    {#- in port order: output names and column order come from the inputs in port order, not the stacking order -#}
     {%- if needs_columns or (onMismatch == 'warn' and not native_positional) -%}
-        {%- for x in ordered -%}
+        {%- for x in inputs -%}
             {%- do columns.append(prophecy_basics.union_columns(x.index, schemas, dynamicColumns, input_relations)) -%}
         {%- endfor -%}
     {%- endif -%}
     {%- set unknown = [] -%}
     {%- for k in range(columns | length) -%}
-        {%- if columns[k] | length == 0 -%}{%- do unknown.append(ordered[k].label) -%}{%- endif -%}
+        {%- if columns[k] | length == 0 -%}{%- do unknown.append(inputs[k].label) -%}{%- endif -%}
     {%- endfor -%}
     {%- if needs_columns and unknown -%}
         {%- if execute -%}
@@ -287,10 +291,10 @@
 
     {#- what each input lacks (By name: against all columns; By position: its width) -#}
     {%- set problems = [] -%}
-    {%- if columns | length == ordered | length and not unknown and (check or onMismatch == 'warn') -%}
+    {%- if columns | length == inputs | length and not unknown and (check or onMismatch == 'warn') -%}
         {%- if by_name -%}
             {%- set all_columns = prophecy_basics.union_by_name(columns, 'all') -%}
-            {%- for x in ordered -%}
+            {%- for x in inputs -%}
                 {%- set k = loop.index0 -%}
                 {%- set lacks = [] -%}
                 {%- for o in all_columns if k not in o.cols -%}{%- do lacks.append(o.name) -%}{%- endfor -%}
@@ -301,9 +305,9 @@
         {%- else -%}
             {%- set widths = [] -%}
             {%- for cols in columns -%}{%- do widths.append(cols | length) -%}{%- endfor -%}
-            {%- for k in range(ordered | length) -%}
+            {%- for k in range(inputs | length) -%}
                 {%- if widths[k] < widths | max -%}
-                    {%- do problems.append("input '" ~ ordered[k].label ~ "' has " ~ widths[k] ~ ' of ' ~ (widths | max) ~ ' columns') -%}
+                    {%- do problems.append("input '" ~ inputs[k].label ~ "' has " ~ widths[k] ~ ' of ' ~ (widths | max) ~ ' columns') -%}
                 {%- endif -%}
             {%- endfor -%}
         {%- endif -%}
@@ -315,12 +319,15 @@
         {%- do log('Union: the inputs have different columns: ' ~ problems | join('; '), info=true) -%}
     {%- endif -%}
 
-    {#- native forms: the warehouse lines the columns up -#}
+    {#- native forms: the warehouse lines the columns up and names them after the first branch, so when the stacking
+        order puts another input on top, an empty branch of the first port leads (it adds no rows) -#}
     {%- if native_by_name or native_positional -%}
         {%- set branches = [] -%}
-        {%- for x in ordered -%}
+        {%- set leads = [inputs[0]] if ordered[0].index != inputs[0].index else [] -%}
+        {%- for x in leads + ordered -%}
             {%- set extra = (', ' ~ prophecy_basics.union_string(d, x.label) ~ ' AS ' ~ prophecy_basics.union_quote(d, source)) if source != '' else '' -%}
-            {%- do branches.append('SELECT *' ~ extra ~ ' FROM ' ~ x.relation) -%}
+            {%- set empty = ' WHERE 1 = 0' if loop.first and leads else '' -%}
+            {%- do branches.append('SELECT *' ~ extra ~ ' FROM ' ~ x.relation ~ empty) -%}
         {%- endfor -%}
         {%- if native_positional -%}
             {{ return(branches | join('\n' ~ op ~ ' ')) }}
@@ -340,7 +347,7 @@
     {%- endif -%}
     {%- set branches = [] -%}
     {%- for x in ordered -%}
-        {%- set k = loop.index0 -%}
+        {%- set k = x.index -%}
         {%- set items = [] -%}
         {%- for o in outputs -%}
             {%- do items.append((prophecy_basics.union_quote(d, o.cols[k]) if k in o.cols else 'NULL') ~ ' AS ' ~ prophecy_basics.union_quote(d, o.name)) -%}
