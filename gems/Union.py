@@ -596,7 +596,8 @@ class Union(MacroSpec):
                 error("ports.inputs", f"The input {text} has a name with Jinja ({{{{, {{% or {{#}}); rename it.")
                 break
 
-        order = _effective_order(list(props.slugs or []), props.setStackOrder, props.stackOrder)
+        # port order, as the macro reads the inputs: the stacking order doesn't change the columns
+        order = list(props.slugs or [])
         columns = self._columns_by_slug(props)
         labels = dict(zip(props.slugs or [], props.labels or []))
         known = [s for s in order if columns.get(s)]
