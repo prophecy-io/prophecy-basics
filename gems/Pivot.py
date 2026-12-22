@@ -322,14 +322,15 @@ class Pivot(MacroSpec):
             named = {}
             for i, r in enumerate(rows):
                 name = self._row_output_name(r, row_texts[i])
-                if name is None:
-                    continue
-                key = name.lower()
-                if key in named:
+                if name is not None:
+                    named.setdefault(name.lower(), []).append(i)
+            for clash in (ix for ix in named.values() if len(ix) > 1):
+                name = self._row_output_name(rows[clash[0]], row_texts[clash[0]])
+                listed = ", ".join(str(i + 1) for i in clash[:-1]) + f" and {clash[-1] + 1}"
+                for i in clash:
                     error(f"properties.rows[{i}].alias",
-                          f"Output column names must be unique: Rows {named[key] + 1} is already named {name}.")
-                else:
-                    named[key] = i
+                          f"Output column names must be unique: Rows {listed} are "
+                          f"{'both' if len(clash) == 2 else 'all'} named {name}.")
 
         columns = list(props.columns or [])
         if not columns:

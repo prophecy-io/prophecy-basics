@@ -326,12 +326,16 @@ def test_validate_refuses_two_rows_with_the_same_output_name(gem, gem_module, mo
                 if d.path.startswith("properties.rows")]
 
     # the reported case: an alias equal to another Rows column, either order, any case
+    both = ["properties.rows[0].alias", "properties.rows[1].alias"]
     assert messages([pc.x("channel", "note"), pc.x("note")]) == [
-        ("properties.rows[1].alias", "Output column names must be unique: Rows 1 is already named note.")]
-    assert [p for p, _ in messages([pc.x("note"), pc.x("channel", "NOTE")])] == ["properties.rows[1].alias"]
+        (path, "Output column names must be unique: Rows 1 and 2 are both named note.") for path in both]
+    assert [p for p, _ in messages([pc.x("note"), pc.x("channel", "NOTE")])] == both
+    # three of a kind, and a row in between that doesn't clash
+    assert [m for _, m in messages([pc.x("a", "x"), pc.x("b"), pc.x("c", "x"), pc.x("d", "X")])] == [
+        "Output column names must be unique: Rows 1, 3 and 4 are all named x."] * 3
     # two aliases, and a quoted column named like an alias
-    assert [p for p, _ in messages([pc.x("channel", "x"), pc.x("note", "x")])] == ["properties.rows[1].alias"]
-    assert [p for p, _ in messages([pc.x("`note`"), pc.x("channel", "note")])] == ["properties.rows[1].alias"]
+    assert [p for p, _ in messages([pc.x("channel", "x"), pc.x("note", "x")])] == both
+    assert [p for p, _ in messages([pc.x("`note`"), pc.x("channel", "note")])] == both
     # the macro names an unaliased qualified column after its whole text (in0.note), so it doesn't clash with note
     assert messages([pc.x("in0.note"), pc.x("note")]) == []
     # distinct names, an alias equal to its own column, and unnamed expressions pass
