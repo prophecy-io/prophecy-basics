@@ -91,8 +91,8 @@ def test_stacking_order_keeps_the_first_ports_names(dialect, kw, sql):
     assert "WHERE 1 = 0" not in render(dialect, args(stack=["in0", "in1"], **kw))
 
 
-def _ticket_con():
-    """The ticket's inputs, cut down: customer_master_2 has name and city swapped and segment where notes is."""
+def _swapped_con():
+    """Two inputs whose second has name and city swapped, and segment where the first has notes."""
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect()
     con.execute("CREATE TABLE m1 AS SELECT * FROM (VALUES (1, 'Alice', 'Boston', 'vip')) t(id, name, city, notes)")
@@ -104,7 +104,7 @@ def _ticket_con():
 def test_duckdb_by_position_with_in1_stacked_first_keeps_in0_names(kw):
     """Regression: By position, in1 moved to the top. The columns keep in0's names, so in0's row reads
     name=Alice city=Boston (it read city=Alice name=Boston under in1's names), and in1's branch comes first."""
-    con = _ticket_con()
+    con = _swapped_con()
     cols = (["id", "name", "city", "notes"], ["id", "city", "name", "segment"])
     sql = render("duckdb", args(match="position", stack=["in1"], source="src", relations=("m1", "m2"),
                                 labels=("customer_master", "customer_master_2"), cols=cols, **kw))
