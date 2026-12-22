@@ -315,8 +315,8 @@ def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
 # ------------------------------------------------------------------------------------- code view edits it can't read
 
 def _two_named_values(gem):
-    """The ticket's gem: Rows channel, Columns region (all values), Values Sum of order_amount as amt and Sum of
-    units as u; its arguments as the gem writes them into the code."""
+    """Rows channel, Columns region (all values), Values Sum of order_amount as amt and Sum of units as u; its
+    arguments as the gem writes them into the code."""
     def e(text):
         return {"expression": {"expression": text}}
     props = gem._properties_from({
