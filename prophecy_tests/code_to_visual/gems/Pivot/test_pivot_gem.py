@@ -313,11 +313,11 @@ def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
 
 
 ORDERS = [["o_orderkey", "Long"], ["o_orderstatus", "String"], ["o_totalprice", "Decimal(18,2)"],
-          ["o_orderpriority", "String"], ["address", "Struct"]]
+          ["o_orderpriority", "String"], ["address", "Struct"], ["order", "String"], ["we\"ird", "Double"]]
 
 
 def _orders_pivot(pivot_column, value_column):
-    """The ticket's legacy Pivot, as code view saves SELECT * FROM (...) PIVOT (SUM(<value>) AS total FOR <pivot> IN
+    """A legacy Pivot as code view saves SELECT * FROM (...) PIVOT (SUM(<value>) AS total FOR <pivot> IN
     ('F', 'O'))."""
     return {"aggregateFunctions": [_e("SUM", "total")], "valueColumn": _e(value_column),
             "pivotColumn": _e(pivot_column), "pivotColumnValues": [_e("'F'"), _e("'O'")],
@@ -352,15 +352,22 @@ def test_snowflake_columns_the_input_doesnt_have_are_refused(gem_module):
     ("o_orderstatus", "o_totalprice"),          # as written
     ("O_OrderStatus", "O_TOTALPRICE"),          # names are matched in any case
     ("`o_orderstatus`", "`o_totalprice`"),      # quoted
+    ("order", 'we"ird'),                        # a keyword; a quote in the name
 ])
-def test_columns_the_input_has_still_upgrade(gem, pivot_column, value_column):
-    result = gem.migrateFrom("DbPivot", _orders_pivot(pivot_column, value_column), ORDERS)
+@pytest.mark.parametrize("component", ["DbPivot", "BQPivot", "DuckDBPivot"])
+def test_columns_the_input_has_still_upgrade(gem, component, pivot_column, value_column):
+    if component == "DuckDBPivot" and "`" in value_column:
+        pytest.skip("DuckDB quotes names with \" : the old gem wrote `o_totalprice` as a name with backticks in it")
+    result = gem.migrateFrom(component, _orders_pivot(pivot_column, value_column), ORDERS)
     assert result["gemVersion"] == 1
 
 
 @pytest.mark.parametrize("pivot_column, aggregate", [
     ("in0.o_orderstatus", "SUM(in0.o_totalprice)"),    # qualified by the input
     ('"O_ORDERSTATUS"', "MAX(address.city)"),         # quoted; a field of a struct column
+    ("o_orderstatus", "COUNT(DISTINCT o_totalprice)"),
+    ("o_orderstatus", "LISTAGG(o_orderpriority, ', ')"),
+    ("o_orderstatus", "MEDIAN(o_totalprice)"),       # another function of one column
 ])
 def test_snowflake_columns_the_input_has_still_upgrade(gem, pivot_column, aggregate):
     """Snowflake's old gem wrote its columns as they are, so a qualified or struct reference reaches the input."""
@@ -372,3 +379,8 @@ def test_snowflake_columns_the_input_has_still_upgrade(gem, pivot_column, aggreg
 def test_without_the_inputs_columns_a_missing_column_isnt_judged(gem):
     """An unconnected input, or one whose schema isn't known yet, gives no columns: the upgrade isn't refused for it."""
     assert gem.migrateFrom("DbPivot", _orders_pivot("o_status_old", "o_amount_old"), [])["gemVersion"] == 1
+
+
+def test_an_unfinished_pivot_is_still_called_unfinished_when_its_value_column_is_missing(gem_module):
+    unfinished = dict(_orders_pivot("o_orderstatus", "o_amount_old"), pivotColumnValues=[])
+    assert _refusal(gem_module, "DbPivot", unfinished, ORDERS).code == "incomplete"

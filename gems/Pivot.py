@@ -1055,10 +1055,10 @@ class _PivotMigration:
             self._incomplete("value column")
         if not values:
             self._incomplete("aggregate function")
-        self._check_on_input(value_column, "value column", "valueColumn")
         has_concat = any(v["calculation"] == "concat" for v in values)
         rows = self._rows_naming(self._group_rows())
         columns = self._pivot_columns()
+        self._check_on_input(value_column, "value column", "valueColumn")
         return self._props(rows, columns, values, self._separator() if has_concat else ", ")
 
     # ---------------------------------------------------------------------------------- Snowflake
@@ -1112,8 +1112,9 @@ class _PivotMigration:
         if aggregate is None or not _text_of(aggregate):
             self._incomplete("aggregate expression")
         value, separator = self._snowflake_value(aggregate)
+        columns = self._pivot_columns()
         self._check_on_input(value["column"], "value column", "aggregateExpression")
-        return self._props([_expr(ALL_COLUMNS)], self._pivot_columns(), [value],
+        return self._props([_expr(ALL_COLUMNS)], columns, [value],
                            separator if separator is not None else ", ")
 
     # ---------------------------------------------------------------------------------- native Pivot v2 (copied)
