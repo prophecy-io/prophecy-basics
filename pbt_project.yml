@@ -159,6 +159,39 @@ sqlMacros:
       - macros/macros.yml
       - gems/XMLParse.py
     createdAt: '2024-11-28 04:59:45'
+  .prophecy/metadata/sqlmacros/RefCleanse:
+    name: RefCleanse
+    macroType: query
+    description: null
+    author: killari.ramprasad@prophecy.io
+    files:
+      - macros/RefCleanse.sql
+      - .prophecy/ide/macros/RefCleanse.json
+      - macros/macros.yml
+      - gems/RefCleanse.py
+    createdAt: '2026-12-14 16:30:00'
+  .prophecy/metadata/sqlmacros/RefKeywordCleanse:
+    name: RefKeywordCleanse
+    macroType: query
+    description: null
+    author: killari.ramprasad@prophecy.io
+    files:
+      - macros/RefKeywordCleanse.sql
+      - .prophecy/ide/macros/RefKeywordCleanse.json
+      - macros/macros.yml
+      - gems/RefKeywordCleanse.py
+    createdAt: '2026-12-15 20:00:00'
+  .prophecy/metadata/sqlmacros/RefOldCleanse:
+    name: RefOldCleanse
+    macroType: query
+    description: null
+    author: killari.ramprasad@prophecy.io
+    files:
+      - macros/RefOldCleanse.sql
+      - .prophecy/ide/macros/RefOldCleanse.json
+      - macros/macros.yml
+      - gems/RefOldCleanse.py
+    createdAt: '2026-12-14 16:30:00'
   .prophecy/metadata/sqlmacros/ToDo:
     name: ToDo
     macroType: query
