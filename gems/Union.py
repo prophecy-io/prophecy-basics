@@ -600,6 +600,15 @@ class Union(MacroSpec):
         columns = self._columns_by_slug(props)
         labels = dict(zip(props.slugs or [], props.labels or []))
         known = [s for s in order if columns.get(s)]
+        # wired inputs whose port schema is empty (the upstream gem failed or hasn't run): with the columns read from
+        # the ports, the run can't line them up, so say which input it is rather than leave only the generic message
+        wired = {c.targetPort for c in context.graph.connections if c.target in (None, component.id)}
+        slug_wired = {p.slug for p in component.ports.inputs if p.id in wired}
+        unknown = [s for s in order if s in slug_wired and not columns.get(s)]
+        unknown_names = "', '".join(labels.get(s, s) for s in unknown)
+        if unknown and match != MATCH_MANUAL and _setting(props.dynamicColumns, "dynamicColumns") is False:
+            warning("ports.inputs", f"Union: the columns of input '{unknown_names}' are unknown. Run the upstream gem "
+                                    f"so its columns are known, or turn on Read columns when the pipeline runs.")
 
         # source column
         if _setting(props.addSourceColumn, "addSourceColumn"):
@@ -671,8 +680,9 @@ class Union(MacroSpec):
                     error("ports.inputs", stop)
             elif missing:
                 then = "are dropped" if keep == KEEP_COMMON else "are left empty"
+                skipped = f" Input '{unknown_names}' is not compared: its columns are unknown." if unknown else ""
                 warning("ports.inputs", f"The inputs have different columns ({'; '.join(missing)}). "
-                                        f"Missing columns {then}.")
+                                        f"Missing columns {then}.{skipped}")
 
         # names that differ only in case: Snowflake keeps quoted names apart when it unions by name
         if match == MATCH_NAME and len(known) >= 2:

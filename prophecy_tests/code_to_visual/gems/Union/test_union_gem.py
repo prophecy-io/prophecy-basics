@@ -474,6 +474,40 @@ def test_validate_stop_the_run_names_the_inputs(gem, mod):
     assert not any("so the run stops" in m for m in messages(ds, "Error") + messages(ds, "Warning"))
 
 
+def test_validate_names_an_input_with_unknown_columns(gem, mod):
+    # UNI-19: an upstream gem whose SQL fails leaves its port without a schema. With the columns read from the ports,
+    # the gem names that input, and the different-columns warning says it was left out of the comparison.
+    broken = INPUTS + [("in2", "gpd2_data", None)]
+    ds = diagnostics(gem, mod, broken, dynamicColumns=False)
+    unknown = [m for m in messages(ds, "Warning") if "are unknown" in m]
+    assert unknown and unknown[0].startswith("Union: the columns of input 'gpd2_data' are unknown."), ds
+    assert "Read columns when the pipeline runs" in unknown[0]
+    mismatch = [m for m in messages(ds, "Warning") if "different columns" in m]
+    assert len(mismatch) == 1 and "Input 'gpd2_data' is not compared: its columns are unknown." in mismatch[0]
+
+    # columns read when the pipeline runs: the run reads them, so no warning about the input itself
+    ds = diagnostics(gem, mod, broken, dynamicColumns=True)
+    assert not any(m.startswith("Union: the columns of input") for m in messages(ds, "Warning")), ds
+
+    # an empty schema reads the same as none
+    ds = diagnostics(gem, mod, INPUTS + [("in2", "gpd2_data", [])], dynamicColumns=False)
+    assert any("input 'gpd2_data' are unknown" in m for m in messages(ds, "Warning")), ds
+
+    # every input known: no such warning
+    ds = diagnostics(gem, mod, INPUTS, dynamicColumns=False)
+    assert not any("are unknown" in m for m in messages(ds, "Warning")), ds
+
+
+def test_validate_unwired_input_is_not_called_unknown(gem, mod):
+    # a port with nothing connected gets the platform's "connect the input port" message, not this one
+    comp, context = component(gem, mod, INPUTS + [("in2", "in2", None)])
+    context = dataclasses.replace(context, graph=dataclasses.replace(
+        context.graph, connections=[c for c in context.graph.connections if c.targetPort != "p2"]))
+    comp = gem.onChange(context, comp, comp)
+    comp = comp.bindProperties(dataclasses.replace(comp.properties, dynamicColumns=False))
+    assert not any("are unknown" in d.message for d in gem.validate(context, comp))
+
+
 def test_validate_case_only_differences(gem, mod):
     ds = diagnostics(gem, mod, INPUTS, onMismatch="ignore")
     assert any("differ only in case (Name / NAME)" in m for m in messages(ds, "Warning"))
