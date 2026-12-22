@@ -320,6 +320,18 @@
     {{ return('_' ~ s if s[0] in '0123456789' else s) }}
 {%- endmacro %}
 
+{#- A value's part of a BigQuery Automatic name: like pivot_safe_name, but letters and digits of every script are
+    kept, since BigQuery stores them in column names and its native PIVOT names a cell 大阪 or München, not col or
+    M_nchen. Other characters (spaces, punctuation, symbols, combining marks) still become one '_'. -#}
+{% macro pivot_bq_safe_name(n) -%}
+    {%- set s = modules.re.sub('\\W+', '_', n ~ '') -%}
+    {%- set s = modules.re.sub('_+', '_', s) -%}
+    {%- if s.startswith('_') -%}{%- set s = s[1:] -%}{%- endif -%}
+    {%- if s.endswith('_') -%}{%- set s = s[:-1] -%}{%- endif -%}
+    {%- if s == '' -%}{%- set s = 'col' -%}{%- endif -%}
+    {{ return('_' ~ s if s[0] in '0123456789' else s) }}
+{%- endmacro %}
+
 {#- A name the warehouse can store: each run of characters it can't store in a column name (Delta without column
     mapping, BigQuery) becomes one '_' (together with a '_' right next to it), and a '_' that only stands for such characters at the start or end is left out,
     so active_sum(amount) is active_sum_amount. A name with none of them is returned as it is. -#}
@@ -398,7 +410,7 @@
         {%- endif -%}
         {{ return(w ~ '_' ~ suffix) }}
     {%- elif d == 'bigquery' -%}
-        {%- set bq = prophecy_basics.pivot_safe_name(joined) -%}
+        {%- set bq = prophecy_basics.pivot_bq_safe_name(joined) -%}
         {%- if single and calc_alias is none -%}
             {{ return(bq) }}
         {%- endif -%}
