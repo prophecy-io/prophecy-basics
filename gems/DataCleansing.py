@@ -504,8 +504,18 @@ class DataCleansing(MacroSpec):
         try:
             dt.datetime.strptime(date_string, str_format)
             return True
-        except ValueError:
+        except (TypeError, ValueError):  # None or not a string: not a date
             return False
+
+    @staticmethod
+    def _bad_value_message(value, kind, layout, example) -> str:
+        # "'abc' is not a valid date. Enter it as YYYY-MM-DD, e.g. 1970-01-01."; an empty box asks for a value
+        text = "" if value is None else str(value)
+        if not text.strip():
+            return f"Enter the {kind} that replaces NULL, as {layout} (e.g. {example})."
+        if len(text) > 40:
+            text = text[:40] + "…"
+        return f"'{text}' is not a valid {kind}. Enter it as {layout}, e.g. {example}."
 
     @staticmethod
     def _is_number(value) -> bool:
@@ -539,13 +549,14 @@ class DataCleansing(MacroSpec):
                 )
 
         props = component.properties
+        # On the value box's own property, so the dialog marks the box (both dialogs bind it), and naming the value
         if dc_effective_date_mode(props) == "nullToCustom" and not self.is_valid_date(
             props.replaceNullDateWith, "%Y-%m-%d"
         ):
             diagnostics.append(
                 Diagnostic(
-                    "component.properties.replaceNullDateFields",
-                    "Enter a valid date in YYYY-MM-DD format (e.g., 1970-01-01).",
+                    "component.properties.replaceNullDateWith",
+                    self._bad_value_message(props.replaceNullDateWith, "date", "YYYY-MM-DD", "1970-01-01"),
                     SeverityLevelEnum.Error,
                 )
             )
@@ -557,8 +568,9 @@ class DataCleansing(MacroSpec):
         ):
             diagnostics.append(
                 Diagnostic(
-                    "component.properties.replaceNullTimeFields",
-                    "Enter a valid timestamp in YYYY-MM-DD HH:MM:SS format (e.g., 1970-01-01 00:00:00).",
+                    "component.properties.replaceNullTimeWith",
+                    self._bad_value_message(props.replaceNullTimeWith, "timestamp", "YYYY-MM-DD HH:MM:SS",
+                                            "1970-01-01 00:00:00"),
                     SeverityLevelEnum.Error,
                 )
             )
