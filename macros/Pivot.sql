@@ -12,7 +12,7 @@
       It gives the type of each pivot / filter column (how values are written) and the columns of Rows `*`.
     - rows (list): Rows, [{'expression': {'expression': '<sql>'}, 'alias': ..}]; [`*`] = every other input column.
     - columns (list): Columns fields, [{'column': <expr>, 'valuesMode': 'all' | 'fixed', 'values': [<expr>]}].
-      Values are raw ('Q1', not "'Q1'"); a value's alias is its output name.
+      Values are raw ('Q1', not "'Q1'"); a value's alias is its output name. An empty value ('') is named empty.
     - values (list): calculations, [{'calculation': 'sum', 'column': <expr>, 'expression': <expr, custom>, 'alias': ..}].
     - filters (list): [{'column': <expr>, 'values': ['raw', ..]}]: keep rows whose column is one of the values.
     - separator (string): the separator of concat.
@@ -553,6 +553,10 @@
     {%- set lits = [] -%}
     {%- for pv in pc.get('values') -%}
         {%- set raw = prophecy_basics.pivot_txt(pv) -%}
+        {#- native PIVOT names an empty value's column with no name: the conditional form names it empty -#}
+        {%- if raw == '' and prophecy_basics.pivot_alias(pv) is none and d != 'snowflake' -%}
+            {{ return(none) }}
+        {%- endif -%}
         {#- dates and timestamps as the old gem wrote them: a string the warehouse compares with the column -#}
         {%- set lit = prophecy_basics.pivot_literal(d, 'text' if kind in ['date', 'timestamp', 'datetime'] else kind, raw) -%}
         {%- set a = prophecy_basics.pivot_alias(pv) -%}
@@ -866,8 +870,9 @@
         {%- set labels = [] -%}
         {%- set aliases = [] -%}
         {%- for item in ordered -%}
-            {%- do value_names.append(item.alias if item.alias is not none else item.raw) -%}
-            {%- do labels.append(item.label) -%}
+            {#- an empty value ('') has no name of its own: its column is named empty -#}
+            {%- do value_names.append(item.alias if item.alias is not none else (item.raw if item.raw != '' else 'empty')) -%}
+            {%- do labels.append(item.label if item.label != '' else 'empty') -%}
             {%- do aliases.append(item.alias) -%}
         {%- endfor -%}
         {%- set condition = conditions[loop.index0] -%}
