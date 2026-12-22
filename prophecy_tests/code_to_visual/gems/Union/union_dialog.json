@@ -223,44 +223,58 @@
                               }
                             },
                             {
-                              "id": "123",
-                              "kind": "Layouts.Stack",
+                              "id": "124",
+                              "kind": "Condition",
                               "properties": {
-                                "gap": "0",
-                                "style": {
-                                  "flex": "0 1 calc((900px - 100%) * 999)",
-                                  "minWidth": "fit-content",
-                                  "maxWidth": "100%"
-                                }
-                              },
-                              "contains": [
-                                {
-                                  "id": "121",
-                                  "kind": "Atoms.ToggleGroup",
-                                  "properties": {
-                                    "title": "If the inputs have different columns",
-                                    "value": "${component.properties.onMismatch}",
-                                    "options": [
-                                      {
-                                        "label": "Warn and continue",
-                                        "value": "warn",
-                                        "description": "The run continues and a warning lists the columns that are missing somewhere."
-                                      },
-                                      {
-                                        "label": "Continue quietly",
-                                        "value": "ignore",
-                                        "description": "The run continues without a warning."
-                                      },
-                                      {
-                                        "label": "Stop the run",
-                                        "value": "error",
-                                        "description": "The run stops with an error listing the missing columns."
+                                "title": "Condition",
+                                "type": "Ternary",
+                                "operator": "NotEqual",
+                                "test_left": "${component.properties.columnMatch}",
+                                "test_right": "manual",
+                                "consequent": [
+                                  {
+                                    "id": "123",
+                                    "kind": "Layouts.Stack",
+                                    "properties": {
+                                      "gap": "0",
+                                      "style": {
+                                        "flex": "0 1 calc((900px - 100%) * 999)",
+                                        "minWidth": "fit-content",
+                                        "maxWidth": "100%"
                                       }
-                                    ],
-                                    "defaultValue": "warn"
+                                    },
+                                    "contains": [
+                                      {
+                                        "id": "121",
+                                        "kind": "Atoms.ToggleGroup",
+                                        "properties": {
+                                          "title": "If the inputs have different columns",
+                                          "value": "${component.properties.onMismatch}",
+                                          "options": [
+                                            {
+                                              "label": "Warn and continue",
+                                              "value": "warn",
+                                              "description": "The run continues and a warning lists the columns that are missing somewhere."
+                                            },
+                                            {
+                                              "label": "Continue quietly",
+                                              "value": "ignore",
+                                              "description": "The run continues without a warning."
+                                            },
+                                            {
+                                              "label": "Stop the run",
+                                              "value": "error",
+                                              "description": "The run stops with an error listing the missing columns."
+                                            }
+                                          ],
+                                          "defaultValue": "warn"
+                                        }
+                                      }
+                                    ]
                                   }
-                                }
-                              ]
+                                ],
+                                "alternate": []
+                              }
                             }
                           ]
                         },

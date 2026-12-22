@@ -82,6 +82,17 @@ def test_by_name_stop_the_run(dialect):
     assert "BY NAME" in same if dialect != "databricks" else "`AMT` AS `amt`" in same
 
 
+@pytest.mark.parametrize("dialect", ["databricks", "bigquery", "snowflake", "duckdb"])
+def test_manual_does_not_read_on_mismatch(dialect):
+    """Manually outputs the mapped columns only, so onMismatch is not read there (the dialog hides it): the same SQL
+    and no log for every value, even with inputs whose columns differ."""
+    mapping = [{"output": "id", "sources": {"in0": "id", "in1": "id"}}]
+    logs = []
+    sql = {on: render(dialect, args(match="manual", on=on, mapping=mapping), logs=logs)
+           for on in ("warn", "ignore", "error")}
+    assert len(set(sql.values())) == 1 and logs == []
+
+
 def test_warn_logs_the_missing_columns():
     logs = []
     render("snowflake", args(), logs=logs)

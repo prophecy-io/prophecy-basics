@@ -93,6 +93,43 @@ def test_dialog_is_the_frontend_spec(gem):
     assert _without_ids(gem.dialog().json()) == _without_ids(expected)
 
 
+def _shown_only_when(node, prop, path=()):
+    """The (operator, right side) of every Condition on the way from the dialog's root to the control bound to prop,
+    with the branch it sits in (consequent or alternate)."""
+    if isinstance(node, dict):
+        bound = [v for v in (node.get("properties") or {}).values() if v == "${component.properties.%s}" % prop]
+        if bound and node.get("kind", "").startswith("Atoms."):
+            return list(path)
+        for k, v in node.items():
+            here = path
+            if node.get("kind") == "Condition" and k == "properties":
+                for branch in ("consequent", "alternate"):
+                    found = _shown_only_when(v.get(branch), prop, path + ((v.get("operator"), v.get("test_left"),
+                                                                           v.get("test_right"), branch),))
+                    if found is not None:
+                        return found
+                continue
+            found = _shown_only_when(v, prop, here)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for v in node:
+            found = _shown_only_when(v, prop, path)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.parametrize("prop", ["keepColumns", "onMismatch", "dynamicColumns"])
+def test_settings_manually_ignores_are_hidden_in_manually(gem, prop):
+    """Manually builds its output only from the mapping, so the macro never reads Columns to keep, If the inputs have
+    different columns or Read columns when the pipeline runs there: the dialog hides all three in Manually rather
+    than offer a choice (such as Stop the run) that does nothing."""
+    path = _shown_only_when(gem.dialog().json(), prop)
+    match = "${component.properties.columnMatch}"
+    assert ("NotEqual", match, "manual", "consequent") in path or ("Equal", match, "manual", "alternate") in path, path
+
+
 _BOUND_KEY = {"Atoms.ToggleGroup": "value", "Atoms.Switch": "checked", "Atoms.TextBox": "value"}
 
 
