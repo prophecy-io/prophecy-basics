@@ -681,7 +681,10 @@ def _pivot_kind(fields: list, column: str) -> str:
     candidates = [name] + ([unquote(name.split(".")[-1])] if "." in name else [])
     found = None
     for c in candidates:
-        found = next((f for f in fields if f[0].lower() == c.lower()), None)
+        for f in fields:
+            if f[0].lower() == c.lower():
+                found = f
+                break
         if found is not None:
             break
     t = (found[1] if found is not None else "").strip().lower()

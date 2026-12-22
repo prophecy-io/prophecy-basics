@@ -16,6 +16,9 @@ that fails takes the whole package out of the palette. The shapes it rejects:
 5. A dataclass field typed with an Optional nested inside an Optional (Optional[List[Optional[str]]]): the field gets
    no property kind and the parser fails with "None.get" (PyPropertiesSpecParser), so the gem is left out of the
    palette ("Gem not found"). Use Optional[List[str]], or List[Optional[str]] = field(default_factory=list).
+6. A generator expression in its own parentheses ((x for x in y), next((x for x in y), None)): "in expected or >>
+   expected" at `for`. A generator is read only as the sole argument of a call (any(x for x in y)); use a loop or a
+   list comprehension instead.
 
 Rule 1 is stricter than Prophecy's parser, which only fails when the line is long enough to be split.
 """
@@ -175,6 +178,33 @@ def test_dataclass_fields_prophecy_can_read(gem):
         f"field(default_factory=list) or field(default_factory=lambda: X())): {bad}")
 
 
+def _parenthesized_generators(path):
+    """(line, function) of every generator expression that is not the sole argument of a call."""
+    tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
+    sole = {id(n.args[0]) for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and len(n.args) == 1 and not n.keywords and isinstance(n.args[0], ast.GeneratorExp)}
+    found = []
+
+    def visit(node, function):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        if isinstance(node, ast.GeneratorExp) and id(node) not in sole:
+            found.append((node.lineno, function))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(tree, None)
+    return found
+
+
+@pytest.mark.parametrize("gem", _gem_files())
+def test_no_parenthesized_generators(gem):
+    bad = _parenthesized_generators(os.path.join(GEMS_DIR, gem))
+    assert not bad, (
+        f"{gem}: a generator expression that is not the sole argument of a call, which Prophecy's gem parser rejects "
+        f"(use a loop or a list comprehension): {bad}")
+
+
 def test_rules_catch_the_shapes_that_broke_union_and_pivot(tmp_path):
     (tmp_path / "Bad.py").write_text(
         "def apply(rs):\n"
@@ -202,3 +232,8 @@ def test_rules_catch_the_shapes_that_broke_union_and_pivot(tmp_path):
     assert _init_with_other_statements(str(tmp_path / "Bad2.py")) == [(3, "Refused")]
     assert _unsupported_dataclass_fields(str(tmp_path / "Bad2.py")) == [
         (8, "sources", "Dict"), (9, "out", "default_factory"), (10, "_inputRelations", "Optional in Optional")]
+    (tmp_path / "Bad3.py").write_text(
+        "def find(fields, c):\n"
+        "    ok = any(f == c for f in fields)\n"
+        "    return next((f for f in fields if f == c), None), ok\n")
+    assert _parenthesized_generators(str(tmp_path / "Bad3.py")) == [(3, "find")]
