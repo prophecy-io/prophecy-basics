@@ -463,10 +463,8 @@ class Pivot(MacroSpec):
     @staticmethod
     def _literal(raw, default, name: str = "argument"):
         """A macro argument's source text as a Python value: apply writes Python literals; JSON is read too. A missing
-        or empty argument is the default. Text that is none of these (a Jinja expression such as var('p') written
-        inside it in code view) raises ValueError: reading it as the default would show the gem's settings as empty
-        and the next visual edit would write them out of the code. Raising makes Prophecy keep the call as written
-        (as a generic macro gem) instead."""
+        or empty argument is the default; other text (e.g. var('p') inside it) raises ValueError, so the call is kept
+        as written (a generic macro gem) rather than read as empty."""
         if raw is None:
             return default
         if not isinstance(raw, str):
