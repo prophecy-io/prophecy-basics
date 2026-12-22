@@ -486,9 +486,13 @@
     {{- return(prophecy_basics.gem_config_error("Pivot: the calculation '" ~ calc ~ "' isn't available for this warehouse.")) -}}
 {%- endmacro %}
 
-{% macro pivot_empty_cell(d, output, v, code, text) -%}
+{#- kind: the input column's kind when the cell keeps its type (Min, Max, First, Last), else none. Show 0 leaves
+    date, time and boolean cells empty: 0 isn't a value of their type (COALESCE(<date>, 0) fails to resolve). -#}
+{% macro pivot_empty_cell(d, output, v, code, text, kind=none) -%}
     {%- set mode = output.get('emptyCells') or '' -%}
-    {%- if mode == 'zero' and v.get('calculation') == 'concat' -%}
+    {%- if mode == 'zero' and kind in ['date', 'timestamp', 'datetime', 'boolean'] -%}
+        {{ return(code) }}
+    {%- elif mode == 'zero' and v.get('calculation') == 'concat' -%}
         {{ return('COALESCE(NULLIF(' ~ code ~ ", ''), " ~ prophecy_basics.pivot_string(d, '0') ~ ')') }}
     {%- elif mode == 'zero' and text -%}
         {{ return('COALESCE(' ~ code ~ ', ' ~ prophecy_basics.pivot_string(d, '0') ~ ')') }}
@@ -889,14 +893,15 @@
             {%- endfor -%}
             {%- do seen.append(unique.name | lower) -%}
             {%- set code = prophecy_basics.pivot_cell(d, v, separator, condition, any_cell, partition) -%}
-            {%- set text = v.get('calculation') in ['min', 'max', 'first', 'last']
-                and prophecy_basics.pivot_kind(schema, prophecy_basics.pivot_txt(v.get('column'))) == 'text' -%}
+            {%- set kept_kind = prophecy_basics.pivot_kind(schema, prophecy_basics.pivot_txt(v.get('column')))
+                if v.get('calculation') in ['min', 'max', 'first', 'last'] else none -%}
+            {%- set text = kept_kind == 'text' -%}
             {%- if d == 'snowflake' and column_names == '' and not native_names -%}
                 {%- set written = prophecy_basics.pivot_snowflake_cell_name(unique.name) -%}
             {%- else -%}
                 {%- set written = prophecy_basics.pivot_quote(d, unique.name) -%}
             {%- endif -%}
-            {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text) ~ ' AS ' ~ written) -%}
+            {%- do cells.append(prophecy_basics.pivot_empty_cell(d, output, v, code, text, kept_kind) ~ ' AS ' ~ written) -%}
         {%- endfor -%}
     {%- endfor -%}
 
