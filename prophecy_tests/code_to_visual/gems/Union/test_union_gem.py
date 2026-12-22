@@ -667,3 +667,28 @@ def test_migrated_union_fed_by_gems_reads_their_ctes(gem, mod, preserve):
     # before the fix: the migrated gem read the native slug for every input, never formula_1
     stale_sql = render_code("duckdb", gem.apply(migrated_props))
     assert "formula_1" not in stale_sql
+
+
+def test_validate_no_column_in_common(gem, mod):
+    # UNI-18: By name + "Only columns in every input" with inputs that share no column name. The macro stops the run
+    # with "the inputs have no column in common"; the gem says so before the run, in place of the per-input warning.
+    apart = [("in0", "Customers", ["customer_id", "name", "extra_col"]),
+             ("in1", "Orders", ["order_id", "Customer_ID2", "qty"])]
+    for on_mismatch in ("warn", "ignore", "error"):
+        ds = diagnostics(gem, mod, apart, keepColumns="common", onMismatch=on_mismatch, dynamicColumns=False)
+        none = [m for m in messages(ds, "Error") if "no column in common" in m]
+        assert len(none) == 1, ds
+        assert not any("different columns" in m for m in messages(ds, "Error") + messages(ds, "Warning")), ds
+    # columns read at run time: the port schemas can be out of date, so a warning
+    ds = diagnostics(gem, mod, apart, keepColumns="common", dynamicColumns=True)
+    assert not any("no column in common" in m for m in messages(ds, "Error"))
+    assert any("no column in common" in m for m in messages(ds, "Warning"))
+    # one shared column (case-insensitive): no such diagnostic; All columns: none either
+    shared = [apart[0], ("in1", "Orders", ["order_id", "CUSTOMER_ID"])]
+    ds = diagnostics(gem, mod, shared, keepColumns="common", dynamicColumns=False)
+    assert not any("no column in common" in m for m in messages(ds, "Error") + messages(ds, "Warning"))
+    ds = diagnostics(gem, mod, apart, keepColumns="all", dynamicColumns=False)
+    assert not any("no column in common" in m for m in messages(ds, "Error") + messages(ds, "Warning"))
+    # an input whose columns are unknown: nothing to conclude
+    ds = diagnostics(gem, mod, [apart[0], ("in1", "Orders", None)], keepColumns="common", dynamicColumns=False)
+    assert not any("no column in common" in m for m in messages(ds, "Error") + messages(ds, "Warning"))
