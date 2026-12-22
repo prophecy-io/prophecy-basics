@@ -221,3 +221,23 @@ def test_pivot_storable_name(dialect, raw, expected):
     from pivot_render import _context
     _, _, call = _context(dialect, None, True, ("Pivot.sql",))
     assert call("pivot_storable_name")(dialect, raw) == expected
+
+
+# ------------------------------------------------------------------------------------------------- Upgrade gem
+
+def _e(text):
+    return {"expression": {"expression": text, "_row_id": None}, "alias": None, "description": None, "_row_id": None}
+
+
+def test_upgrade_gem_keeps_the_native_snowflake_names(gem):
+    """A native Snowflake Pivot with Unique Values 'Q1', 'East', 'New York' named its columns with the
+    quotes; Upgrade gem (migrateFrom) must mark the new Pivot with output.nativeNames so the names stay, and a later
+    gem's SELECT "'Q1'" keeps working."""
+    v1 = {"aggregateExpression": _e("SUM(AMOUNT)"), "pivotColumn": _e("REGION"),
+          "pivotColumnValues": [_e("'Q1'"), _e("'East'"), _e("'New York'")], "expressions": [], "inputAlias": "in0"}
+    fields = [["CHANNEL", "String"], ["REGION", "String"], ["AMOUNT", "Integer"]]
+    migrated = gem.migrateFrom("Pivot", v1, fields)["properties"]
+    assert migrated["output"].get("nativeNames") is True, migrated["output"]
+    props = gem._properties_from(migrated, relation_name=migrated["relation_name"], schema=migrated["schema"])
+    sql = render_code("snowflake", gem.apply(props))
+    assert sql == "SELECT * FROM in0 PIVOT(SUM(AMOUNT) FOR REGION IN ('Q1', 'East', 'New York'))", sql

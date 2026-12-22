@@ -1080,8 +1080,12 @@ class _PivotMigration:
         if aggregate is None or not _text_of(aggregate):
             self._incomplete("aggregate expression")
         value, separator = self._snowflake_value(aggregate)
-        return self._props([_expr(ALL_COLUMNS)], self._pivot_columns(), [value],
-                           separator if separator is not None else ", ")
+        props = self._props([_expr(ALL_COLUMNS)], self._pivot_columns(), [value],
+                            separator if separator is not None else ", ")
+        # Snowflake's PIVOT named each column after its value with the quotes ('Q1'): keep those names, which later
+        # gems and published tables refer to
+        props["output"]["nativeNames"] = True
+        return props
 
     # ---------------------------------------------------------------------------------- native Pivot v2 (copied)
 
