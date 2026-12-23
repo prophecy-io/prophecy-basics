@@ -523,6 +523,7 @@
         {% set dtype = col_type_map.get(lookup_key) %}
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = bt ~ actual_name ~ bt %}
+        {% set quoted_col = col_expr %}
 
         {# numeric null replacement #}
         {% if base_type in numeric_types and replaceNullForNumericFields %}
@@ -591,8 +592,10 @@
         {% endif %}
 
         {# final cast back to original dtype; store override #}
-        {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% if col_expr != quoted_col %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
@@ -692,6 +695,7 @@
             {%- set lookup_key = col_name | lower -%}
             {%- set actual_name = col_name_map.get(lookup_key, col_name) -%}
             {%- set col_expr = '"' ~ actual_name ~ '"' -%}
+            {%- set quoted_col = col_expr -%}
             {%- set dtype = col_type_map.get(lookup_key) -%}
             {%- set base_type = (dtype or '').split('(')[0] | trim -%}
 
@@ -777,8 +781,10 @@
             {%- endif -%}
 
             {{ log("Appending transformed column expression", info=True) }}
-            {%- set col_expr = col_expr ~ "::" ~ dtype -%}
-            {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
+            {%- if col_expr != quoted_col -%}
+                {%- set col_expr = col_expr ~ "::" ~ dtype -%}
+                {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
+            {%- endif -%}
         {%- endfor -%}
 
         {# Get the schema of cleansed data #}
@@ -902,6 +908,7 @@
         {% set dtype = col_type_map.get(lookup_key) %}
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = prophecy_basics.quote_identifier(actual_name) %}
+        {% set quoted_col = col_expr %}
 
         {# numeric null replacement #}
         {% if base_type in numeric_types and replaceNullForNumericFields %}
@@ -974,8 +981,10 @@
         {% endif %}
 
         {# final cast back to original dtype; store override #}
-        {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% if col_expr != quoted_col %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
@@ -1074,6 +1083,7 @@
         {% set dtype = col_type_map.get(lookup_key) %}
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = bt ~ actual_name ~ bt %}
+        {% set quoted_col = col_expr %}
 
         {# numeric null replacement #}
         {% if base_type in numeric_types and replaceNullForNumericFields %}
@@ -1149,8 +1159,10 @@
         {# BigQuery requires FLOAT64, not FLOAT #}
         {% set cast_type = "FLOAT64" if base_type == "float" else dtype %}
         {# final cast back to original dtype; store override #}
-        {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ cast_type ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% if col_expr != quoted_col %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ cast_type ~ ")" %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
