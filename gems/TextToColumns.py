@@ -230,7 +230,7 @@ class TextToColumns(MacroSpec):
                 )
             )
         if component.properties.split_strategy == "splitColumns":
-            if component.properties.noOfColumns < 1:
+            if component.properties.noOfColumns is None or component.properties.noOfColumns < 1:
                 diagnostics.append(
                     Diagnostic(
                         "properties.noOfColumns",
@@ -269,7 +269,7 @@ class TextToColumns(MacroSpec):
             if len(component.properties.columnNames) > 0:
                 diagnostics.append(
                     Diagnostic(
-                        "component.properties.columnNames",
+                        "properties.columnNames",
                         "Input schema is empty.",
                         SeverityLevelEnum.Warning,
                     )
@@ -285,13 +285,42 @@ class TextToColumns(MacroSpec):
             if component.properties.columnNames.lower() not in schema_cols_lower:
                 diagnostics.append(
                     Diagnostic(
-                        "component.properties.columnNames",
+                        "properties.columnNames",
                         f"Selected columns {component.properties.columnNames} are not present in input schema.",
                         SeverityLevelEnum.Error,
                     )
                 )
+            diagnostics.extend(self._output_name_clashes(component.properties, field_names))
 
         return diagnostics
+
+    @staticmethod
+    def _output_name_clashes(props, field_names) -> List[Diagnostic]:
+        existing = {name.lower() for name in field_names}
+        if props.split_strategy == "splitColumns":
+            if props.noOfColumns is None or props.noOfColumns < 1 or not props.splitColumnPrefix or not props.splitColumnSuffix:
+                return []
+            generated = [
+                f"{props.splitColumnPrefix}_{i}_{props.splitColumnSuffix}"
+                for i in range(1, props.noOfColumns + 1)
+            ]
+            clashes = [name for name in generated if name.lower() in existing]
+            path = "properties.splitColumnPrefix"
+        elif props.split_strategy == "splitRows":
+            name = props.splitRowsColumnName
+            clashes = [name] if name and name.lower() in existing and name.lower() != props.columnNames.lower() else []
+            path = "properties.splitRowsColumnName"
+        else:
+            return []
+        if not clashes:
+            return []
+        return [
+            Diagnostic(
+                path,
+                f"Generated column {', '.join(clashes)} already exists in the input; the output will have duplicate or renamed columns.",
+                SeverityLevelEnum.Warning,
+            )
+        ]
 
     def onChange(
             self, context: SqlContext, oldState: Component, newState: Component
