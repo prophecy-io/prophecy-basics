@@ -68,6 +68,82 @@
                   },
                   "contains": [
                     {
+                      "id": "202",
+                      "kind": "Layouts.Stack",
+                      "properties": {
+                        "gap": "var(--var-spaces-x12)"
+                      },
+                      "contains": [
+                        {
+                          "id": "200",
+                          "kind": "Atoms.Title",
+                          "properties": {
+                            "weight": "semiBold",
+                            "compact": true
+                          },
+                          "contains": [
+                            {
+                              "id": "201",
+                              "kind": "Atoms.NativeText",
+                              "properties": {
+                                "title": "Remove NULL data",
+                                "value": "Remove NULL data"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "21",
+                          "kind": "Layouts.Columns",
+                          "properties": {
+                            "gap": "var(--var-spaces-x16)"
+                          },
+                          "contains": [
+                            {
+                              "id": "17",
+                              "kind": "Layouts.Columns.Column",
+                              "properties": {
+                                "width": "1fr"
+                              },
+                              "contains": [
+                                {
+                                  "id": "16",
+                                  "kind": "Atoms.Switch",
+                                  "properties": {
+                                    "title": "Remove rows that are entirely NULL",
+                                    "label": "Remove rows that are entirely NULL",
+                                    "disabled": false,
+                                    "checked": "${component.properties.removeRowNullAllCols}",
+                                    "defaultValue": false
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "20",
+                              "kind": "Layouts.Columns.Column",
+                              "properties": {
+                                "width": "1fr"
+                              },
+                              "contains": [
+                                {
+                                  "id": "19",
+                                  "kind": "Atoms.Switch",
+                                  "properties": {
+                                    "title": "Remove columns that are entirely NULL",
+                                    "label": "Remove columns that are entirely NULL",
+                                    "disabled": false,
+                                    "checked": "${component.properties.removeColumnNullAllRows}",
+                                    "defaultValue": false
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
                       "id": "2",
                       "kind": "Atoms.ColumnSelector",
                       "properties": {
@@ -131,82 +207,24 @@
                           ]
                         },
                         {
-                          "id": "22",
-                          "kind": "Layouts.Stack",
+                          "id": "3",
+                          "kind": "CleanEmptyValues",
                           "properties": {
-                            "gap": "var(--var-spaces-x16)"
-                          },
-                          "contains": [
-                            {
-                              "id": "3",
-                              "kind": "CleanEmptyValues",
-                              "properties": {
-                                "selectedColumns": "${component.properties.columnNames}",
-                                "excludedColumns": "${component.properties.excludedColumns}",
-                                "textMode": "${component.properties.textEmptyMode}",
-                                "textValue": "${component.properties.replaceNullTextWith}",
-                                "replaceNullText": "${component.properties.replaceNullTextFields}",
-                                "numberMode": "${component.properties.numberEmptyMode}",
-                                "numberValue": "${component.properties.replaceNullNumericWith}",
-                                "replaceNullNumber": "${component.properties.replaceNullForNumericFields}",
-                                "dateMode": "${component.properties.dateEmptyMode}",
-                                "dateValue": "${component.properties.replaceNullDateWith}",
-                                "replaceNullDate": "${component.properties.replaceNullDateFields}",
-                                "timeMode": "${component.properties.timeEmptyMode}",
-                                "timeValue": "${component.properties.replaceNullTimeWith}",
-                                "replaceNullTime": "${component.properties.replaceNullTimeFields}"
-                              }
-                            },
-                            {
-                              "id": "21",
-                              "kind": "Layouts.Columns",
-                              "properties": {
-                                "gap": "var(--var-spaces-x16)"
-                              },
-                              "contains": [
-                                {
-                                  "id": "17",
-                                  "kind": "Layouts.Columns.Column",
-                                  "properties": {
-                                    "width": "1fr"
-                                  },
-                                  "contains": [
-                                    {
-                                      "id": "16",
-                                      "kind": "Atoms.Switch",
-                                      "properties": {
-                                        "title": "Remove rows that are entirely NULL",
-                                        "label": "Remove rows that are entirely NULL",
-                                        "disabled": false,
-                                        "checked": "${component.properties.removeRowNullAllCols}",
-                                        "defaultValue": false
-                                      }
-                                    }
-                                  ]
-                                },
-                                {
-                                  "id": "20",
-                                  "kind": "Layouts.Columns.Column",
-                                  "properties": {
-                                    "width": "1fr"
-                                  },
-                                  "contains": [
-                                    {
-                                      "id": "19",
-                                      "kind": "Atoms.Switch",
-                                      "properties": {
-                                        "title": "Remove columns that are entirely NULL",
-                                        "label": "Remove columns that are entirely NULL",
-                                        "disabled": false,
-                                        "checked": "${component.properties.removeColumnNullAllRows}",
-                                        "defaultValue": false
-                                      }
-                                    }
-                                  ]
-                                }
-                              ]
-                            }
-                          ]
+                            "selectedColumns": "${component.properties.columnNames}",
+                            "excludedColumns": "${component.properties.excludedColumns}",
+                            "textMode": "${component.properties.textEmptyMode}",
+                            "textValue": "${component.properties.replaceNullTextWith}",
+                            "replaceNullText": "${component.properties.replaceNullTextFields}",
+                            "numberMode": "${component.properties.numberEmptyMode}",
+                            "numberValue": "${component.properties.replaceNullNumericWith}",
+                            "replaceNullNumber": "${component.properties.replaceNullForNumericFields}",
+                            "dateMode": "${component.properties.dateEmptyMode}",
+                            "dateValue": "${component.properties.replaceNullDateWith}",
+                            "replaceNullDate": "${component.properties.replaceNullDateFields}",
+                            "timeMode": "${component.properties.timeEmptyMode}",
+                            "timeValue": "${component.properties.replaceNullTimeWith}",
+                            "replaceNullTime": "${component.properties.replaceNullTimeFields}"
+                          }
                         }
                       ]
                     },

@@ -245,13 +245,16 @@ class DataCleansing(MacroSpec):
                  .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="center")
                              .addElement(self._heading("Empty values"))
                              .addElement(Hint(empty_hint, color="var(--var-colors-gray500)")))
-                 .addElement(StackLayout(gap=space(16))
-                             .addElement(empty_values)
-                             .addElement(ColumnsLayout(gap=space(16))
-                                         .addColumn(self._switch("Remove rows that are entirely NULL",
-                                                                 "removeRowNullAllCols"), "1fr")
-                                         .addColumn(self._switch("Remove columns that are entirely NULL",
-                                                                 "removeColumnNullAllRows"), "1fr"))))
+                 .addElement(empty_values))
+
+        # First in the panel, as Alteryx's "Remove Null Data": both act on the whole dataset, not on the columns to clean.
+        remove_null = (StackLayout(gap=space(12))
+                       .addElement(self._heading("Remove NULL data"))
+                       .addElement(ColumnsLayout(gap=space(16))
+                                   .addColumn(self._switch("Remove rows that are entirely NULL",
+                                                           "removeRowNullAllCols"), "1fr")
+                                   .addColumn(self._switch("Remove columns that are entirely NULL",
+                                                           "removeColumnNullAllRows"), "1fr")))
 
         # a short monospace value box
         def keep_box(flag, title, prop, placeholder):
@@ -298,8 +301,8 @@ class DataCleansing(MacroSpec):
         return Dialog("DataCleansing").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(), "content")
-            .addColumn(StackLayout(gap=space(28)).addElement(columns).addElement(empty).addElement(remove)
-                       .addElement(case)))
+            .addColumn(StackLayout(gap=space(28)).addElement(remove_null).addElement(columns).addElement(empty)
+                       .addElement(remove).addElement(case)))
 
     def _legacy_dialog(self) -> Dialog:
         nullOpCheckBox = ColumnsLayout(gap="1rem", height="100%").addColumn(
