@@ -1,6 +1,6 @@
 -- Test: DataCleansing named form, "NULL to custom" on time columns fills every kind of timestamp (TIMESTAMP,
 -- TIMESTAMPTZ, TIMESTAMP_NS / _MS / _S), each column keeps its own type, and columns no option changed (STRUCT, LIST,
--- MAP) pass through. Three ways the gem reads its columns:
+-- MAP, and lists such as TIMESTAMP[] and DECIMAL(10,2)[], which are not their element's kind) pass through. Three ways the gem reads its columns:
 --   ticket: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
 --           read from the database when the model runs (input_relations)
 --   every:  "New input columns" on (excludedColumns=[]), also read when the model runs
@@ -12,24 +12,26 @@
         SELECT 1 AS id, DATE '2024-01-15' AS d, TIMESTAMP '2024-01-15 10:30:00' AS ts,
                TIMESTAMPTZ '2024-01-15 10:30:00+00' AS tz, CAST('2024-01-15 10:30:00' AS TIMESTAMP_NS) AS ns,
                CAST('2024-01-15 10:30:00' AS TIMESTAMP_MS) AS ms, CAST('2024-01-15 10:30:00' AS TIMESTAMP_S) AS sec,
-               {'a': 1} AS st, [1, 2] AS arr, MAP {'k': 1} AS m
-        UNION ALL SELECT 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL") -%}
+               {'a': 1} AS st, [1, 2] AS arr, MAP {'k': 1} AS m,
+               [TIMESTAMP '2024-01-15 10:30:00'] AS tss, [CAST(1.5 AS DECIMAL(10,2))] AS decs
+        UNION ALL SELECT 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL") -%}
 {%- endif -%}
 {%- set schema = [{"name": "id", "dataType": "Integer"}, {"name": "d", "dataType": "Date"},
                   {"name": "ts", "dataType": "Timestamp"}, {"name": "tz", "dataType": "TimestampTZ"},
                   {"name": "ns", "dataType": "TimestampNs"}, {"name": "ms", "dataType": "TimestampMs"},
                   {"name": "sec", "dataType": "TimestampS"}, {"name": "st", "dataType": "Struct"},
-                  {"name": "arr", "dataType": "List"}, {"name": "m", "dataType": "Map"}] -%}
-{%- set all_columns = ['id', 'd', 'ts', 'tz', 'ns', 'ms', 'sec', 'st', 'arr', 'm'] %}
+                  {"name": "arr", "dataType": "List"}, {"name": "m", "dataType": "Map"},
+                  {"name": "tss", "dataType": "TIMESTAMP[]"}, {"name": "decs", "dataType": "DECIMAL(10,2)[]"}] -%}
+{%- set all_columns = ['id', 'd', 'ts', 'tz', 'ns', 'ms', 'sec', 'st', 'arr', 'm', 'tss', 'decs'] %}
 
 WITH r_ticket AS (
-    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='leave', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', removeColumnNullAllRows=true, input_relations=[src]) }}
+    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='nullToZero', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', removeColumnNullAllRows=true, input_relations=[src]) }}
 ),
 r_every AS (
-    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=[], replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='leave', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', excludedColumns=[], input_relations=[src]) }}
+    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=[], replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='nullToZero', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', excludedColumns=[], input_relations=[src]) }}
 ),
 r_static AS (
-    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='leave', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom') }}
+    {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='nullToZero', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom') }}
 ),
 
 {%- set checks = "id, CAST(d AS VARCHAR) AS d, strftime(ts, '%Y-%m-%d %H:%M:%S') AS ts,
@@ -37,7 +39,7 @@ r_static AS (
     strftime(sec, '%Y-%m-%d %H:%M:%S') AS sec, tz IS NOT NULL AS tz_filled,
     typeof(ts) AS ts_type, typeof(tz) AS tz_type, typeof(ns) AS ns_type, typeof(ms) AS ms_type,
     typeof(sec) AS sec_type, typeof(st) AS st_type, typeof(arr) AS arr_type, typeof(m) AS m_type,
-    CAST(st AS VARCHAR) AS st" %}
+    CAST(st AS VARCHAR) AS st, typeof(tss) AS tss_type, typeof(decs) AS decs_type, tss IS NULL AS tss_null" %}
 
 actual AS (
     SELECT 'ticket' AS k, {{ checks }} FROM r_ticket
@@ -64,4 +66,6 @@ WHERE e.d IS DISTINCT FROM x.d OR e.ts IS DISTINCT FROM x.ts OR e.ns IS DISTINCT
    OR x.ns_type IS DISTINCT FROM 'TIMESTAMP_NS' OR x.ms_type IS DISTINCT FROM 'TIMESTAMP_MS'
    OR x.sec_type IS DISTINCT FROM 'TIMESTAMP_S' OR x.st_type IS DISTINCT FROM 'STRUCT(a INTEGER)'
    OR x.arr_type IS DISTINCT FROM 'INTEGER[]' OR x.m_type IS DISTINCT FROM 'MAP(VARCHAR, INTEGER)'
+   OR x.tss_type IS DISTINCT FROM 'TIMESTAMP[]' OR x.decs_type IS DISTINCT FROM 'DECIMAL(10,2)[]'
+   OR x.tss_null IS DISTINCT FROM (x.id = 2)
    OR e.st IS DISTINCT FROM x.st OR e.id IS NULL OR x.id IS NULL

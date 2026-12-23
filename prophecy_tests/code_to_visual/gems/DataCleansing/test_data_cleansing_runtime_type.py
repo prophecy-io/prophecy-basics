@@ -37,7 +37,9 @@ NUMBER = ["int", "integer", "Integer", "bigint", "smallint", "tinyint", "long", 
           "NUMBER(38,0)", "number", "numeric(18,3)", "float", "double", "double precision", "real", "Double"]
 OTHER = ["time", "TIME", "time with time zone", "timetz", "boolean", "Boolean", "binary", "struct<a:int>",
          "STRUCT(a INTEGER)", "STRUCT<a INT64>", "array<int>", "ARRAY", "INTEGER[]", "map<string,int>",
-         "MAP(VARCHAR, INTEGER)", "OBJECT", "VARIANT", "interval", "geography", "", None]
+         "MAP(VARCHAR, INTEGER)", "OBJECT", "VARIANT", "interval", "geography", "", None,
+         # DuckDB lists are not their element's kind
+         "TIMESTAMP[]", "timestamp_ns[]", "DECIMAL(10,2)[]", "VARCHAR[]", "DATE[]", "INTEGER[3]", "STRUCT(a INTEGER)[]"]
 
 
 @pytest.mark.parametrize("target", ["databricks", "snowflake", "duckdb", "bigquery"])

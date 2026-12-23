@@ -213,3 +213,16 @@ def test_databricks_varchar_and_char_are_cleaned_as_text():
     sql = flat(r.render(call))
     assert column_expr("databricks", sql, "vc") == "CAST(LTRIM(RTRIM(COALESCE(`vc`, ''))) AS string) AS `vc`"
     assert column_expr("databricks", sql, "ch") == "CAST(LTRIM(RTRIM(COALESCE(`ch`, ''))) AS string) AS `ch`"
+
+
+@pytest.mark.parametrize("runtime", [False, True])
+def test_duckdb_lists_of_timestamps_and_decimals_are_passed_through(runtime):
+    # "NULL to custom" on time columns and "NULL to 0" must not COALESCE a list with a single value
+    call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema='[{\"name\": \"tss\", \"dataType\": "
+            "\"TIMESTAMP[]\"}, {\"name\": \"decs\", \"dataType\": \"DECIMAL(10,2)[]\"}]', modifyCase='keepOriginal', "
+            "columnNames=['tss', 'decs'], escapeTextValue=true, numberEmptyMode='nullToZero', timeEmptyMode='nullToCustom', "
+            "removeColumnNullAllRows=true, input_relations=['in0']) }}")
+    r = Renderer("duckdb", execute=runtime, run_query=_Counts,
+                 get_columns=lambda rel: [Column("tss", "TIMESTAMP[]"), Column("decs", "DECIMAL(10,2)[]")])
+    sql = flat(r.render(call))
+    assert column_expr("duckdb", sql, "tss") == '"tss"' and column_expr("duckdb", sql, "decs") == '"decs"', sql

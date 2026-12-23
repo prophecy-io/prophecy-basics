@@ -390,6 +390,10 @@
 {%- endmacro %}
 {% macro dc_kind_of(dtype, text_names, number_names) -%}
     {%- set base = ((dtype or '') ~ '') | lower | trim -%}
+    {#- a list (DuckDB TIMESTAMP[], DECIMAL(10,2)[], INTEGER[3]) is not its element's kind -#}
+    {%- if base.endswith(']') -%}
+        {{ return('other') }}
+    {%- endif -%}
     {%- set base = base.split('(')[0].split('<')[0] | trim -%}
     {%- if base.startswith('timestamp') or base == 'datetime' -%}
         {{ return('time') }}
