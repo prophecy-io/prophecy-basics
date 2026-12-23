@@ -203,17 +203,6 @@ def test_a_new_gem_renders_on_every_warehouse(mod, target, runtime):
         assert column_expr(target, sql, name) == f"{quote}{name}{quote}", sql
 
 
-@pytest.mark.parametrize("runtime", [False, True])
-def test_bigquery_casts_to_the_base_type(runtime):
-    # BigQuery rejects CAST(x AS NUMERIC(38, 9)); the named form casts to NUMERIC
-    call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema='[{\"name\": \"amt\", \"dataType\": "
-            "\"Numeric(38, 9)\"}]', modifyCase='keepOriginal', columnNames=['amt'], escapeTextValue=true, "
-            "numberEmptyMode='nullToZero', removeColumnNullAllRows=true, input_relations=['in0']) }}")
-    r = Renderer("bigquery", execute=runtime, get_columns=lambda rel: [Column("amt", "NUMERIC(38, 9)")],
-                 run_query=_Counts)
-    assert column_expr("bigquery", flat(r.render(call)), "amt") == "CAST(COALESCE(`amt`, 0) AS numeric) AS `amt`"
-
-
 def test_databricks_varchar_and_char_are_cleaned_as_text():
     # read as the model runs (#465): varchar(n) / char(n) are text, and cast to string (CHAR(n) would pad the trim back)
     call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema='[]', modifyCase='keepOriginal', "

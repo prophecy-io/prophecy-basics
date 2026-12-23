@@ -1268,10 +1268,6 @@
 
         {# BigQuery requires FLOAT64, not FLOAT #}
         {% set cast_type = "FLOAT64" if base_type == "float" else dtype %}
-        {# named form: BigQuery rejects a parameterized type in CAST (NUMERIC(38, 9), STRING(10)); cast to the base #}
-        {% if kind is not none %}
-            {% set cast_type = "FLOAT64" if base_type == "float" else base_type %}
-        {% endif %}
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ cast_type ~ ")" %}
         {# a time column already has its own type (dc_time_fill) #}
