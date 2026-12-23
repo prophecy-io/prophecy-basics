@@ -373,8 +373,12 @@
     {{ return(adapter.dispatch('dc_runtime_type', 'prophecy_basics')(dtype)) }}
 {%- endmacro %}
 {% macro default__dc_runtime_type(dtype) -%}
-    {#- Databricks: int -> integer (the schema's name for it); other names are already the schema's -#}
+    {#- Databricks: int -> integer (the schema's name for it); varchar(n) and char(n) columns are text, which the
+        schema calls string; other names are already the schema's -#}
     {%- set t = dtype | lower | trim -%}
+    {%- if (t.split('(')[0] | trim) in ['varchar', 'char'] -%}
+        {{ return('string') }}
+    {%- endif -%}
     {{ return({'int': 'integer', 'long': 'bigint', 'short': 'smallint', 'byte': 'tinyint', 'real': 'float'}.get(t, t)) }}
 {%- endmacro %}
 {% macro snowflake__dc_runtime_type(dtype) -%}
