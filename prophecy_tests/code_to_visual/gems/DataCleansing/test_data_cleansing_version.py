@@ -316,3 +316,38 @@ def test_apply_ignores_the_saved_version(gem, mod):
     # the sandbox passes gemVersion only to an apply that declares it; this one doesn't
     import inspect
     assert "gemVersion" not in inspect.signature(gem.apply).parameters
+
+
+# ------------------------------------------------------------------------------------------ case option typed in code
+
+def _validate_case(gem, mod, case_code):
+    """Load a positional code-view call whose modifyCase argument is case_code, as the backend passes it, and
+    validate the gem it becomes."""
+    from prophecy.cb.sql.Component import Component as C
+    call = ("{{ prophecy_basics.DataCleansing(['in0'], '" + SCHEMA + "', " + case_code + ", ['name'], true, 'NA', "
+            "false, 0, true, false, false, false, false, false, false, false, '1970-01-01', false, "
+            "'1970-01-01 00:00:00.0') }}")
+    p = dataclasses.replace(reload(gem, positional_params(call)), schema=SCHEMA)
+    comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"), properties=p,
+             ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
+    context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
+                         dependencyProjectMacros={})
+    return p, [d for d in gem.validate(context, comp) if "modifyCase" in str(getattr(d, "property", d))]
+
+
+@pytest.mark.parametrize("case_code", ["'keepOriginal'", "'makeLowercase'", "'makeUppercase'", "'makeTitlecase'",
+                                       "''"])
+def test_known_case_option_is_accepted(gem, mod, case_code):
+    _, errors = _validate_case(gem, mod, case_code)
+    assert not errors
+
+
+@pytest.mark.parametrize("case_code", ["'makeShouty'", "'MAKEUPPERCASE'", "'upper'"])
+def test_unknown_case_option_typed_in_code_is_named(gem, mod, case_code):
+    """The macro ignores a case it does not know, so a value typed in the code view is flagged on the gem
+    instead of leaving the text case unchanged without a word."""
+    p, errors = _validate_case(gem, mod, case_code)
+    assert p.modifyCase == case_code.strip("'")  # the typed value is kept as written
+    assert len(errors) == 1, errors
+    message = str(getattr(errors[0], "message", errors[0]))
+    assert case_code.strip("'") in message and "makeUppercase" in message, message
