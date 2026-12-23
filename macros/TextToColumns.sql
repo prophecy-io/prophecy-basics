@@ -182,7 +182,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
    carriage return, which raises "Unclosed raw string literal". dbt turns a \n / \r
    delimiter into a real control character, so re-encode those as regex escapes: inside a
    raw string \n and \r are matched as newline / carriage return by the regex engine. #}
-{%- set pattern = pattern | replace('\n', '\\n') | replace('\r', '\\r') -%}
+{%- set pattern = pattern | replace('\n', '\\n') | replace('\r', '\\r') | replace("'", "\\'") -%}
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
 {# Helper to quote column names inline #}
@@ -199,7 +199,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
             SPLIT(
                 REGEXP_REPLACE({{ quoted_column_name }}, {{ "r'" ~ pattern ~ "'" }}, '%%DELIM%%'),
                 '%%DELIM%%'
-            ) AS tokens
+            ) AS __ttc_tokens
         FROM {{ relation_list | join(', ') }}
     ),
     all_data AS (
@@ -207,26 +207,26 @@ SELECT * FROM {{ relation_list | join(', ') }}
         {# Extract tokens positionally (BigQuery arrays are 0-indexed) #}
         {%- for i in range(1, noOfColumns) %}
             CASE
-                WHEN ARRAY_LENGTH(tokens) > {{ i - 1 }}
-                    THEN tokens[OFFSET({{ i - 1 }})]
+                WHEN ARRAY_LENGTH(__ttc_tokens) > {{ i - 1 }}
+                    THEN __ttc_tokens[OFFSET({{ i - 1 }})]
                 ELSE null
             END AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix ~ quote_char }}, {% endfor %}
         {%- if leave_extra %}
             CASE
-                WHEN ARRAY_LENGTH(tokens) >= {{ noOfColumns }}
-                    THEN ARRAY_TO_STRING(ARRAY(SELECT tokens[OFFSET(i)] FROM UNNEST(GENERATE_ARRAY({{ noOfColumns - 1 }}, ARRAY_LENGTH(tokens) - 1)) AS i), REGEXP_EXTRACT({{ quoted_column_name }}, {{ "r'" ~ pattern ~ "'" }}))
+                WHEN ARRAY_LENGTH(__ttc_tokens) >= {{ noOfColumns }}
+                    THEN ARRAY_TO_STRING(ARRAY(SELECT __ttc_tokens[OFFSET(i)] FROM UNNEST(GENERATE_ARRAY({{ noOfColumns - 1 }}, ARRAY_LENGTH(__ttc_tokens) - 1)) AS i), REGEXP_EXTRACT({{ quoted_column_name }}, {{ "r'" ~ pattern ~ "'" }}))
                 ELSE null
             END AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix ~ quote_char }}
         {%- else %}
             CASE
-                WHEN ARRAY_LENGTH(tokens) > {{ noOfColumns - 1 }}
-                    THEN tokens[OFFSET({{ noOfColumns - 1 }})]
+                WHEN ARRAY_LENGTH(__ttc_tokens) > {{ noOfColumns - 1 }}
+                    THEN __ttc_tokens[OFFSET({{ noOfColumns - 1 }})]
                 ELSE null
             END AS {{ quote_char ~ splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix ~ quote_char }}
         {%- endif %}
     FROM source
     )
-    SELECT * EXCEPT(tokens) FROM all_data
+    SELECT * EXCEPT(__ttc_tokens) FROM all_data
 
 {%- elif split_strategy == 'splitRows' -%}
     SELECT r.*,
@@ -265,7 +265,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
             SPLIT(
                 REGEXP_REPLACE({{ quoted_column_name }}, '{{ delimiter_literal }}', '%%DELIM%%'),
                 '%%DELIM%%'
-            ) AS tokens
+            ) AS __ttc_tokens
         FROM {{ relation_list | join(', ') }}
     ),
     all_data AS (
@@ -273,20 +273,20 @@ SELECT * FROM {{ relation_list | join(', ') }}
         {# SPLIT() returns an ARRAY of VARIANT; cast to STRING so values are plain text
            (no VARIANT quoting artifact) without altering the underlying content. #}
         {%- for i in range(1, noOfColumns) %}
-            s.tokens[{{ i - 1 }}]::STRING AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix) }},
+            s.__ttc_tokens[{{ i - 1 }}]::STRING AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix) }},
         {%- endfor %}
         {%- if leave_extra %}
             CASE
-                WHEN ARRAY_SIZE(s.tokens) >= {{ noOfColumns }}
-                    THEN ARRAY_TO_STRING(ARRAY_SLICE(s.tokens, {{ noOfColumns - 1 }}, ARRAY_SIZE(s.tokens)), REGEXP_SUBSTR({{ quoted_column_name }}, '{{ delimiter_literal }}'))
+                WHEN ARRAY_SIZE(s.__ttc_tokens) >= {{ noOfColumns }}
+                    THEN ARRAY_TO_STRING(ARRAY_SLICE(s.__ttc_tokens, {{ noOfColumns - 1 }}, ARRAY_SIZE(s.__ttc_tokens)), REGEXP_SUBSTR({{ quoted_column_name }}, '{{ delimiter_literal }}'))
                 ELSE NULL
             END AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
         {%- else %}
-            s.tokens[{{ noOfColumns - 1 }}]::STRING AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
+            s.__ttc_tokens[{{ noOfColumns - 1 }}]::STRING AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
         {%- endif %}
     FROM source AS s
     )
-    SELECT * EXCLUDE(tokens) FROM all_data
+    SELECT * EXCLUDE(__ttc_tokens) FROM all_data
 
 {%- elif split_strategy == 'splitRows' -%}
     SELECT r.*,
@@ -317,6 +317,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
 ) -%}
 
 {%- set pattern = delimiter -%}
+{%- set delimiter_literal = prophecy_basics.escape_sql_string(pattern, escape_backslashes=false) -%}
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 {%- set quoted_column = prophecy_basics.quote_identifier(columnNames) -%}
 {# Delimiter is treated as a regex: convert matches to a sentinel (global) then split on it. #}
@@ -325,14 +326,14 @@ SELECT * FROM {{ relation_list | join(', ') }}
 {%- if split_strategy == 'splitColumns' -%}
     WITH source AS (
         SELECT *,
-            string_split(regexp_replace({{ quoted_column }}, '{{ pattern }}', '%%DELIM%%', 'g'), '%%DELIM%%') AS tokens
+            string_split(regexp_replace({{ quoted_column }}, '{{ delimiter_literal }}', '%%DELIM%%', 'g'), '%%DELIM%%') AS __ttc_tokens
         FROM {{ relation_list | join(', ') }}
     ),
     all_data AS (
     SELECT *,
         {# Extract tokens positionally (DuckDB arrays are 1-indexed) #}
         {%- for i in range(1, noOfColumns) %}
-            tokens[{{ i }}] AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix) }},
+            __ttc_tokens[{{ i }}] AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ i ~ '_' ~ splitColumnSuffix) }},
         {%- endfor %}
         {%- if leave_extra %}
             {%- if noOfColumns == 1 %}
@@ -344,17 +345,17 @@ SELECT * FROM {{ relation_list | join(', ') }}
                array_to_string separator must be constant, so regexp_extract() (per-row) is not
                allowed here. (?s) lets the field span newlines. #}
             CASE
-                WHEN array_length(tokens) >= {{ noOfColumns }}
-                    THEN regexp_replace({{ quoted_column }}, '(?s)^(.*?{{ pattern }}){{ '{' ~ (noOfColumns - 1) ~ '}' }}', '')
+                WHEN array_length(__ttc_tokens) >= {{ noOfColumns }}
+                    THEN regexp_replace({{ quoted_column }}, '(?s)^(.*?{{ delimiter_literal }}){{ '{' ~ (noOfColumns - 1) ~ '}' }}', '')
                 ELSE null
             END AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
             {%- endif %}
         {%- else %}
-            tokens[{{ noOfColumns }}] AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
+            __ttc_tokens[{{ noOfColumns }}] AS {{ prophecy_basics.quote_identifier(splitColumnPrefix ~ '_' ~ noOfColumns ~ '_' ~ splitColumnSuffix) }}
         {%- endif %}
     FROM source
     )
-    SELECT * EXCLUDE(tokens) FROM all_data
+    SELECT * EXCLUDE(__ttc_tokens) FROM all_data
 
 {%- elif split_strategy == 'splitRows' -%}
   SELECT
@@ -362,7 +363,7 @@ SELECT * FROM {{ relation_list | join(', ') }}
     s.col AS {{ prophecy_basics.quote_identifier(splitRowsColumnName) }}
   FROM {{ relation_list | join(', ') }} r
   CROSS JOIN UNNEST(
-    string_split(regexp_replace(coalesce(r.{{ quoted_column }}, ''), '{{ pattern }}', '%%DELIM%%', 'g'), '%%DELIM%%')
+    string_split(regexp_replace(coalesce(r.{{ quoted_column }}, ''), '{{ delimiter_literal }}', '%%DELIM%%', 'g'), '%%DELIM%%')
   ) AS s(col)
 
 {%- else -%}
