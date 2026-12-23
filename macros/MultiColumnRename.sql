@@ -63,6 +63,14 @@
 %}
     {%- set renamed_columns = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {%- set new_names = [] -%}
+    {%- if renameMethod == 'advancedRename' -%}
+        {%- set name_expressions = [] -%}
+        {%- for column in columnNames -%}
+            {%- do name_expressions.append(customExpression | replace('column_name', "'" ~ column ~ "'")) -%}
+        {%- endfor -%}
+        {%- set new_names = prophecy_basics.evaluate_expressions(name_expressions, columnNames) -%}
+    {%- endif -%}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -74,9 +82,8 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name',  "\'" ~ column ~ "\'"),column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
+                {%- set new_name = new_names[loop.index0] -%}
+                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(new_name) -%}
         {%- endif -%}
         
         {%- do renamed_columns.append(renamed_column) -%}
@@ -124,6 +131,14 @@
 %}
     {%- set renamed_columns = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {%- set new_names = [] -%}
+    {%- if renameMethod == 'advancedRename' -%}
+        {%- set name_expressions = [] -%}
+        {%- for column in columnNames -%}
+            {%- do name_expressions.append(customExpression | replace('column_name', "'" ~ column ~ "'")) -%}
+        {%- endfor -%}
+        {%- set new_names = prophecy_basics.evaluate_expressions(name_expressions, columnNames) -%}
+    {%- endif -%}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -135,9 +150,8 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name', "'" ~ column ~ "'"), column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(custom_expr_result_trimmed) -%}
+                {%- set new_name = new_names[loop.index0] -%}
+                {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(new_name) -%}
         {%- endif -%}
 
         {%- do renamed_columns.append(renamed_column) -%}
@@ -182,6 +196,14 @@
 %}
     {%- set renamed_columns = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {%- set new_names = [] -%}
+    {%- if renameMethod == 'advancedRename' -%}
+        {%- set name_expressions = [] -%}
+        {%- for column in columnNames -%}
+            {%- do name_expressions.append(customExpression | replace('column_name', "'" ~ column ~ "'")) -%}
+        {%- endfor -%}
+        {%- set new_names = prophecy_basics.evaluate_expressions(name_expressions, columnNames) -%}
+    {%- endif -%}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -193,9 +215,8 @@
                     {%- set renamed_column = quoted_column ~ " AS " ~ prophecy_basics.quote_identifier(column ~ editWith) -%}
                 {%- endif -%}
         {%- elif renameMethod == 'advancedRename' -%}
-                {%- set custom_expr_result = prophecy_basics.evaluate_expression(customExpression | replace('column_name', "'" ~ column ~ "'"), column) -%}
-                {%- set custom_expr_result_trimmed = custom_expr_result | trim -%}
-                {%- set quoted_result = "'" ~ custom_expr_result_trimmed ~ "'" -%}
+                {%- set new_name = new_names[loop.index0] -%}
+                {%- set quoted_result = "'" ~ new_name ~ "'" -%}
                 {%- set renamed_column = column ~ " AS " ~ quoted_result -%}
         {%- endif -%}
         
