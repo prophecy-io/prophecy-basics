@@ -374,8 +374,17 @@ class Pivot(MacroSpec):
             no_jinja(f"{path}.column", self._text(f.column), "A filter column")
             if not list(f.values or []):
                 error(f"{path}.values", "Add at least one value to keep.")
+            filter_column = self._text(f.column).strip()
+            filter_kind = _pivot_kind(fields, filter_column) if filter_column else "unknown"
             for j, raw in enumerate(f.values or []):
                 no_jinja(f"{path}.values[{j}]", raw, "A filter value")
+                if not self._has_jinja(raw) and not _value_fits(filter_kind, raw):
+                    # pivot_literal writes it as text: Databricks compares it as NULL and keeps no row for it,
+                    # Snowflake and BigQuery reject the comparison when the model runs
+                    warning(f"{path}.values[{j}]",
+                            f"{filter_column} holds {'numbers' if filter_kind == 'number' else 'true/false'}, so "
+                            f"'{(raw or '').strip()}' won't match any row: the filter keeps no row for it, or the run "
+                            f"fails on some warehouses.")
 
         output = props.output or PivotOutput()
         if output.columnNames not in (None, "") + COLUMN_NAMES:
