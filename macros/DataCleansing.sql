@@ -590,9 +590,13 @@
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" %}
         {% endif %}
 
-        {# final cast back to original dtype; store override #}
-        {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {# final cast back to original dtype; store override. A column no rule changed (an array, struct or map, or
+           a type no option fits) passes through as it is: the schema names complex types without their element
+           types ("array", "struct"), and CAST(x AS array) does not compile. #}
+        {% if col_expr != bt ~ actual_name ~ bt %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
