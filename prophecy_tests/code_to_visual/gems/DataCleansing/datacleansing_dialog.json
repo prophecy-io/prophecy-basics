@@ -177,8 +177,10 @@
                                       "properties": {
                                         "title": "Remove rows that are entirely NULL",
                                         "label": "Remove rows that are entirely NULL",
+                                        "hint": "Applies to every input column, including columns not selected in Columns to clean.",
                                         "disabled": false,
                                         "checked": "${component.properties.removeRowNullAllCols}",
+                                        "hintStyle": "icon",
                                         "defaultValue": false
                                       }
                                     }
@@ -197,8 +199,10 @@
                                       "properties": {
                                         "title": "Remove columns that are entirely NULL",
                                         "label": "Remove columns that are entirely NULL",
+                                        "hint": "Applies to every input column, including columns not selected in Columns to clean.",
                                         "disabled": false,
                                         "checked": "${component.properties.removeColumnNullAllRows}",
+                                        "hintStyle": "icon",
                                         "defaultValue": false
                                       }
                                     }

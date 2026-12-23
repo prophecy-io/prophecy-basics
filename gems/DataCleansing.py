@@ -245,6 +245,8 @@ class DataCleansing(MacroSpec):
         empty_hint = ("Options for text, number, date and time columns show once columns of that type are selected "
                       "above. Blank means an empty string: a value with no characters at all. A value of only spaces "
                       "is blank too when Spaces at the start and end is on, since trimming runs first.")
+        # Both options look at every input column, not only the ones picked in Columns to clean.
+        all_columns_hint = "Applies to every input column, including columns not selected in Columns to clean."
         empty = (StackLayout(gap=space(12))
                  .addElement(StackLayout(gap=space(6), direction="horizontal", alignY="center")
                              .addElement(self._heading("Empty values"))
@@ -253,9 +255,11 @@ class DataCleansing(MacroSpec):
                              .addElement(empty_values)
                              .addElement(ColumnsLayout(gap=space(16))
                                          .addColumn(self._switch("Remove rows that are entirely NULL",
-                                                                 "removeRowNullAllCols"), "1fr")
+                                                                 "removeRowNullAllCols", hint=all_columns_hint),
+                                                    "1fr")
                                          .addColumn(self._switch("Remove columns that are entirely NULL",
-                                                                 "removeColumnNullAllRows"), "1fr"))))
+                                                                 "removeColumnNullAllRows", hint=all_columns_hint),
+                                                    "1fr"))))
 
         # a short monospace value box
         def keep_box(flag, title, prop, placeholder):
