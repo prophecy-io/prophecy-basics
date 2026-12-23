@@ -522,6 +522,16 @@ class Union(MacroSpec):
         # a port renamed in this edit: rename its slug wherever the settings use it
         old_slugs = {p.id: p.slug for p in (oldState.ports.inputs if oldState is not None else [])}
         renames = {old_slugs[p.id]: p.slug for p in newState.ports.inputs if p.id in old_slugs}
+        # the ports renamed with the same count (as when the gem is rebuilt from code, where the old and new state are
+        # the same): the settings' slugs follow the ports by position, as in updateInputPortSlug
+        settings_slugs = list(props.slugs or [])
+        port_slugs = [p.slug for p in newState.ports.inputs]
+        if len(settings_slugs) == len(port_slugs) and settings_slugs != port_slugs:
+            taken = [n for o, n in renames.items() if o in settings_slugs]
+            for old, new in zip(settings_slugs, port_slugs):
+                if old not in renames and new not in taken:
+                    renames[old] = new
+                    taken.append(new)
         props = self._rename_slugs(props, renames)
         props = self._derived(props, newState, context)
 
