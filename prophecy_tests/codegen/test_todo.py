@@ -193,3 +193,95 @@ def test_several_inputs_survive_save_cycles():
         p = gem.loadProperties(source_properties(gem.apply(p)))
     assert p.relation_name == ["Join_26_inner", "Filter_23_out1", "Select_5"] and gem.apply(p) == first
     assert rendered_args(first) == ("m", ["Join_26_inner", "Filter_23_out1", "Select_5"])
+
+
+# ---- the message inside the SQL ---------------------------------------------------------------
+# Each dialect's ToDo puts the message in a string literal. A quote, backslash or newline in the
+# message (a transpiled message such as "The source query's ...") must not end that literal early
+# or make it invalid, or the model fails to parse instead of failing with the ToDo message.
+
+class _Return(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+def _raise_return(value):
+    raise _Return(value)
+
+
+def _render_todo(adapter_type, message):
+    """Render the package's real ToDo macro as dbt would for one adapter: dispatch picks
+    `<adapter>__<name>`, else `default__<name>`, and `return(...)` ends the macro."""
+    macros, package = {}, SimpleNamespace()
+
+    def call(macro):
+        def run(*args, **kwargs):
+            try:
+                return macro(*args, **kwargs)
+            except _Return as r:
+                return r.value
+        return run
+
+    def dispatch(name, _package):
+        return getattr(package, f"{adapter_type}__{name}", None) or getattr(package, f"default__{name}")
+
+    env = Environment()
+    env.globals.update(adapter=SimpleNamespace(dispatch=dispatch), prophecy_basics=package,
+                       **{"return": _raise_return})
+    for file in ("ToDo.sql", "escape_helpers.sql"):
+        module = env.from_string((ROOT / "macros" / file).read_text()).module
+        for name in dir(module):
+            if not name.startswith("_"):
+                setattr(package, name, call(getattr(module, name)))
+    return str(package.ToDo(message))
+
+
+def _read_literal(sql, start, dialect):
+    """Read the single-quoted literal opening at sql[start] the way `dialect` does; return its
+    value and the index just past it."""
+    assert sql[start] == "'"
+    backslash = dialect in ("default", "bigquery", "snowflake")
+    doubled_quote = dialect in ("snowflake", "duckdb")  # Spark reads 'a''b' as 'a' 'b' = "ab"
+    out, i = [], start + 1
+    while True:
+        c = sql[i]
+        if backslash and c == "\\":
+            out.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(sql[i + 1], sql[i + 1]))
+            i += 2
+        elif c == "'" and doubled_quote and sql[i + 1:i + 2] == "'":
+            out.append("'")
+            i += 2
+        elif c == "'":
+            return "".join(out), i + 1
+        else:
+            if dialect == "bigquery":
+                assert c not in "\r\n", "a raw newline is a syntax error in a BigQuery '...' literal"
+            out.append(c)
+            i += 1
+
+
+# (dialect, text before the literal, text after it)
+_TODO_SHAPES = [
+    ("default", "WHERE raise_error(", ") IS NULL"),
+    ("duckdb", "WHERE error(", ") IS NULL"),
+    ("bigquery", "SELECT ERROR(", ")"),
+    ("snowflake", "SELECT CAST(", " AS INT) AS error_message"),
+]
+_HOSTILE_MESSAGES = MESSAGES + [
+    "The source query's expression has no SQL form",
+    "ends with a backslash \\",
+    "\\' backslash then quote",
+    "two lines\r\nwindows\rold mac",
+    "SELECT 'x' AS a, \"y\" FROM t WHERE c = 'it''s'",
+]
+
+
+@pytest.mark.parametrize("dialect, before, after", _TODO_SHAPES)
+@pytest.mark.parametrize("message", _HOSTILE_MESSAGES)
+def test_the_message_is_one_literal_holding_the_exact_text(dialect, before, after, message):
+    sql = _render_todo(dialect, message)
+    start = sql.index(before) + len(before)
+    value, end = _read_literal(sql, start, dialect)
+    expected = "ToDo: " + message.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    assert value == expected
+    assert sql[end:].strip().startswith(after.strip())  # the literal ends where the macro put it

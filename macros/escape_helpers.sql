@@ -110,3 +110,52 @@
     {{ return(prophecy_basics.escape_sql_string(pattern, escape_backslashes)) }}
 {% endmacro %}
 
+
+{# ============================================ #}
+{# Complete string literals                     #}
+{# ============================================ #}
+
+{#
+  sql_string_literal(text)
+  Returns `text` as one complete single-quoted string literal (quotes included) that the current
+  adapter reads back as exactly `text`, with each line break (CR, LF or CRLF) turned into a space.
+  Use it to embed free text, such as a message that may hold quotes, backslashes or source SQL.
+
+  Unlike escape_sql_string, the quote escape follows each dialect:
+    - Databricks/Spark (default), BigQuery: backslash -> \\, quote -> \'
+      (Spark reads 'a''b' as two adjacent literals, "ab"; BigQuery rejects it)
+    - Snowflake: backslash -> \\, quote -> ''
+    - DuckDB: quote -> '' (a backslash is an ordinary character)
+  Line breaks become spaces because a raw newline is invalid inside a BigQuery '...' literal.
+
+  Example: {{ prophecy_basics.sql_string_literal("The source query's text") }}
+    default__  -> 'The source query\'s text'
+    snowflake__, duckdb__ -> 'The source query''s text'
+#}
+{% macro sql_string_literal(text) %}
+    {{ return(adapter.dispatch('sql_string_literal', 'prophecy_basics')(text)) }}
+{% endmacro %}
+
+{# One line: CR, LF and CRLF each become a space. #}
+{% macro sql_string_single_line(text) %}
+    {{ return((text | string) | replace("\r\n", " ") | replace("\r", " ") | replace("\n", " ")) }}
+{% endmacro %}
+
+{% macro default__sql_string_literal(text) %}
+    {%- set escaped = prophecy_basics.sql_string_single_line(text) | replace("\\", "\\\\") | replace("'", "\\'") -%}
+    {{ return("'" ~ escaped ~ "'") }}
+{% endmacro %}
+
+{% macro bigquery__sql_string_literal(text) %}
+    {{ return(prophecy_basics.default__sql_string_literal(text)) }}
+{% endmacro %}
+
+{% macro snowflake__sql_string_literal(text) %}
+    {%- set escaped = prophecy_basics.sql_string_single_line(text) | replace("\\", "\\\\") | replace("'", "''") -%}
+    {{ return("'" ~ escaped ~ "'") }}
+{% endmacro %}
+
+{% macro duckdb__sql_string_literal(text) %}
+    {%- set escaped = prophecy_basics.sql_string_single_line(text) | replace("'", "''") -%}
+    {{ return("'" ~ escaped ~ "'") }}
+{% endmacro %}

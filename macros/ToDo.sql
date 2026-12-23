@@ -6,7 +6,9 @@
   message so you do not silently ship placeholder logic to production.
 
   Parameters:
-    - diag_message (string): Message embedded in the raised error.
+    - diag_message (string): Message embedded in the raised error. It is written as one
+      string literal for the adapter (prophecy_basics.sql_string_literal), so quotes and
+      backslashes are kept as typed; line breaks become spaces.
     - relation_name (list, optional): The gem's input relations. Unused by the SQL; it is how
       the SQL Editor knows the gem's inputs, so they survive a code -> visual cycle.
 
@@ -41,7 +43,7 @@
     FROM (
         SELECT cast(1 as string) as error_message
     ) AS dummy
-    WHERE raise_error('ToDo: {{ diag_message }}') IS NULL
+    WHERE raise_error({{ prophecy_basics.sql_string_literal('ToDo: ' ~ diag_message) }}) IS NULL
 {% endmacro %}
 
 {% macro duckdb__ToDo(diag_message) %}
@@ -49,13 +51,13 @@
     FROM (
         SELECT CAST(1 AS VARCHAR) AS error_message
     ) AS dummy
-    WHERE error('ToDo: {{ diag_message }}') IS NULL
+    WHERE error({{ prophecy_basics.sql_string_literal('ToDo: ' ~ diag_message) }}) IS NULL
 {% endmacro %}
 
 {% macro bigquery__ToDo(diag_message) %}
-    SELECT ERROR(CONCAT('ToDo: ', '{{ diag_message }}'))
+    SELECT ERROR({{ prophecy_basics.sql_string_literal('ToDo: ' ~ diag_message) }})
 {% endmacro %}
 
 {% macro snowflake__ToDo(diag_message) %}
-    SELECT CAST('ToDo: {{ diag_message }}' AS INT) AS error_message
+    SELECT CAST({{ prophecy_basics.sql_string_literal('ToDo: ' ~ diag_message) }} AS INT) AS error_message
 {% endmacro %}
