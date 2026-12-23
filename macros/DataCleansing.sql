@@ -20,8 +20,9 @@
     - removeRowNullAllCols (bool): WHERE col IS NOT NULL OR ... for all schema columns.
     - replaceNullDateFields, replaceNullDateWith, replaceNullTimeFields, replaceNullTimeWith: date/timestamp COALESCE.
 
-  Named form (gem version 1): the gem writes every argument by name and adds escapeTextValue=true; a call
-  that uses none of the parameters below takes exactly the original path, so code written before is unchanged.
+  Named form (gem version 2): the gem writes every argument by name and adds escapeTextValue=true. Write new calls
+  this way. A call that uses none of the parameters below takes exactly the original path, so code written before
+  is unchanged.
     - escapeTextValue (bool): replaceNullTextWith is escaped for the SQL string literal (an apostrophe stays a value).
     - textEmptyMode: 'leave' | 'nullToBlank' | 'blankToNull' | 'nullToCustom' (replaceNullTextWith); none = the flag.
     - numberEmptyMode: 'leave' | 'nullToZero' | 'zeroToNull' | 'nullToCustom' (replaceNullNumericWith).
@@ -45,21 +46,37 @@
   Depends on schema parameter:
     Yes
 
-  Macro Call Example (default__ — all parameters; adjust flags for your case):
+  Macro Call Example (the named call a version 2 gem writes; adjust the settings for your case, and add any of the
+  named-form parameters above):
     {{ prophecy_basics.DataCleansing(
-        ['my_table'], schema, 'makeLowercase', ['email'],
-        True, 'NA', False, 0,
-        True, False, False, False, False, False, False,
-        False, '1970-01-01', False, '1970-01-01 00:00:00'
+        relation_name=['my_table'],
+        schema=[{"name": "id", "dataType": "integer"}, {"name": "email", "dataType": "string"}],
+        modifyCase='makeLowercase', columnNames=['email'],
+        replaceNullTextFields=true, replaceNullTextWith='NA',
+        replaceNullForNumericFields=false, replaceNullNumericWith=0,
+        trimWhiteSpace=true, removeTabsLineBreaksAndDuplicateWhitespace=false, allWhiteSpace=false,
+        cleanLetters=false, cleanPunctuations=false, cleanNumbers=false, removeRowNullAllCols=false,
+        replaceNullDateFields=false, replaceNullDateWith='1970-01-01',
+        replaceNullTimeFields=false, replaceNullTimeWith='1970-01-01 00:00:00',
+        escapeTextValue=true
     ) }}
+
+  The positional form (the original 19 arguments in the order of the macro's signature, no escapeTextValue) is only
+  for code saved before the named form existed; it keeps working unchanged. Don't write new calls that way.
 
   CTE Usage Example:
     Macro call (see "Macro Call Example" above):
       {{ prophecy_basics.DataCleansing(
-          ['my_table'], schema, 'makeLowercase', ['email'],
-          True, 'NA', False, 0,
-          True, False, False, False, False, False, False,
-          False, '1970-01-01', False, '1970-01-01 00:00:00'
+          relation_name=['my_table'],
+          schema=[{"name": "id", "dataType": "integer"}, {"name": "email", "dataType": "string"}],
+          modifyCase='makeLowercase', columnNames=['email'],
+          replaceNullTextFields=true, replaceNullTextWith='NA',
+          replaceNullForNumericFields=false, replaceNullNumericWith=0,
+          trimWhiteSpace=true, removeTabsLineBreaksAndDuplicateWhitespace=false, allWhiteSpace=false,
+          cleanLetters=false, cleanPunctuations=false, cleanNumbers=false, removeRowNullAllCols=false,
+          replaceNullDateFields=false, replaceNullDateWith='1970-01-01',
+          replaceNullTimeFields=false, replaceNullTimeWith='1970-01-01 00:00:00',
+          escapeTextValue=true
       ) }}
 
     Resolved query (default__ — illustrative; schema has `id` and `email` (string); only `email` in columnNames; removeRowNullAllCols false):

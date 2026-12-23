@@ -1,7 +1,8 @@
-"""DataCleansing redesign without a gem version: an old gem (none of the redesign's
-settings set) writes exactly the original 19 positional arguments; a gem with any of them set (a new gem starts with
-them) writes named arguments (escapeTextValue=true marks the named form); both shapes load back as the same gem;
-opening a gem writes nothing; the dialog shows an old gem's settings as the redesigned choices.
+"""DataCleansing redesign, gem version 2. A saved gem without a version is version 1: with none of the redesign's
+settings set it writes exactly the original 19 positional arguments; with any of them set (gems saved before the
+version existed) it writes named arguments. A version 2 gem always writes named arguments (escapeTextValue=true marks
+the named form), and moving from version 1 to 2 keeps every setting. Both shapes load back as the same gem; opening a
+gem writes nothing; the dialog shows an old gem's settings as the redesigned choices.
 
 golden_positional_apply.json holds the apply() text of the gem before the version, for the saved properties listed
 there (generated from gems/DataCleansing.py at commit 0f3531e)."""
@@ -165,10 +166,11 @@ def test_unload_of_a_redesigned_gem_is_the_named_list(gem, mod):
 @needs_cbp_1_8_88
 def test_static_attributes(gem, mod):
     attributes = gem.staticAttributesJson()
-    # no gem version: the gem stays at version 1, with no migration
-    assert getattr(mod.DataCleansing, "version", 1) == 1
+    # version 2, sent by the sandbox from `version`; not CBP's gemVersion attribute, which the sandbox would also pass
+    assert mod.DataCleansing.version == 2
     assert "gemVersion" not in attributes
-    assert "migrateUp" not in vars(mod.DataCleansing) and "migrateDown" not in vars(mod.DataCleansing)
+    # version 1 to 2 keeps the settings (migrateUp); there is no way back down (no migrateDown)
+    assert "migrateUp" in vars(mod.DataCleansing) and "migrateDown" not in vars(mod.DataCleansing)
     # a new gem starts with redesign settings, so it writes the named form
     assert set(attributes["newGemProperties"]) & set(mod.DC_NEW_FIELDS)
     fields = {f.name for f in dataclasses.fields(mod.DataCleansing.DataCleansingProperties)}
@@ -303,19 +305,91 @@ def test_custom_number_must_be_numeric(gem, mod, value, ok):
     assert (not number_errors) == ok
 
 
-# ------------------------------------------------------------------------------------------ the form follows the settings
+# ------------------------------------------------------------------------------------------ the version picks the form
 
-def test_clearing_every_new_setting_goes_back_to_the_positional_call(gem, mod):
-    old = props(mod, columnNames=["name"], replaceNullTextFields=True)
-    assert "escapeTextValue" in gem.apply(dataclasses.replace(old, removeHtmlTags=True))
-    assert gem.apply(dataclasses.replace(old, removeHtmlTags=None)) == gem.apply(old)
-    assert "escapeTextValue" not in gem.apply(old)
-
-
-def test_apply_ignores_the_saved_version(gem, mod):
-    # the sandbox passes gemVersion only to an apply that declares it; this one doesn't
+def test_apply_takes_the_saved_version(gem, mod):
+    # the sandbox passes gemVersion only to an apply that declares it (missing means 1); an older Prophecy passes
+    # nothing, so the default must be the version 1 rule
     import inspect
-    assert "gemVersion" not in inspect.signature(gem.apply).parameters
+    parameter = inspect.signature(gem.apply).parameters["gemVersion"]
+    assert parameter.default == 1
+
+
+@pytest.mark.parametrize("case", sorted(golden()))
+def test_version_1_gem_keeps_the_original_positional_call(gem, mod, case):
+    entry = golden()[case]
+    assert gem.apply(props(mod, **entry["properties"]), gemVersion=1) == entry["code"]
+    assert gem.apply(props(mod, **entry["properties"]), gemVersion=None) == entry["code"]
+
+
+@pytest.mark.parametrize("case", sorted(golden()))
+def test_version_2_gem_always_writes_the_named_call(gem, mod, case):
+    entry = golden()[case]
+    code = gem.apply(props(mod, **entry["properties"]), gemVersion=2)
+    params = dict(named_params(code))
+    assert params["escapeTextValue"] == "true"
+    assert [n for n, _ in named_params(code)][:19] == ORIGINAL_PARAMETERS
+    # the same settings: no redesign setting is added by the version alone
+    assert not set(params) & set(mod.DC_NEW_FIELDS)
+    assert gem.apply(props(mod, **entry["properties"]), gemVersion=3) == code
+
+
+def test_version_1_gem_with_a_redesign_setting_stays_named(gem, mod):
+    # gems saved from 18 Dec, before the version existed: redesign settings, a named call, no version
+    saved = props(mod, columnNames=["name"], replaceNullTextFields=True, removeHtmlTags=True)
+    assert gem.apply(saved, gemVersion=1) == gem.apply(saved, gemVersion=2)
+    assert "escapeTextValue=true" in gem.apply(saved, gemVersion=1)
+
+
+def test_clearing_every_new_setting_keeps_the_named_call_at_version_2(gem, mod):
+    old = props(mod, columnNames=["name"], replaceNullTextFields=True)
+    named = gem.apply(dataclasses.replace(old, removeHtmlTags=True), gemVersion=2)
+    assert "escapeTextValue=true" in named
+    cleared = gem.apply(dataclasses.replace(old, removeHtmlTags=None), gemVersion=2)
+    assert "escapeTextValue=true" in cleared and "removeHtmlTags" not in cleared
+    # "New input columns" on, then off again: the dialog writes excludedColumns as null
+    on = dataclasses.replace(old, excludedColumns=[], columnNames=None)
+    assert "excludedColumns=[]" in gem.apply(on, gemVersion=2)
+    off = dataclasses.replace(on, excludedColumns=None, columnNames=["name"])
+    assert gem.apply(off, gemVersion=2) == cleared
+    assert dict(named_params(cleared))["escapeTextValue"] == "true"
+
+
+def test_migrating_from_version_1_keeps_every_setting(gem, mod):
+    saved = dataclasses.asdict(props(mod, columnNames=["name"], replaceNullTextFields=True, cleanNumbers=True))
+    saved_json = json.loads(json.dumps(saved))
+    # the sandbox's migrate_version: migrateUp(properties, version) for each step, a dict each time
+    migrated = saved_json
+    for version in range(1, mod.DataCleansing.version):
+        migrated = gem.migrateUp(migrated, version)
+        assert isinstance(migrated, dict)
+    assert migrated == saved_json
+    assert migrated is not saved_json
+    # only the generated code changes
+    assert gem.apply(props(mod, **{k: v for k, v in migrated.items() if k not in ("schema", "relation_name")}),
+                     gemVersion=2) == gem.apply(props(mod, columnNames=["name"], replaceNullTextFields=True,
+                                                      cleanNumbers=True), gemVersion=2)
+
+
+def test_named_call_with_only_the_original_settings(gem, mod):
+    """What the agent writes over a gem: a named call with escapeTextValue and none of the redesign settings. The
+    gem reads it with every redesign setting unset; the version decides the code it writes back."""
+    v2_code = gem.apply(props(mod, columnNames=["name"], replaceNullTextFields=True), gemVersion=2)
+    loaded = reload(gem, named_params(v2_code))
+    for name in mod.DC_NEW_FIELDS:
+        assert getattr(loaded, name) is None, name
+    assert gem.apply(loaded, gemVersion=2) == v2_code
+    # read back over a version 1 gem the call goes back to positional: only a version the backend keeps at 2 avoids it
+    assert "escapeTextValue" not in gem.apply(loaded, gemVersion=1)
+
+
+def test_unload_has_no_version_and_follows_the_settings(gem, mod):
+    """unloadProperties (the _oldMacroProperties the backend keeps as the fallback macro call) gets no version: a
+    version 2 gem with no redesign setting set unloads as the original parameter list."""
+    plain = props(mod, columnNames=["name"])
+    assert [p.name for p in gem.unloadProperties(plain).parameters] == ORIGINAL_PARAMETERS
+    redesigned = props(mod, columnNames=["name"], removeHtmlTags=True)
+    assert "escapeTextValue" in [p.name for p in gem.unloadProperties(redesigned).parameters]
 
 
 # ------------------------------------------------------------------------------------------ a newly dropped gem

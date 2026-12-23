@@ -23,10 +23,13 @@ try:
 except ImportError:  # CBP older than 1.8.88.dev4
     _HAS_REDESIGN_ATOMS = False
 
-# No gem version (the gem stays at version 1, no migration, no banner): an old gem, saved before the redesign, has
-# none of DC_NEW_FIELDS set and gets the original 19 positional arguments from apply(), exactly as before. A gem with
-# any of them set (a new gem starts with newGemProperties) writes named arguments, always with escapeTextValue=true,
-# which is also how loadProperties recognises the named form when the code is read back.
+# Gem version 2 (the redesign). A saved gem without a version is version 1. apply() picks the call:
+#  - version 2 or above: always the named call (every argument by name, escapeTextValue=true), even with no
+#    redesign setting set, so the code never goes back to the positional form;
+#  - version 1 with any of DC_NEW_FIELDS set (gems saved from 18 Dec 2026, before the version existed): the named call;
+#  - version 1 otherwise: the original 19 positional arguments, exactly as before.
+# Moving from version 1 to 2 (migrateUp) keeps every setting: only the version and the generated code change.
+# escapeTextValue=true marks the named form, which is how loadProperties recognises it when the code is read back.
 
 # Empty-value modes. None (an old gem, or a setting never picked) means: what the original flag and value say.
 TEXT_MODES = ["leave", "nullToBlank", "blankToNull", "nullToCustom"]
@@ -111,6 +114,8 @@ class DataCleansing(MacroSpec):
         ProviderTypeEnum.ProphecyManaged
     ]
     dependsOnUpstreamSchema: bool = True
+    # The redesign; a saved gem without a version is version 1 (see the top of this file).
+    version: int = 2
     newGemProperties = DC_NEW_GEM_PROPERTIES
     isDynamicOutput = DC_DYNAMIC_RULE
     materializedInputPorts = DC_SPLIT_INPUT
@@ -143,8 +148,8 @@ class DataCleansing(MacroSpec):
         replaceNullTimeFields: bool = False
         replaceNullTimeWith: str = "1970-01-01 00:00:00.0"
 
-        # Added with the gem version. All None by default and written only when set, so a gem saved before
-        # keeps its JSON; None means the original behaviour (the flags and values above).
+        # Added with the redesign (gem version 2). All None by default and written only when set, so a gem saved
+        # before keeps its JSON; None means the original behaviour (the flags and values above).
         textEmptyMode: Optional[str] = None  # leave | nullToBlank | blankToNull | nullToCustom
         numberEmptyMode: Optional[str] = None  # leave | nullToZero | zeroToNull | nullToCustom
         dateEmptyMode: Optional[str] = None  # leave | nullToCustom
@@ -649,15 +654,24 @@ class DataCleansing(MacroSpec):
         return ", ".join(items[:3]) + (f" +{len(items) - 3} more" if len(items) > 3 else "")
 
     @staticmethod
-    def _uses_named_form(props) -> bool:
-        """A gem with any setting added with the redesign writes the named form."""
+    def _uses_named_form(props, gemVersion: int = 1) -> bool:
+        """Version 2 or above always writes the named form; version 1 does when any setting added with the redesign
+        is set (gems saved before the version existed)."""
+        if (gemVersion or 1) >= 2:
+            return True
         for name in DC_NEW_FIELDS:
             if getattr(props, name, None) is not None:
                 return True
         return False
 
-    def apply(self, props: DataCleansingProperties) -> str:
-        if self._uses_named_form(props):
+    def migrateUp(self, properties: dict, fromVersion: int) -> dict:
+        """Version 1 to 2 keeps every setting: the redesign only added settings, unset (None) on a version 1 gem."""
+        return dict(properties)
+
+    def apply(self, props: DataCleansingProperties, gemVersion: int = 1) -> str:
+        # gemVersion: the version the gem is saved at (the sandbox passes it to an apply that declares it; an older
+        # Prophecy doesn't, so the version 1 rule applies there)
+        if self._uses_named_form(props, gemVersion):
             return self._apply_named(props)
 
         # generate the actual macro call given the component's
@@ -821,8 +835,8 @@ class DataCleansing(MacroSpec):
 
     @staticmethod
     def _load_named_settings(parametersMap) -> dict:
-        """The settings only the named form writes, and the version: escapeTextValue is written by the named form
-        alone, so its presence means the code was written by a gem with the version. Absent settings stay None."""
+        """The settings only the named form writes: escapeTextValue is written by the named form
+        alone, so its presence means the code is the named form. Absent settings stay None."""
         def text(name):
             raw = (parametersMap.get(name) or "").strip()
             if raw == "":
@@ -1025,7 +1039,7 @@ class DataCleansing(MacroSpec):
         return result_df
 
     def applyPythonV2(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
-        # PySpark for a gem with the version: applyPython above stays as it was for gems without one.
+        # PySpark for a gem at version 2 or above: applyPython above stays as it was for version 1 gems.
         # Self-contained on purpose: the generated PySpark carries this method alone.
         props = self.props
         text_mode = props.textEmptyMode
