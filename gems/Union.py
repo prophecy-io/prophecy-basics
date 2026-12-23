@@ -355,12 +355,16 @@ class Union(MacroSpec):
                                     "A column missing from an input is left empty for its rows."),
                                    ("Only columns in every input", KEEP_COMMON,
                                     "Columns that some input lacks are dropped.")]))))
-                   .addElement(fluid(toggle_group("If the inputs have different columns", "onMismatch", [
-                       ("Warn and continue", MISMATCH_WARN,
-                        "The run continues and a warning lists the columns that are missing somewhere."),
-                       ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
-                       ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")],
-                       show_selected_description=False))))
+                   # Manually lines up only the mapped columns, so it has no mismatch to act on (the macro ignores
+                   # onMismatch there): the option is hidden, as Columns to keep and Read columns are.
+                   .addElement(Condition().ifNotEqual(column_match, StringExpr(MATCH_MANUAL))
+                               .then(fluid(toggle_group("If the inputs have different columns", "onMismatch", [
+                                   ("Warn and continue", MISMATCH_WARN,
+                                    "The run continues and a warning lists the columns that are missing somewhere."),
+                                   ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
+                                   ("Stop the run", MISMATCH_ERROR,
+                                    "The run stops with an error listing the missing columns.")],
+                                   show_selected_description=False)))))
         lineup = (StackLayout(gap=space(12))
                   .addElement(title("Line up columns", "sm", "semiBold"))
                   .addElement(choices)
