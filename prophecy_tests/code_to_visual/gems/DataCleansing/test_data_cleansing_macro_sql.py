@@ -212,3 +212,15 @@ def test_bigquery_casts_to_the_base_type(runtime):
     r = Renderer("bigquery", execute=runtime, get_columns=lambda rel: [Column("amt", "NUMERIC(38, 9)")],
                  run_query=_Counts)
     assert column_expr("bigquery", flat(r.render(call)), "amt") == "CAST(COALESCE(`amt`, 0) AS numeric) AS `amt`"
+
+
+def test_databricks_varchar_and_char_are_cleaned_as_text():
+    # read as the model runs (#465): varchar(n) / char(n) are text, and cast to string (CHAR(n) would pad the trim back)
+    call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema='[]', modifyCase='keepOriginal', "
+            "columnNames=[], trimWhiteSpace=true, escapeTextValue=true, textEmptyMode='nullToBlank', "
+            "excludedColumns=[], input_relations=['in0']) }}")
+    r = Renderer("databricks", execute=True,
+                 get_columns=lambda rel: [Column("vc", "varchar(20)"), Column("ch", "char(8)")])
+    sql = flat(r.render(call))
+    assert column_expr("databricks", sql, "vc") == "CAST(LTRIM(RTRIM(COALESCE(`vc`, ''))) AS string) AS `vc`"
+    assert column_expr("databricks", sql, "ch") == "CAST(LTRIM(RTRIM(COALESCE(`ch`, ''))) AS string) AS `ch`"

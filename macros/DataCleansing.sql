@@ -653,6 +653,10 @@
 
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
+        {# named form: varchar(n) / char(n) text is cast to string, as #465 does (CHAR(n) would pad the trim back) #}
+        {% if kind == 'text' %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS string)" %}
+        {% endif %}
         {# a time column already has its own type (dc_time_fill) #}
         {% if kind == 'time' %}
             {% set final_expr = col_expr %}
