@@ -59,3 +59,13 @@ def test_kind_of_each_type(target):
 ])
 def test_warehouse_specific_numbers(target, dtype):
     assert kind(target, dtype) == "number"
+
+
+def test_databricks_varchar_and_char_columns_are_text():
+    # what Databricks reports for VARCHAR(20) and CHAR(8) columns (DESCRIBE TABLE: varchar(20), char(8)): the text
+    # rules run on them when the columns are read as the model runs (they were skipped before #465)
+    columns = [("id", "int"), ("vc", "varchar(20)"), ("ch", "char(8)"), ("st", "string"), ("v2", "VARCHAR(20)"),
+               ("amount", "decimal(10,2)"), ("d", "date"), ("ts", "timestamp")]
+    assert {n: kind("databricks", t) for n, t in columns} == {
+        "id": "number", "vc": "text", "ch": "text", "st": "text", "v2": "text", "amount": "number", "d": "date",
+        "ts": "time"}
