@@ -274,8 +274,9 @@ class DynamicSelect(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            props.schema,
-            props.targetTypes,
+            # an empty list until the gem has an input: an empty argument (',,') is a Jinja syntax error that fails dbt
+            props.schema or "[]",
+            props.targetTypes or "[]",
             "'" + props.selectUsing + "'",
             # a Jinja string literal Jinja reads back as exactly the SQL (backslashes and double quotes escaped)
             json.dumps(str(props.customExpression), ensure_ascii=False),

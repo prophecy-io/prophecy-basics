@@ -226,7 +226,8 @@ class Imputation(MacroSpec):
         resolved_macro_name = f"{self.projectName}.{self.name}"
         arguments = [
             str(props.relation_name),
-            props.schema,
+            # an empty list until the gem has an input: an empty argument (',,') is a Jinja syntax error that fails dbt
+            props.schema or "[]",
             str(props.columnNames),
             "'" + props.replaceIncomingType + "'",
             # a user value is SQL text ('abc', -1, ...): as a Jinja string literal (json.dumps) the macro receives it
