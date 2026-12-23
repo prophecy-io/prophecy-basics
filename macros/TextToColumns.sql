@@ -9,21 +9,22 @@
   Parameters:
     - relation_name (list): Source relation(s).
     - columnNames: Single column name to split (string).
-    - delimiter: REGEX pattern used to split. Plain text (',', ';', '\t') works as-is;
-      regex is honored too (e.g. '[,]', '[|]', '\\s*,\\s*'). To match a regex
-      metacharacter literally (. | ( ) [ ] { } ^ $ * + ? \), escape it or wrap it in
-      a character class (e.g. '[|]' for a pipe, '[.]' for a dot).
+    - delimiter: Used by the macro as a regular expression. The visual gem escapes plain-text
+      delimiters (e.g. '|' becomes '\\|') before calling the macro; regexes such as '[,]' or
+      '\\s*,\\s*' are passed through as written. Called directly, escape regex metacharacters
+      (. | ( ) [ ] { } ^ $ * + ? \\) or wrap them in a character class (e.g. '[|]').
     - split_strategy: 'splitColumns' | 'splitRows' | other → SELECT * pass-through.
     - noOfColumns: Number of output pieces for splitColumns.
-    - leaveExtraCharLastCol: True / 'Leave extra in last column' — merge overflow into last column.
-      (Overflow is rejoined using the delimiter text; lossless for plain delimiters, best-effort for regex.)
+    - leaveExtraCharLastCol: 'Leave extra in last column' merges overflow into the last column.
+      Databricks (default__) ignores this argument: SPLIT(col, regex, N) always puts the rest of
+      the text into the Nth column. bigquery__, snowflake__ and duckdb__ honour it.
     - splitColumnPrefix, splitColumnSuffix: Name pattern prefix_i_suffix for split columns.
     - splitRowsColumnName: Output token column for splitRows.
 
-  Behavior (aligned across all adapters):
-    - The delimiter is always treated as a regex, implemented uniformly as
-      REGEXP_REPLACE(col, <delimiter>, '%%DELIM%%') then split on the '%%DELIM%%' sentinel.
+  Behavior:
     - Split tokens are returned verbatim (no quote stripping / no character replacement).
+    - default__ (Databricks) uses native SPLIT(col, regex, N); the other adapters replace each
+      delimiter match with a '%%DELIM%%' sentinel and split on it.
 
   Adapter Support:
     - default__ (Spark/Databricks), bigquery__, snowflake__, duckdb__
@@ -31,32 +32,23 @@
   Depends on schema parameter:
     No
 
-  Macro Call Examples (default__):
-    {{ prophecy_basics.TextToColumns(['t'], 'payload', ',', 'splitColumns', 4, False, 'c', 'out', 'token') }}
-    {{ prophecy_basics.TextToColumns(['t'], 'payload', '[|]', 'splitRows', 1, False, 'in', 'out', 'part') }}
+  Macro Call Example:
+    {{ prophecy_basics.TextToColumns(['t'], 'payload', ',', 'splitColumns', 4, 'Leave extra in last column', 'c', 'out', 'token') }}
 
-  CTE Usage Example:
-    Macro call (first example above):
-      {{ prophecy_basics.TextToColumns(['t'], 'payload', ',', 'splitColumns', 4, False, 'c', 'out', 'token') }}
-
-    Resolved query (default__ — splitColumns; abbreviated column list):
-      WITH source AS (
-          SELECT *,
-              SPLIT(
-                  REGEXP_REPLACE(`payload`, ',', '%%DELIM%%'),
-                  '%%DELIM%%'
-              ) AS tokens
-          FROM t
-      ),
-      all_data AS (
-          SELECT *,
-              tokens[0] AS `c_1_out`,
-              tokens[1] AS `c_2_out`,
-              tokens[2] AS `c_3_out`,
-              tokens[3] AS `c_4_out`
-          FROM source
-      )
-      SELECT * EXCEPT(tokens) FROM all_data
+  Resolved query (default__, abbreviated):
+    WITH params AS (
+        SELECT *, ',' AS delimiter, 4 AS num_cols FROM t
+    ),
+    split_result AS (
+        SELECT *, SPLIT(`payload`, ',', num_cols) AS parts FROM params
+    ),
+    final AS (
+        SELECT * EXCEPT(delimiter, num_cols, parts),
+            parts[0] AS `c_1_out`, parts[1] AS `c_2_out`,
+            parts[2] AS `c_3_out`, parts[3] AS `c_4_out`   -- parts[3] holds the rest of the text
+        FROM split_result
+    )
+    SELECT * FROM final
 #}
 {% macro TextToColumns(relation_name,
     columnNames,
