@@ -362,3 +362,47 @@ def test_validate_warns_when_a_setting_changes_the_output_type(gem, gem_module, 
                                   "values": total, "filters": [], "separator": ", ", "output": {}})
     diags = gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(jinja, schema=schema)))
     assert [d.severity for d in diags] == [gem_module.SeverityLevelEnum.Error], [(d.path, d.message) for d in diags]
+
+
+def test_validate_warns_on_a_filter_value_that_cant_match_its_column(gem, gem_module, monkeypatch):
+    """A text filter value on a number (or boolean) column is written as text: Databricks keeps no row for it, so
+    the gem stays green with an empty or silently narrowed output. It is warned on, value by value."""
+    import dataclasses
+    import json
+    import types
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    schema = json.dumps([{"name": "o_orderpriority", "dataType": "String"},
+                         {"name": "o_orderstatus", "dataType": "String"},
+                         {"name": "o_totalprice", "dataType": "Decimal(18,2)"},
+                         {"name": "is_vip", "dataType": "Boolean"}])
+
+    def check(*filters, with_schema=schema):
+        props = gem._properties_from({"rows": [pc.x("o_orderpriority")], "columns": [pc.all_values("o_orderstatus")],
+                                      "values": [pc.calc("sum", "o_totalprice")],
+                                      "filters": [{"column": pc.x(c), "values": list(v)} for c, v in filters],
+                                      "separator": ", ", "output": {}})
+        diags = gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(props, schema=with_schema)))
+        return {d.path: (d.severity, d.message) for d in diags}
+
+    # the ticket's two cases: abc alone, and abc next to a number
+    alone = check(("o_totalprice", ["abc"]))
+    assert list(alone) == ["properties.filters[0].values[0]"], alone
+    severity, message = alone["properties.filters[0].values[0]"]
+    assert severity == gem_module.SeverityLevelEnum.Warning
+    assert "o_totalprice holds numbers, so 'abc' won't match any row" in message
+    assert list(check(("o_totalprice", ["53601.85", "abc"]))) == ["properties.filters[0].values[1]"]
+    # numbers (with spaces, signs, exponents) on a number column, any text on a text column: no warning
+    assert check(("o_totalprice", ["53601.85", " 2 ", "-1.5e3"])) == {}
+    assert check(("o_orderstatus", ["F", "123"])) == {}
+    # a boolean column takes only true/false
+    assert list(check(("is_vip", ["true", "yes"]))) == ["properties.filters[0].values[1]"]
+    # a quoted column name and a relation-qualified one are typed like the plain name
+    assert list(check(("`o_totalprice`", ["abc"]))) == ["properties.filters[0].values[0]"]
+    assert list(check(("in0.o_totalprice", ["abc"]))) == ["properties.filters[0].values[0]"]
+    # unknown types (no schema, unreadable schema, a column not in it) are not guessed at
+    assert check(("o_totalprice", ["abc"]), with_schema="") == {}
+    assert check(("o_totalprice", ["abc"]), with_schema="not a schema {") == {}
+    assert check(("upper(o_orderstatus)", ["abc"])) == {}
+    # a Jinja value keeps only its Jinja error
+    jinja = check(("o_totalprice", ["{{ var('p') }}"]))
+    assert [s for s, _ in jinja.values()] == [gem_module.SeverityLevelEnum.Error], jinja
