@@ -1,6 +1,6 @@
 -- Test: DataCleansing named form, "NULL to custom" on time columns fills TIMESTAMP and DATETIME columns, each keeps its
 -- own type, and columns no option changed (STRUCT, ARRAY) pass through. Three ways the gem reads its columns:
---   ticket: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
+--   listed: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
 --           read from the warehouse when the model runs (input_relations)
 --   every:  "New input columns" on (excludedColumns=[]), also read when the model runs
 --   static: input not split, only the gem's schema is known
@@ -17,7 +17,7 @@
                   {"name": "st", "dataType": "Struct"}, {"name": "arr", "dataType": "Array"}] -%}
 {%- set all_columns = ['id', 'd', 'ts', 'dt', 'st', 'arr'] %}
 
-WITH r_ticket AS (
+WITH r_listed AS (
     {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='leave', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', removeColumnNullAllRows=true, input_relations=[src]) }}
 ),
 r_every AS (
@@ -33,7 +33,7 @@ r_static AS (
     TO_JSON_STRING(arr) AS arr" %}
 
 actual AS (
-    SELECT 'ticket' AS k, {{ checks }} FROM r_ticket
+    SELECT 'listed' AS k, {{ checks }} FROM r_listed
     UNION ALL SELECT 'every', {{ checks }} FROM r_every
     UNION ALL SELECT 'static', {{ checks }} FROM r_static
 ),
@@ -43,7 +43,7 @@ expected AS (
         SELECT 1 AS id, '2024-01-15' AS d, 1705314600 AS ts_s, 1705314600 AS dt_s, '{"a":1}' AS st, '[1,2]' AS arr
         UNION ALL SELECT 2, '1970-01-01', 0, 0, 'null', '[]'
     ) v
-    CROSS JOIN (SELECT 'ticket' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
+    CROSS JOIN (SELECT 'listed' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
 )
 
 SELECT 'DataCleansing time kinds failed' AS test_name, COALESCE(e.k, x.k) AS k, COALESCE(e.id, x.id) AS id

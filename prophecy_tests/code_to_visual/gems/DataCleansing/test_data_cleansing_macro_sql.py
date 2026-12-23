@@ -112,7 +112,7 @@ def column_expr(target, sql, name):
 
 
 RUNTIME_CASES = {
-    "ticket: remove all-NULL columns on, new input columns off": dict(removeColumnNullAllRows="true",
+    "listed: remove all-NULL columns on, new input columns off": dict(removeColumnNullAllRows="true",
                                                                        input_relations="['in0']"),
     "new input columns on": dict(columnNames="[]", excludedColumns="[]", input_relations="['in0']"),
 }
@@ -204,7 +204,7 @@ def test_a_new_gem_renders_on_every_warehouse(mod, target, runtime):
 
 
 def test_databricks_varchar_and_char_are_cleaned_as_text():
-    # read as the model runs (#465): varchar(n) / char(n) are text, and cast to string (CHAR(n) would pad the trim back)
+    # read as the model runs: varchar(n) / char(n) are text, and cast to string (CHAR(n) would pad the trim back)
     call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema='[]', modifyCase='keepOriginal', "
             "columnNames=[], trimWhiteSpace=true, escapeTextValue=true, textEmptyMode='nullToBlank', "
             "excludedColumns=[], input_relations=['in0']) }}")

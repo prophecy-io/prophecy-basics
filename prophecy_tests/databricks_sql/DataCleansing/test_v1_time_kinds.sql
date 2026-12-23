@@ -1,7 +1,7 @@
 -- Test: DataCleansing named form, "NULL to custom" on time columns fills every kind of timestamp (TIMESTAMP and
 -- TIMESTAMP_NTZ), each column keeps its own type, and columns no option changed (struct, array, map) pass through.
 -- Three ways the gem reads its columns:
---   ticket: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
+--   listed: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
 --           read from the warehouse when the model runs (input_relations), where TIMESTAMP_NTZ is `timestamp_ntz`
 --   every:  "New input columns" on (excludedColumns=[]), also read when the model runs
 --   static: input not split, only the gem's schema is known (every timestamp variant reads Timestamp there)
@@ -20,7 +20,7 @@
                   {"name": "m", "dataType": "Map"}, {"name": "s", "dataType": "String"}] -%}
 {%- set all_columns = ['id', 'd', 'ts', 'ntz', 'st', 'arr', 'm', 's'] %}
 
-WITH r_ticket AS (
+WITH r_listed AS (
     {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='leave', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', removeColumnNullAllRows=true, input_relations=[src]) }}
 ),
 r_every AS (
@@ -31,9 +31,9 @@ r_static AS (
 ),
 
 actual AS (
-    SELECT 'ticket' AS k, id, CAST(d AS STRING) AS d, CAST(ts AS STRING) AS ts, CAST(ntz AS STRING) AS ntz,
+    SELECT 'listed' AS k, id, CAST(d AS STRING) AS d, CAST(ts AS STRING) AS ts, CAST(ntz AS STRING) AS ntz,
            typeof(ts) AS ts_type, typeof(ntz) AS ntz_type, typeof(st) AS st_type, typeof(arr) AS arr_type,
-           typeof(m) AS m_type, CAST(st.a AS STRING) AS st_a FROM r_ticket
+           typeof(m) AS m_type, CAST(st.a AS STRING) AS st_a FROM r_listed
     UNION ALL SELECT 'every', id, CAST(d AS STRING), CAST(ts AS STRING), CAST(ntz AS STRING), typeof(ts), typeof(ntz),
            typeof(st), typeof(arr), typeof(m), CAST(st.a AS STRING) FROM r_every
     UNION ALL SELECT 'static', id, CAST(d AS STRING), CAST(ts AS STRING), CAST(ntz AS STRING), typeof(ts), typeof(ntz),
@@ -47,7 +47,7 @@ expected AS (
         SELECT 1 AS id, '2024-01-15' AS d, '2024-01-15 10:30:00' AS ts, '2024-01-15 10:30:00' AS ntz, '1' AS st_a
         UNION ALL SELECT 2, '1970-01-01', '1970-01-01 00:00:00', '1970-01-01 00:00:00', CAST(NULL AS STRING)
     ) v
-    CROSS JOIN (SELECT 'ticket' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
+    CROSS JOIN (SELECT 'listed' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
 )
 
 SELECT 'DataCleansing time kinds failed' AS test_name, COALESCE(e.k, x.k) AS k, COALESCE(e.id, x.id) AS id

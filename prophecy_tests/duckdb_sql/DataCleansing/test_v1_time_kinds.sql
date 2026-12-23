@@ -1,7 +1,7 @@
 -- Test: DataCleansing named form, "NULL to custom" on time columns fills every kind of timestamp (TIMESTAMP,
 -- TIMESTAMPTZ, TIMESTAMP_NS / _MS / _S), each column keeps its own type, and columns no option changed (STRUCT, LIST,
 -- MAP, and lists such as TIMESTAMP[] and DECIMAL(10,2)[], which are not their element's kind) pass through. Three ways the gem reads its columns:
---   ticket: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
+--   listed: "Remove columns that are entirely NULL" on, "New input columns" off, every column listed; the types are
 --           read from the database when the model runs (input_relations)
 --   every:  "New input columns" on (excludedColumns=[]), also read when the model runs
 --   static: input not split, only the gem's schema is known (every timestamp variant reads Timestamp there)
@@ -24,7 +24,7 @@
                   {"name": "tss", "dataType": "TIMESTAMP[]"}, {"name": "decs", "dataType": "DECIMAL(10,2)[]"}] -%}
 {%- set all_columns = ['id', 'd', 'ts', 'tz', 'ns', 'ms', 'sec', 'st', 'arr', 'm', 'tss', 'decs'] %}
 
-WITH r_ticket AS (
+WITH r_listed AS (
     {{ prophecy_basics.DataCleansing(relation_name=[src], schema=schema, modifyCase='keepOriginal', columnNames=all_columns, replaceNullDateWith='1970-01-01', replaceNullTimeWith='1970-01-01 00:00:00.0', escapeTextValue=true, textEmptyMode='leave', numberEmptyMode='nullToZero', dateEmptyMode='nullToCustom', timeEmptyMode='nullToCustom', removeColumnNullAllRows=true, input_relations=[src]) }}
 ),
 r_every AS (
@@ -42,7 +42,7 @@ r_static AS (
     CAST(st AS VARCHAR) AS st, typeof(tss) AS tss_type, typeof(decs) AS decs_type, tss IS NULL AS tss_null" %}
 
 actual AS (
-    SELECT 'ticket' AS k, {{ checks }} FROM r_ticket
+    SELECT 'listed' AS k, {{ checks }} FROM r_listed
     UNION ALL SELECT 'every', {{ checks }} FROM r_every
     UNION ALL SELECT 'static', {{ checks }} FROM r_static
 ),
@@ -54,7 +54,7 @@ expected AS (
         UNION ALL SELECT 2, '1970-01-01', '1970-01-01 00:00:00', '1970-01-01 00:00:00', '1970-01-01 00:00:00',
                '1970-01-01 00:00:00', NULL
     ) v
-    CROSS JOIN (SELECT 'ticket' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
+    CROSS JOIN (SELECT 'listed' AS k UNION ALL SELECT 'every' UNION ALL SELECT 'static') ks
 )
 
 SELECT 'DataCleansing time kinds failed' AS test_name, COALESCE(e.k, x.k) AS k, COALESCE(e.id, x.id) AS id
