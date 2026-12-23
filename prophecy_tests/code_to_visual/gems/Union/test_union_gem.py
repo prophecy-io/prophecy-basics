@@ -365,14 +365,14 @@ def test_onchange_derives_relations_labels_schemas_and_hints(gem, mod):
     assert out.ports.outputs[0].description == "Union by column name of Orders, Returns, archive"
 
 
-def test_switching_to_manual_seeds_by_name_in_stacking_order(gem, mod):
+def test_switching_to_manual_seeds_by_name_in_port_order(gem, mod):
     U = mod.Union.UnionProperties
     old = U(columnMatch="name", setStackOrder=True, stackOrder=[mod.StackOrderEntry(port="in1")])
     p = changed(gem, mod, INPUTS, old, dataclasses.replace(old, columnMatch="manual"))
-    # in1 stacks first: its spelling and order lead
+    # in1 stacks first, but the stacking order only orders the rows: in0's spelling and order lead, as in the macro
     assert [(r.output, r.sources) for r in p.columnMapping] == [
-        ("NAME", {"in1": "NAME", "in0": "Name"}), ("id", {"in1": "id", "in0": "id"}),
-        ("extra", {"in1": "extra", "in0": ""}), ("amt", {"in1": "", "in0": "amt"})]
+        ("id", {"in0": "id", "in1": "id"}), ("Name", {"in0": "Name", "in1": "NAME"}),
+        ("amt", {"in0": "amt", "in1": ""}), ("extra", {"in0": "", "in1": "extra"})]
 
 
 def test_switching_from_position_seeds_by_position(gem, mod):
@@ -603,7 +603,12 @@ def test_apply_python(gem, mod, spark):
     assert rows == sorted([(1, "x", 1.5, None), (1, "x", 1.5, None), (2, "y", None, "e")], key=repr)
     cols, rows = _python(gem, mod, spark, keepColumns="common", preserveDuplicates=False, addSourceColumn=True,
                          setStackOrder=True, stackOrder=[mod.StackOrderEntry(port="in1")])
-    assert cols == ["NAME", "id", "source"] and rows == sorted([("x", 1, "A"), ("y", 2, "B")], key=repr)
+    # in1 stacks first; the names and column order still come from in0
+    assert cols == ["id", "Name", "source"] and rows == sorted([(1, "x", "A"), (2, "y", "B")], key=repr)
+    cols, rows = _python(gem, mod, spark, columnMatch="position", setStackOrder=True,
+                         stackOrder=[mod.StackOrderEntry(port="in1")])
+    assert cols == ["id", "Name", "amt"]
+    assert rows == sorted([("1", "x", "1.5"), ("1", "x", "1.5"), ("y", "2", "e")], key=repr)
     cols, rows = _python(gem, mod, spark, columnMatch="manual", columnMapping=[
         mod.ColumnMappingRow(output="k", sources={"in0": "id", "in1": ""})])
     assert cols == ["k"] and rows == sorted([(None,), (1,), (1,)], key=repr)
