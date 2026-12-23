@@ -1150,9 +1150,10 @@ class DataCleansing(MacroSpec):
                 if date_mode == "nullToCustom":
                     col_expr = coalesce(col_expr, to_date(lit(props.replaceNullDateWith))).cast(DateType())
                 all_expressions.append(col_expr.alias(col_name))
-            elif isinstance(col_type, TimestampType):
+            elif isinstance(col_type, TimestampType) or type(col_type).__name__ == "TimestampNTZType":
+                # every timestamp (TIMESTAMP and TIMESTAMP_NTZ) is a time column and keeps its own type
                 if time_mode == "nullToCustom":
-                    col_expr = coalesce(col_expr, to_timestamp(lit(props.replaceNullTimeWith))).cast(TimestampType())
+                    col_expr = coalesce(col_expr, to_timestamp(lit(props.replaceNullTimeWith)).cast(col_type))
                 all_expressions.append(col_expr.alias(col_name))
             else:
                 all_expressions.append(col(col_name))
