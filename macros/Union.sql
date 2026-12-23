@@ -26,12 +26,14 @@
 
   SQL per warehouse:
     | mode                        | Snowflake / DuckDB           | BigQuery                          | Databricks   |
-    | name, all, warn/ignore      | UNION [ALL] BY NAME          | FULL UNION ALL|DISTINCT BY NAME   | projections  |
-    | name, all, error            | check + UNION [ALL] BY NAME  | UNION ALL|DISTINCT BY NAME        | check + proj |
+    | name, all, warn/ignore      | UNION [ALL] BY NAME (*)      | FULL UNION ALL|DISTINCT BY NAME   | projections  |
+    | name, all, error            | check + UNION [ALL] BY NAME (*) | UNION ALL|DISTINCT BY NAME     | check + proj |
     | name, common                | projections                  | INNER UNION ALL|DISTINCT BY NAME  | projections  |
     | position, error             | SELECT * ... UNION [ALL] (BigQuery UNION ALL|DISTINCT), everywhere              |
     | position, warn/ignore       | projections (NULL pad for all, truncate for common), everywhere                 |
     | manual                      | projections from columnMapping, everywhere                                      |
+    (*) Snowflake: projections when the inputs spell a column differently in case (ID, "id"), since its BY NAME keeps
+    those apart; DuckDB's BY NAME already matches them.
     Projections: names match case-insensitively; the first input's columns come first, then new ones in first-seen
     order with first-seen casing; NULL where an input lacks a column; no casts.
 
@@ -168,6 +170,27 @@
     {{ return(outputs) }}
 {%- endmacro %}
 
+{# True when inputs spell a column differently in case only (ID in one, id in another). False when an input has two
+   such columns itself: the projections would merge them, so the warehouse's BY NAME keeps them as they are. #}
+{% macro union_case_clash(columns) -%}
+    {%- set first = {} -%}
+    {%- set found = {'clash': false, 'within': false} -%}
+    {%- for cols in columns -%}
+        {%- set own = {} -%}
+        {%- for c in cols -%}
+            {%- set key = c | lower -%}
+            {%- if key in own and own[key] != c -%}{%- do found.update({'within': true}) -%}{%- endif -%}
+            {%- do own.update({key: c}) -%}
+            {%- if key not in first -%}
+                {%- do first.update({key: c}) -%}
+            {%- elif first[key] != c -%}
+                {%- do found.update({'clash': true}) -%}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endfor -%}
+    {{ return(found.clash and not found.within) }}
+{%- endmacro %}
+
 {# Output columns by position: a position's name comes from the first input that has it. #}
 {% macro union_by_position(columns, keepColumns) -%}
     {%- set widths = [] -%}
@@ -263,8 +286,11 @@
     {%- set native_positional = (not by_name) and onMismatch == 'error' -%}
     {%- set check = by_name and onMismatch == 'error' and d != 'bigquery' -%}
     {%- set needs_columns = (not native_by_name and not native_positional) or check -%}
+    {#- Snowflake's BY NAME keeps names that differ only in case apart (ID and "id"), so read the columns when they
+        are known: such inputs are lined up by the projections instead, as on the other warehouses -#}
+    {%- set case_check = native_by_name and d == 'snowflake' -%}
     {%- set columns = [] -%}
-    {%- if needs_columns or (onMismatch == 'warn' and not native_positional) -%}
+    {%- if needs_columns or case_check or (onMismatch == 'warn' and not native_positional) -%}
         {%- for x in ordered -%}
             {%- do columns.append(prophecy_basics.union_columns(x.index, schemas, dynamicColumns, input_relations)) -%}
         {%- endfor -%}
@@ -282,6 +308,11 @@
         {%- set needs_columns = false -%}
         {%- set check = false -%}
         {%- set native_positional = true -%}
+        {%- set native_by_name = false -%}
+    {%- endif -%}
+
+    {%- if case_check and native_by_name and columns | length == ordered | length and not unknown
+            and prophecy_basics.union_case_clash(columns) -%}
         {%- set native_by_name = false -%}
     {%- endif -%}
 
