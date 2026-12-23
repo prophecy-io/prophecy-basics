@@ -521,11 +521,30 @@ class DataCleansing(MacroSpec):
         parts = text.split(".")
         return len(parts) <= 2 and all(p.isdigit() for p in parts)
 
+    @staticmethod
+    def _schema_column_names(schema):
+        """The column names of the schema property, or None when it can't be read. The gem writes it as JSON, but
+        code written by hand or by the AI agent may pass the same list as a Jinja/Python literal with single quotes,
+        which dbt runs fine and loadProperties keeps as written; anything else (a Jinja expression, a typo) is left
+        to dbt rather than failing validation."""
+        if not isinstance(schema, str) or not schema.strip():
+            return None
+        for parse in (json.loads, ast.literal_eval):
+            try:
+                columns = parse(schema)
+            except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                continue
+            if isinstance(columns, list) and all(isinstance(c, dict) and "name" in c for c in columns):
+                return [str(c["name"]) for c in columns]
+            return None
+        return None
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(DataCleansing, self).validate(context, component)
 
-        if component.properties.columnNames and component.properties.schema:
-            schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
+        schema_columns = self._schema_column_names(component.properties.schema)
+        if component.properties.columnNames and schema_columns is not None:
+            schema_cols_lower = set(name.lower() for name in schema_columns)
 
             missingKeyColumns = [
                 col
