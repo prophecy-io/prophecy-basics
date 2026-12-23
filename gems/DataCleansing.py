@@ -32,6 +32,8 @@ except ImportError:  # CBP older than 1.8.88.dev4
 TEXT_MODES = ["leave", "nullToBlank", "blankToNull", "nullToCustom"]
 NUMBER_MODES = ["leave", "nullToZero", "zeroToNull", "nullToCustom"]
 DATE_MODES = ["leave", "nullToCustom"]
+# the case options the macro knows; it leaves the case unchanged for any other value
+CASE_OPTIONS = ["keepOriginal", "makeUppercase", "makeLowercase", "makeTitlecase"]
 
 # What a gem dropped on the canvas starts with (the redesigned dialog's defaults); never used to read a saved gem.
 DC_NEW_GEM_PROPERTIES = {
@@ -566,6 +568,13 @@ class DataCleansing(MacroSpec):
                     SeverityLevelEnum.Error,
                 )
             )
+
+        # a case typed in the code view that the macro does not know would leave the text case unchanged silently
+        if props.modifyCase not in (None, "", *CASE_OPTIONS):
+            diagnostics.append(Diagnostic("component.properties.modifyCase",
+                                          f"Unknown case option {props.modifyCase!r}: use one of "
+                                          + ", ".join(repr(o) for o in CASE_OPTIONS) + ".",
+                                          SeverityLevelEnum.Error))
 
         # checks of the redesigned dialog, for gems that use its settings
         if self._uses_named_form(props):
