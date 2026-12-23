@@ -77,3 +77,13 @@ def test_duckdb_text_columns_are_string():
 ])
 def test_other_warehouses_text_columns_are_string(dialect, data_type):
     assert runtime_schema(dialect, [("name", data_type)]) == {"name": "string"}
+
+
+def test_databricks_varchar_and_char_columns_are_string():
+    # what Databricks reports for VARCHAR(20) and CHAR(8) columns (DESCRIBE TABLE: varchar(20), char(8)); the gem's
+    # static schema lists them as String, so the text rules must run on them when New input columns is on
+    got = runtime_schema("databricks", [("id", "int"), ("vc", "varchar(20)"), ("ch", "char(8)"), ("st", "string"),
+                                        ("v2", "VARCHAR(20)"), ("amount", "decimal(10,2)"), ("d", "date"),
+                                        ("ts", "timestamp")])
+    assert got == {"id": "integer", "vc": "string", "ch": "string", "st": "string", "v2": "string",
+                   "amount": "decimal(10,2)", "d": "date", "ts": "timestamp"}
