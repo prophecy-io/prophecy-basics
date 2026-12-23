@@ -507,7 +507,7 @@
     {# ───────────── 2) Helpers ───────────── #}
     {% set numeric_types = [
         "bigint","decimal","double","float",
-        "integer","smallint","tinyint"
+        "integer","smallint","tinyint","long","short","byte"
     ] %}
 
     {# Map: lowercased column name -> lowercased data type; and lowercased name -> actual name #}
@@ -886,7 +886,7 @@
     {# ───────────── 2) Helpers ───────────── #}
     {% set numeric_types = [
         "bigint","decimal","double","float",
-        "integer","smallint","tinyint"
+        "integer","smallint","tinyint","long","short"
     ] %}
 
     {# Map: lowercased column name -> lowercased data type; and lowercased name -> actual name #}
