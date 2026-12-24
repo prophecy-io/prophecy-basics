@@ -6,3 +6,13 @@ cases:
     properties: { keyColumns: [id], dataColumns: [q1, q2, q3] }
   - name: custom_names
     properties: { keyColumns: [id, region], dataColumns: [q1, q2], customNames: true, nameColumn: quarter, valueColumn: amount }
+  - name: data_column_looks_like_a_list
+    properties: { keyColumns: [id], dataColumns: ["x', 'y", q1] }
+  - name: custom_name_column_with_apostrophe
+    properties: { keyColumns: [id], dataColumns: [q1], customNames: true, nameColumn: "o'k", valueColumn: amount }
+  - name: custom_value_column_with_backslash
+    properties: { keyColumns: [id], dataColumns: [q1], customNames: true, nameColumn: quarter, valueColumn: 'a\b' }
+  - name: data_column_with_double_quote
+    properties: { keyColumns: [id], dataColumns: ['say "hi"', q1] }
+  - name: data_column_with_unicode
+    properties: { keyColumns: [id], dataColumns: [café, q1] }

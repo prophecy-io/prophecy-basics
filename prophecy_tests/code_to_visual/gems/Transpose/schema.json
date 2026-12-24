@@ -1,7 +1,10 @@
 [
-  { "name": "id", "dataType": "Integer" },
-  { "name": "region", "dataType": "String" },
-  { "name": "q1", "dataType": "Double" },
-  { "name": "q2", "dataType": "Double" },
-  { "name": "q3", "dataType": "Double" }
+  {"name": "id", "dataType": "Integer"},
+  {"name": "region", "dataType": "String"},
+  {"name": "q1", "dataType": "Double"},
+  {"name": "q2", "dataType": "Double"},
+  {"name": "q3", "dataType": "Double"},
+  {"name": "x', 'y", "dataType": "Double"},
+  {"name": "say \"hi\"", "dataType": "Double"},
+  {"name": "café", "dataType": "Double"}
 ]
