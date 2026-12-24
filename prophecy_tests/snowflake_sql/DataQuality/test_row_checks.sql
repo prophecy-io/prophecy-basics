@@ -73,6 +73,17 @@ SELECT *, array_size(DQ_FAILED_CODES) AS CODE_COUNT, coalesce(array_to_string(DQ
 {% endset %}
 {% do cases.append({"name": "unique keeps one row; reason codes per failed check", "columns": ["ORDER_ID", "CUSTOMER_EMAIL", "STATUS", "AMOUNT", "ORDER_DATE", "SHIP_DATE", "DQ_PASSED", "DQ_FAILED_CHECKS", "DQ_FAILED_CODES", "CODE_COUNT", "FAILED_CODES", "FAILED_CHECKS"], "expect": {"AMOUNT": ["120", "35", "80", "50", "-10", "20", "60"], "DQ_PASSED": ["True", "True", "True", "True", "False", "True", "True"], "FAILED_CHECKS": ["", "", "", "", "Unique: ORDER_ID; Value range: AMOUNT", "", ""], "CODE_COUNT": ["0", "0", "0", "0", "2", "0", "0"], "FAILED_CODES": ["", "", "", "", "UNIQUE,NEGATIVE_AMOUNT", "", ""]}, "sql": macro_query}) %}
 
+{% set macro_query %}
+WITH amounts AS (
+    SELECT 1 AS AMOUNT UNION ALL SELECT -1
+),
+validated AS (
+    {{ prophecy_basics.DataQuality(['amounts'], '[{"name": "AMOUNT", "dataType": "integer"}]', [{'checkType': 'expression', 'expression': 'AMOUNT > 0 -- must be positive'}, {'checkType': 'not_null', 'columns': ['AMOUNT']}], 'failed', 'continue') }}
+)
+SELECT *, coalesce(array_to_string(DQ_FAILED_CHECKS, '; '), '') AS FAILED_CHECKS FROM validated ORDER BY AMOUNT
+{% endset %}
+{% do cases.append({"name": "a custom condition ending in a line comment", "columns": ["AMOUNT", "DQ_FAILED_CHECKS", "FAILED_CHECKS"], "expect": {"AMOUNT": ["-1"], "FAILED_CHECKS": ["Expression"]}, "sql": macro_query}) %}
+
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
     {% if (results.column_names | list) != case.columns %}
