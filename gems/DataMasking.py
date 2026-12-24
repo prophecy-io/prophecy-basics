@@ -521,8 +521,12 @@ class DataMasking(MacroSpec):
         if self._is_empty_schema(props.schema):
             raise ValueError(f"{self.name}: input schema is empty")
         schema_columns = [js["name"] for js in json.loads(props.schema)]
+        schema_spelling = {c.lower(): c for c in schema_columns}
+        column_names = list(dict.fromkeys(
+            c if c in schema_columns else schema_spelling.get(c.lower(), c) for c in props.column_names or []
+        ))
         # Keep schema order: set iteration order is not stable across processes.
-        substituted = set(props.column_names or [])
+        substituted = set(column_names)
         remaining_columns = ", ".join(
             [c for c in schema_columns if c not in substituted]
         )
@@ -545,7 +549,7 @@ class DataMasking(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            safe_str(props.column_names),
+            safe_str(column_names),
             safe_str(remaining_columns),
             safe_str(props.masking_method),
             safe_str(
