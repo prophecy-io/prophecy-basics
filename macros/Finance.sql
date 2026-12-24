@@ -137,24 +137,30 @@
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
 
-{# A blank input falls back to a neutral value so the expression still compiles. #}
-{%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
-{%- set n_val     = nper          if (nper          | trim != '') else '0' -%}
-{%- set p_val     = pmt           if (pmt           | trim != '') else '0' -%}
-{%- set pv_val    = pv            if (pv            | trim != '') else '0' -%}
-{%- set fv_val    = fv            if (fv            | trim != '') else '0' -%}
-{%- set type_val  = pay_type      if (pay_type      | trim != '') else '0' -%}
-{%- set pr_val    = principal     if (principal     | trim != '') else '0' -%}
-{%- set bv_val    = begin_value   if (begin_value   | trim != '') else '0' -%}
-{%- set ev_val    = end_value     if (end_value     | trim != '') else '0' -%}
-{%- set per_val   = periods       if (periods       | trim != '') else '1' -%}
-{%- set nom_val   = nominal_rate  if (nominal_rate  | trim != '') else '0' -%}
-{%- set eff_val   = effect_rate   if (effect_rate   | trim != '') else '0' -%}
-{%- set npery_val = npery         if (npery         | trim != '') else '1' -%}
-{%- set fr_val    = finance_rate  if (finance_rate  | trim != '') else '0' -%}
-{%- set rr_val    = reinvest_rate if (reinvest_rate | trim != '') else '0' -%}
+{%- set num_type = 'double' -%}
 
-{%- set cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{# A blank input falls back to a neutral value so the expression still compiles. #}
+{%- set r_val     = 'cast(' ~ (rate          if (rate          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set n_val     = 'cast(' ~ (nper          if (nper          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set p_val     = 'cast(' ~ (pmt           if (pmt           | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pv_val    = 'cast(' ~ (pv            if (pv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fv_val    = 'cast(' ~ (fv            if (fv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set type_val  = 'cast(' ~ (pay_type      if (pay_type      | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pr_val    = 'cast(' ~ (principal     if (principal     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set bv_val    = 'cast(' ~ (begin_value   if (begin_value   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set ev_val    = 'cast(' ~ (end_value     if (end_value     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set per_val   = 'cast(' ~ (periods       if (periods       | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set nom_val   = 'cast(' ~ (nominal_rate  if (nominal_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set eff_val   = 'cast(' ~ (effect_rate   if (effect_rate   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set npery_val = 'cast(' ~ (npery         if (npery         | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fr_val    = 'cast(' ~ (finance_rate  if (finance_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set rr_val    = 'cast(' ~ (reinvest_rate if (reinvest_rate | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+
+{%- set raw_cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{%- set cols = [] -%}
+{%- for c in raw_cols -%}
+    {%- do cols.append('cast(' ~ (c | trim) ~ ' as ' ~ num_type ~ ')') -%}
+{%- endfor -%}
 {%- set dts  = date_list.split(',')  if (date_list  and date_list  | trim != '') else [] -%}
 
 {# Whole days from the first date column to each date column, Databricks style. #}
@@ -198,8 +204,8 @@
 {%- set query -%}
 with _fin_seed as (
     select *,
-        ({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }}) as _fin_lo,
-        ({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }}) as _fin_hi
+        (cast({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }} as {{ num_type }})) as _fin_lo,
+        (cast({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }} as {{ num_type }})) as _fin_hi
     from {{ src }}
 )
 , _fin_b0 as (
@@ -330,24 +336,30 @@ from {{ src }}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
 
-{# A blank input falls back to a neutral value so the expression still compiles. #}
-{%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
-{%- set n_val     = nper          if (nper          | trim != '') else '0' -%}
-{%- set p_val     = pmt           if (pmt           | trim != '') else '0' -%}
-{%- set pv_val    = pv            if (pv            | trim != '') else '0' -%}
-{%- set fv_val    = fv            if (fv            | trim != '') else '0' -%}
-{%- set type_val  = pay_type      if (pay_type      | trim != '') else '0' -%}
-{%- set pr_val    = principal     if (principal     | trim != '') else '0' -%}
-{%- set bv_val    = begin_value   if (begin_value   | trim != '') else '0' -%}
-{%- set ev_val    = end_value     if (end_value     | trim != '') else '0' -%}
-{%- set per_val   = periods       if (periods       | trim != '') else '1' -%}
-{%- set nom_val   = nominal_rate  if (nominal_rate  | trim != '') else '0' -%}
-{%- set eff_val   = effect_rate   if (effect_rate   | trim != '') else '0' -%}
-{%- set npery_val = npery         if (npery         | trim != '') else '1' -%}
-{%- set fr_val    = finance_rate  if (finance_rate  | trim != '') else '0' -%}
-{%- set rr_val    = reinvest_rate if (reinvest_rate | trim != '') else '0' -%}
+{%- set num_type = 'double' -%}
 
-{%- set cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{# A blank input falls back to a neutral value so the expression still compiles. #}
+{%- set r_val     = 'cast(' ~ (rate          if (rate          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set n_val     = 'cast(' ~ (nper          if (nper          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set p_val     = 'cast(' ~ (pmt           if (pmt           | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pv_val    = 'cast(' ~ (pv            if (pv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fv_val    = 'cast(' ~ (fv            if (fv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set type_val  = 'cast(' ~ (pay_type      if (pay_type      | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pr_val    = 'cast(' ~ (principal     if (principal     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set bv_val    = 'cast(' ~ (begin_value   if (begin_value   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set ev_val    = 'cast(' ~ (end_value     if (end_value     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set per_val   = 'cast(' ~ (periods       if (periods       | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set nom_val   = 'cast(' ~ (nominal_rate  if (nominal_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set eff_val   = 'cast(' ~ (effect_rate   if (effect_rate   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set npery_val = 'cast(' ~ (npery         if (npery         | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fr_val    = 'cast(' ~ (finance_rate  if (finance_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set rr_val    = 'cast(' ~ (reinvest_rate if (reinvest_rate | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+
+{%- set raw_cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{%- set cols = [] -%}
+{%- for c in raw_cols -%}
+    {%- do cols.append('cast(' ~ (c | trim) ~ ' as ' ~ num_type ~ ')') -%}
+{%- endfor -%}
 {%- set dts  = date_list.split(',')  if (date_list  and date_list  | trim != '') else [] -%}
 
 {# Whole days from the first date column to each date column, Snowflake style. #}
@@ -391,8 +403,8 @@ from {{ src }}
 {%- set query -%}
 with _fin_seed as (
     select *,
-        ({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }}) as _fin_lo,
-        ({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }}) as _fin_hi
+        (cast({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }} as {{ num_type }})) as _fin_lo,
+        (cast({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }} as {{ num_type }})) as _fin_hi
     from {{ src }}
 )
 , _fin_b0 as (
@@ -523,24 +535,30 @@ from {{ src }}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
 
-{# A blank input falls back to a neutral value so the expression still compiles. #}
-{%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
-{%- set n_val     = nper          if (nper          | trim != '') else '0' -%}
-{%- set p_val     = pmt           if (pmt           | trim != '') else '0' -%}
-{%- set pv_val    = pv            if (pv            | trim != '') else '0' -%}
-{%- set fv_val    = fv            if (fv            | trim != '') else '0' -%}
-{%- set type_val  = pay_type      if (pay_type      | trim != '') else '0' -%}
-{%- set pr_val    = principal     if (principal     | trim != '') else '0' -%}
-{%- set bv_val    = begin_value   if (begin_value   | trim != '') else '0' -%}
-{%- set ev_val    = end_value     if (end_value     | trim != '') else '0' -%}
-{%- set per_val   = periods       if (periods       | trim != '') else '1' -%}
-{%- set nom_val   = nominal_rate  if (nominal_rate  | trim != '') else '0' -%}
-{%- set eff_val   = effect_rate   if (effect_rate   | trim != '') else '0' -%}
-{%- set npery_val = npery         if (npery         | trim != '') else '1' -%}
-{%- set fr_val    = finance_rate  if (finance_rate  | trim != '') else '0' -%}
-{%- set rr_val    = reinvest_rate if (reinvest_rate | trim != '') else '0' -%}
+{%- set num_type = 'float64' -%}
 
-{%- set cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{# A blank input falls back to a neutral value so the expression still compiles. #}
+{%- set r_val     = 'cast(' ~ (rate          if (rate          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set n_val     = 'cast(' ~ (nper          if (nper          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set p_val     = 'cast(' ~ (pmt           if (pmt           | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pv_val    = 'cast(' ~ (pv            if (pv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fv_val    = 'cast(' ~ (fv            if (fv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set type_val  = 'cast(' ~ (pay_type      if (pay_type      | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pr_val    = 'cast(' ~ (principal     if (principal     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set bv_val    = 'cast(' ~ (begin_value   if (begin_value   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set ev_val    = 'cast(' ~ (end_value     if (end_value     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set per_val   = 'cast(' ~ (periods       if (periods       | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set nom_val   = 'cast(' ~ (nominal_rate  if (nominal_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set eff_val   = 'cast(' ~ (effect_rate   if (effect_rate   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set npery_val = 'cast(' ~ (npery         if (npery         | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fr_val    = 'cast(' ~ (finance_rate  if (finance_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set rr_val    = 'cast(' ~ (reinvest_rate if (reinvest_rate | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+
+{%- set raw_cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{%- set cols = [] -%}
+{%- for c in raw_cols -%}
+    {%- do cols.append('cast(' ~ (c | trim) ~ ' as ' ~ num_type ~ ')') -%}
+{%- endfor -%}
 {%- set dts  = date_list.split(',')  if (date_list  and date_list  | trim != '') else [] -%}
 
 {# Whole days from the first date column to each date column, BigQuery style. #}
@@ -584,8 +602,8 @@ from {{ src }}
 {%- set query -%}
 with _fin_seed as (
     select *,
-        ({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }}) as _fin_lo,
-        ({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }}) as _fin_hi
+        (cast({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }} as {{ num_type }})) as _fin_lo,
+        (cast({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }} as {{ num_type }})) as _fin_hi
     from {{ src }}
 )
 , _fin_b0 as (
@@ -716,24 +734,30 @@ from {{ src }}
 {%- set fn = (function_type | default('FV') | trim | lower) -%}
 {%- set out_col = (output_column | default('finance_result') | trim) -%}
 
-{# A blank input falls back to a neutral value so the expression still compiles. #}
-{%- set r_val     = rate          if (rate          | trim != '') else '0' -%}
-{%- set n_val     = nper          if (nper          | trim != '') else '0' -%}
-{%- set p_val     = pmt           if (pmt           | trim != '') else '0' -%}
-{%- set pv_val    = pv            if (pv            | trim != '') else '0' -%}
-{%- set fv_val    = fv            if (fv            | trim != '') else '0' -%}
-{%- set type_val  = pay_type      if (pay_type      | trim != '') else '0' -%}
-{%- set pr_val    = principal     if (principal     | trim != '') else '0' -%}
-{%- set bv_val    = begin_value   if (begin_value   | trim != '') else '0' -%}
-{%- set ev_val    = end_value     if (end_value     | trim != '') else '0' -%}
-{%- set per_val   = periods       if (periods       | trim != '') else '1' -%}
-{%- set nom_val   = nominal_rate  if (nominal_rate  | trim != '') else '0' -%}
-{%- set eff_val   = effect_rate   if (effect_rate   | trim != '') else '0' -%}
-{%- set npery_val = npery         if (npery         | trim != '') else '1' -%}
-{%- set fr_val    = finance_rate  if (finance_rate  | trim != '') else '0' -%}
-{%- set rr_val    = reinvest_rate if (reinvest_rate | trim != '') else '0' -%}
+{%- set num_type = 'double' -%}
 
-{%- set cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{# A blank input falls back to a neutral value so the expression still compiles. #}
+{%- set r_val     = 'cast(' ~ (rate          if (rate          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set n_val     = 'cast(' ~ (nper          if (nper          | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set p_val     = 'cast(' ~ (pmt           if (pmt           | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pv_val    = 'cast(' ~ (pv            if (pv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fv_val    = 'cast(' ~ (fv            if (fv            | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set type_val  = 'cast(' ~ (pay_type      if (pay_type      | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set pr_val    = 'cast(' ~ (principal     if (principal     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set bv_val    = 'cast(' ~ (begin_value   if (begin_value   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set ev_val    = 'cast(' ~ (end_value     if (end_value     | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set per_val   = 'cast(' ~ (periods       if (periods       | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set nom_val   = 'cast(' ~ (nominal_rate  if (nominal_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set eff_val   = 'cast(' ~ (effect_rate   if (effect_rate   | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set npery_val = 'cast(' ~ (npery         if (npery         | trim != '') else '1') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set fr_val    = 'cast(' ~ (finance_rate  if (finance_rate  | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+{%- set rr_val    = 'cast(' ~ (reinvest_rate if (reinvest_rate | trim != '') else '0') ~ ' as ' ~ num_type ~ ')' -%}
+
+{%- set raw_cols = value_list.split(',') if (value_list and value_list | trim != '') else [] -%}
+{%- set cols = [] -%}
+{%- for c in raw_cols -%}
+    {%- do cols.append('cast(' ~ (c | trim) ~ ' as ' ~ num_type ~ ')') -%}
+{%- endfor -%}
 {%- set dts  = date_list.split(',')  if (date_list  and date_list  | trim != '') else [] -%}
 
 {# Whole days from the first date column to each date column, DuckDB style. #}
@@ -777,8 +801,8 @@ from {{ src }}
 {%- set query -%}
 with _fin_seed as (
     select *,
-        ({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }}) as _fin_lo,
-        ({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }}) as _fin_hi
+        (cast({{ lo_bound if (lo_bound and lo_bound | trim != '') else '-0.99' }} as {{ num_type }})) as _fin_lo,
+        (cast({{ hi_bound if (hi_bound and hi_bound | trim != '') else '10' }} as {{ num_type }})) as _fin_hi
     from {{ src }}
 )
 , _fin_b0 as (
