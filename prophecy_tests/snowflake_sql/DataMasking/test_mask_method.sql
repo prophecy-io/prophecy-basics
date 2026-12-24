@@ -15,7 +15,7 @@
 {% if execute %}
 {% set create_src %}
 CREATE OR REPLACE TEMPORARY TABLE DATA_MASKING_MASK_SRC AS
-SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io'), (2, NULL, NULL)) AS T(ID, FULL_NAME, EMAIL)
+SELECT * FROM (VALUES (1, 'John Doe 42', 'jd@x.io', 'Ab', 'a-b', 123), (2, NULL, NULL, NULL, NULL, NULL)) AS T(ID, FULL_NAME, EMAIL, WORD, DASHED, NUM)
 {% endset %}
 {% do run_query(create_src) %}
 
@@ -120,6 +120,66 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 ) }}) AS masked ORDER BY ID
 {% endset %}
 {% do cases.append({"name": "multiple columns", "expect": {"FULL_NAME_MASKED": ["Xxxx Xxx nn", none], "EMAIL_MASKED": ["xx@x.xx", none]}, "sql": macro_query}) %}
+
+-- quote as upper-case substitute
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_MASK_SRC'],
+    column_names=['WORD'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute="'",
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "quote as upper-case substitute", "expect": {"WORD_MASKED": ["'x", none]}, "sql": macro_query}) %}
+
+-- backslash as other-character substitute
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_MASK_SRC'],
+    column_names=['DASHED'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute='',
+    lower_char_substitute='NULL',
+    digit_char_substitute='',
+    other_char_substitute='\\',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "backslash as other-character substitute", "expect": {"DASHED_MASKED": ["a\\b", none]}, "sql": macro_query}) %}
+
+-- non-string column is masked as text
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['DATA_MASKING_MASK_SRC'],
+    column_names=['NUM'],
+    remaining_columns='',
+    masking_method='mask',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length='256',
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_MASKED',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY ID
+{% endset %}
+{% do cases.append({"name": "non-string column is masked as text", "expect": {"NUM_MASKED": ["nnn", none]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
