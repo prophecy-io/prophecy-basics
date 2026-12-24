@@ -64,7 +64,7 @@
                   "id": "242",
                   "kind": "Layouts.Stack",
                   "properties": {
-                    "gap": "var(--var-spaces-x20)"
+                    "gap": "var(--var-spaces-x24)"
                   },
                   "contains": [
                     {
@@ -94,202 +94,208 @@
                           ]
                         },
                         {
-                          "id": "124",
+                          "id": "252",
                           "kind": "Layouts.Stack",
                           "properties": {
-                            "gap": "var(--var-spaces-x12)",
-                            "direction": "horizontal",
-                            "alignY": "start",
-                            "style": {
-                              "flexWrap": "wrap"
-                            }
+                            "gap": "var(--var-spaces-x16)"
                           },
                           "contains": [
                             {
-                              "id": "109",
+                              "id": "124",
                               "kind": "Layouts.Stack",
                               "properties": {
-                                "gap": "0",
+                                "gap": "var(--var-spaces-x16)",
+                                "direction": "horizontal",
+                                "alignY": "start",
                                 "style": {
-                                  "flex": "0 1 calc((900px - 100%) * 999)",
-                                  "minWidth": "fit-content",
-                                  "maxWidth": "100%"
+                                  "flexWrap": "wrap"
                                 }
                               },
                               "contains": [
                                 {
-                                  "id": "107",
-                                  "kind": "Atoms.ToggleGroup",
+                                  "id": "109",
+                                  "kind": "Layouts.Stack",
                                   "properties": {
-                                    "title": "Match columns",
-                                    "value": "${component.properties.columnMatch}",
-                                    "options": [
+                                    "gap": "0",
+                                    "style": {
+                                      "flex": "0 1 calc((900px - 100%) * 999)",
+                                      "minWidth": "fit-content",
+                                      "maxWidth": "100%"
+                                    }
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "107",
+                                      "kind": "Atoms.ToggleGroup",
+                                      "properties": {
+                                        "title": "Match columns",
+                                        "value": "${component.properties.columnMatch}",
+                                        "options": [
+                                          {
+                                            "label": "By name",
+                                            "value": "name",
+                                            "description": "Columns with the same name go together."
+                                          },
+                                          {
+                                            "label": "By position",
+                                            "value": "position",
+                                            "description": "The 1st columns go together, then the 2nd, and so on. Names come from the first input."
+                                          },
+                                          {
+                                            "label": "Manually",
+                                            "value": "manual",
+                                            "description": "Choose which column of each input fills each output column."
+                                          }
+                                        ],
+                                        "defaultValue": "name",
+                                        "showSelectedDescription": true
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "119",
+                                  "kind": "Condition",
+                                  "properties": {
+                                    "title": "Condition",
+                                    "type": "Ternary",
+                                    "operator": "Equal",
+                                    "test_left": "${component.properties.columnMatch}",
+                                    "test_right": "manual",
+                                    "consequent": [
                                       {
-                                        "label": "By name",
-                                        "value": "name",
-                                        "description": "Columns with the same name go together."
-                                      },
-                                      {
-                                        "label": "By position",
-                                        "value": "position",
-                                        "description": "The 1st columns go together, then the 2nd, and so on. Names come from the first input."
-                                      },
-                                      {
-                                        "label": "Manually",
-                                        "value": "manual",
-                                        "description": "Choose which column of each input fills each output column."
+                                        "id": "114",
+                                        "kind": "Layouts.Stack",
+                                        "properties": {
+                                          "gap": "0",
+                                          "width": "100%"
+                                        },
+                                        "contains": [
+                                          {
+                                            "id": "105",
+                                            "kind": "PortColumnMapping",
+                                            "properties": {
+                                              "title": "Column mapping",
+                                              "columnMapping": "${component.properties.columnMapping}",
+                                              "stackOrder": "${component.properties.stackOrder}",
+                                              "ports": "${component.ports.inputs}",
+                                              "labels": "${component.properties.labels}",
+                                              "hint": "One row per output column. Leave an input empty to fill it with NULL."
+                                            }
+                                          }
+                                        ]
                                       }
                                     ],
-                                    "defaultValue": "name",
-                                    "showSelectedDescription": true
+                                    "alternate": [
+                                      {
+                                        "id": "118",
+                                        "kind": "Layouts.Stack",
+                                        "properties": {
+                                          "gap": "0",
+                                          "style": {
+                                            "flex": "0 1 calc((900px - 100%) * 999)",
+                                            "minWidth": "fit-content",
+                                            "maxWidth": "100%"
+                                          }
+                                        },
+                                        "contains": [
+                                          {
+                                            "id": "116",
+                                            "kind": "Atoms.ToggleGroup",
+                                            "properties": {
+                                              "title": "Columns to keep",
+                                              "value": "${component.properties.keepColumns}",
+                                              "options": [
+                                                {
+                                                  "label": "All columns",
+                                                  "value": "all",
+                                                  "description": "A column missing from an input is left empty for its rows."
+                                                },
+                                                {
+                                                  "label": "Only columns in every input",
+                                                  "value": "common",
+                                                  "description": "Columns that some input lacks are dropped."
+                                                }
+                                              ],
+                                              "defaultValue": "all",
+                                              "showSelectedDescription": true
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ]
                                   }
+                                },
+                                {
+                                  "id": "123",
+                                  "kind": "Layouts.Stack",
+                                  "properties": {
+                                    "gap": "0",
+                                    "style": {
+                                      "flex": "0 1 calc((900px - 100%) * 999)",
+                                      "minWidth": "fit-content",
+                                      "maxWidth": "100%"
+                                    }
+                                  },
+                                  "contains": [
+                                    {
+                                      "id": "121",
+                                      "kind": "Atoms.ToggleGroup",
+                                      "properties": {
+                                        "title": "If the inputs have different columns",
+                                        "value": "${component.properties.onMismatch}",
+                                        "options": [
+                                          {
+                                            "label": "Warn and continue",
+                                            "value": "warn",
+                                            "description": "The run continues and a warning lists the columns that are missing somewhere."
+                                          },
+                                          {
+                                            "label": "Continue quietly",
+                                            "value": "ignore",
+                                            "description": "The run continues without a warning."
+                                          },
+                                          {
+                                            "label": "Stop the run",
+                                            "value": "error",
+                                            "description": "The run stops with an error listing the missing columns."
+                                          }
+                                        ],
+                                        "defaultValue": "warn"
+                                      }
+                                    }
+                                  ]
                                 }
                               ]
                             },
                             {
-                              "id": "119",
+                              "id": "135",
                               "kind": "Condition",
                               "properties": {
                                 "title": "Condition",
                                 "type": "Ternary",
-                                "operator": "Equal",
+                                "operator": "NotEqual",
                                 "test_left": "${component.properties.columnMatch}",
                                 "test_right": "manual",
                                 "consequent": [
                                   {
-                                    "id": "114",
-                                    "kind": "Layouts.Stack",
+                                    "id": "134",
+                                    "kind": "Atoms.Switch",
                                     "properties": {
-                                      "gap": "0",
-                                      "width": "100%",
-                                      "style": {
-                                        "paddingBottom": "var(--var-spaces-x8)"
-                                      }
-                                    },
-                                    "contains": [
-                                      {
-                                        "id": "105",
-                                        "kind": "PortColumnMapping",
-                                        "properties": {
-                                          "title": "Column mapping",
-                                          "columnMapping": "${component.properties.columnMapping}",
-                                          "stackOrder": "${component.properties.stackOrder}",
-                                          "ports": "${component.ports.inputs}",
-                                          "labels": "${component.properties.labels}",
-                                          "hint": "One row per output column. Leave an input empty to fill it with NULL."
-                                        }
-                                      }
-                                    ]
+                                      "title": "Include new input columns",
+                                      "label": "Include new input columns",
+                                      "hint": "When on, input columns are checked each time the pipeline runs, so columns added upstream are included automatically. When off, only the columns shown in the input ports are used.",
+                                      "disabled": false,
+                                      "checked": "${component.properties.dynamicColumns}",
+                                      "hintStyle": "icon",
+                                      "defaultValue": true
+                                    }
                                   }
                                 ],
-                                "alternate": [
-                                  {
-                                    "id": "118",
-                                    "kind": "Layouts.Stack",
-                                    "properties": {
-                                      "gap": "0",
-                                      "style": {
-                                        "flex": "0 1 calc((900px - 100%) * 999)",
-                                        "minWidth": "fit-content",
-                                        "maxWidth": "100%"
-                                      }
-                                    },
-                                    "contains": [
-                                      {
-                                        "id": "116",
-                                        "kind": "Atoms.ToggleGroup",
-                                        "properties": {
-                                          "title": "Columns to keep",
-                                          "value": "${component.properties.keepColumns}",
-                                          "options": [
-                                            {
-                                              "label": "All columns",
-                                              "value": "all",
-                                              "description": "A column missing from an input is left empty for its rows."
-                                            },
-                                            {
-                                              "label": "Only columns in every input",
-                                              "value": "common",
-                                              "description": "Columns that some input lacks are dropped."
-                                            }
-                                          ],
-                                          "defaultValue": "all",
-                                          "showSelectedDescription": true
-                                        }
-                                      }
-                                    ]
-                                  }
-                                ]
+                                "alternate": []
                               }
-                            },
-                            {
-                              "id": "123",
-                              "kind": "Layouts.Stack",
-                              "properties": {
-                                "gap": "0",
-                                "style": {
-                                  "flex": "0 1 calc((900px - 100%) * 999)",
-                                  "minWidth": "fit-content",
-                                  "maxWidth": "100%"
-                                }
-                              },
-                              "contains": [
-                                {
-                                  "id": "121",
-                                  "kind": "Atoms.ToggleGroup",
-                                  "properties": {
-                                    "title": "If the inputs have different columns",
-                                    "value": "${component.properties.onMismatch}",
-                                    "options": [
-                                      {
-                                        "label": "Warn and continue",
-                                        "value": "warn",
-                                        "description": "The run continues and a warning lists the columns that are missing somewhere."
-                                      },
-                                      {
-                                        "label": "Continue quietly",
-                                        "value": "ignore",
-                                        "description": "The run continues without a warning."
-                                      },
-                                      {
-                                        "label": "Stop the run",
-                                        "value": "error",
-                                        "description": "The run stops with an error listing the missing columns."
-                                      }
-                                    ],
-                                    "defaultValue": "warn"
-                                  }
-                                }
-                              ]
                             }
                           ]
-                        },
-                        {
-                          "id": "135",
-                          "kind": "Condition",
-                          "properties": {
-                            "title": "Condition",
-                            "type": "Ternary",
-                            "operator": "NotEqual",
-                            "test_left": "${component.properties.columnMatch}",
-                            "test_right": "manual",
-                            "consequent": [
-                              {
-                                "id": "134",
-                                "kind": "Atoms.Switch",
-                                "properties": {
-                                  "title": "Include new input columns",
-                                  "label": "Include new input columns",
-                                  "hint": "When on, input columns are checked each time the pipeline runs, so columns added upstream are included automatically. When off, only the columns shown in the input ports are used.",
-                                  "disabled": false,
-                                  "checked": "${component.properties.dynamicColumns}",
-                                  "hintStyle": "icon",
-                                  "defaultValue": true
-                                }
-                              }
-                            ],
-                            "alternate": []
-                          }
                         }
                       ]
                     },

@@ -64,7 +64,7 @@
                   "id": "96",
                   "kind": "Layouts.Stack",
                   "properties": {
-                    "gap": "var(--var-spaces-x28)"
+                    "gap": "var(--var-spaces-x24)"
                   },
                   "contains": [
                     {

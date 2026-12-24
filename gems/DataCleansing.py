@@ -311,7 +311,7 @@ class DataCleansing(MacroSpec):
         return Dialog("DataCleansing").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(), "content")
-            .addColumn(StackLayout(gap=space(28)).addElement(columns).addElement(empty).addElement(remove)
+            .addColumn(StackLayout(gap=space(24)).addElement(columns).addElement(empty).addElement(remove)
                        .addElement(case)))
 
     def _legacy_dialog(self) -> Dialog:

@@ -341,14 +341,14 @@ class Union(MacroSpec):
                                     labels="labels")
 
         column_match = PropExpr("component.properties.columnMatch")
-        choices = (StackLayout(gap=space(12), direction="horizontal", alignY="start", style={"flexWrap": "wrap"})
+        choices = (StackLayout(gap=space(16), direction="horizontal", alignY="start", style={"flexWrap": "wrap"})
                    .addElement(fluid(toggle_group("Match columns", "columnMatch", [
                        ("By name", MATCH_NAME, "Columns with the same name go together."),
                        ("By position", MATCH_POSITION,
                         "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
                        ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")])))
                    .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
-                               .then(StackLayout(gap="0", width="100%", style={"paddingBottom": space(8)})
+                               .then(StackLayout(gap="0", width="100%")
                                      .addElement(mapping))
                                .otherwise(fluid(toggle_group("Columns to keep", "keepColumns", [
                                    ("All columns", KEEP_ALL,
@@ -361,15 +361,18 @@ class Union(MacroSpec):
                        ("Continue quietly", MISMATCH_IGNORE, "The run continues without a warning."),
                        ("Stop the run", MISMATCH_ERROR, "The run stops with an error listing the missing columns.")],
                        show_selected_description=False))))
+        # 12px under the heading; 16px between the form fields under it (the choices and the switch).
         lineup = (StackLayout(gap=space(12))
                   .addElement(title("Line up columns", "sm", "semiBold"))
-                  .addElement(choices)
-                  .addElement(Condition().ifNotEqual(column_match, StringExpr(MATCH_MANUAL))
-                              .then(switch("Include new input columns", "dynamicColumns",
-                                           hint="When on, input columns are checked each time the pipeline runs, so "
-                                                "columns added upstream are included automatically. When off, only "
-                                                "the columns shown in the input ports are used.",
-                                           hintStyle="icon"))))
+                  .addElement(StackLayout(gap=space(16))
+                              .addElement(choices)
+                              .addElement(Condition().ifNotEqual(column_match, StringExpr(MATCH_MANUAL))
+                                          .then(switch("Include new input columns", "dynamicColumns",
+                                                       hint="When on, input columns are checked each time the "
+                                                            "pipeline runs, so columns added upstream are included "
+                                                            "automatically. When off, only the columns shown in the "
+                                                            "input ports are used.",
+                                                       hintStyle="icon")))))
 
         # A fixed list of rows (no add-row button, no empty last row: appendNewRow False keeps the row list as it
         # is). Each row shows as "upstream gem label (in0)"; the entry stays {port}.
@@ -429,7 +432,7 @@ class Union(MacroSpec):
         return Dialog("Union").addElement(
             ColumnsLayout(gap="1rem", height="100%")
             .addColumn(Ports(minInputPorts=2, allowInputAddOrDelete=True, allowInputRename=True), "content")
-            .addColumn(StackLayout(gap=space(20)).addElement(lineup).addElement(rows), "5fr")
+            .addColumn(StackLayout(gap=space(24)).addElement(lineup).addElement(rows), "5fr")
         )
 
     # ------------------------------------------------------------------------------------------ helpers
