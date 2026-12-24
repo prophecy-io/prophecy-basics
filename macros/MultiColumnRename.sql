@@ -63,6 +63,8 @@
 %}
     {%- set renamed_columns = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {#- A space typed before the prefix or after the suffix is not part of the output name. -#}
+    {%- set editWith = ((editWith or '').lstrip()) if editType == 'Prefix' else ((editWith or '').rstrip()) -%}
     {%- for column in columnNames -%}
         {%- set renamed_column = "" -%}
         {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}

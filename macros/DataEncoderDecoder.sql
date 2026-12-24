@@ -93,6 +93,8 @@
 ) %}
     {{ log("Applying encoding-specific column operations", info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {#- A space typed before the prefix or after the suffix is not part of the output name. -#}
+    {%- set prefix_suffix_val = ((prefix_suffix_val or '').lstrip()) if prefix_suffix_opt == 'Prefix' else ((prefix_suffix_val or '').rstrip()) -%}
     {%- set withColumn_clause = [] -%}
     {%- if enc_dec_method == "aes_encrypt" -%}
         {% for column in column_names %}

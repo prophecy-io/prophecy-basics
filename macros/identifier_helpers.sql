@@ -5,17 +5,19 @@
 {% endmacro %}
 
 {% macro default__quote_identifier(identifier) %}
-    {% if identifier is string %}
-        {% set clean_identifier = identifier | trim %}
-        {% if ' ' in clean_identifier or clean_identifier.startswith('`') == false %}
-            {% set bt = "`" %}
-            {{ bt ~ clean_identifier ~ bt }}
-        {% else %}
-            {{ clean_identifier }}
-        {% endif %}
-    {% else %}
+    {#- No trim on the name: a column whose name starts or ends with a space can only be read with that space.
+        A caller that holds text typed by a user trims it itself. -#}
+    {%- if identifier is string -%}
+        {%- set stripped = identifier | trim -%}
+        {%- if stripped.startswith('`') -%}
+            {{ stripped }}
+        {%- else -%}
+            {%- set bt = "`" -%}
+            {{ bt ~ identifier ~ bt }}
+        {%- endif -%}
+    {%- else -%}
         {{ identifier }}
-    {% endif %}
+    {%- endif -%}
 {% endmacro %}
 
 {% macro duckdb__quote_identifier(identifier, quote_char='"') %}
@@ -68,16 +70,17 @@
 {% endmacro %}
 
 {% macro default__unquote_identifier(identifier) %}
-    {% if identifier is string %}
-        {% set clean_identifier = identifier | trim %}
-        {% if clean_identifier.startswith('`') and clean_identifier.endswith('`') %}
-            {{ clean_identifier[1:-1] }}
-        {% else %}
-            {{ clean_identifier }}
-        {% endif %}
-    {% else %}
+    {#- Like quote_identifier, keeps the spaces of a name: the two must agree on what a column is called. -#}
+    {%- if identifier is string -%}
+        {%- set stripped = identifier | trim -%}
+        {%- if stripped.startswith('`') and stripped.endswith('`') -%}
+            {{ stripped[1:-1] }}
+        {%- else -%}
+            {{ identifier }}
+        {%- endif -%}
+    {%- else -%}
         {{ identifier }}
-    {% endif %}
+    {%- endif -%}
 {% endmacro %}
 
 {% macro duckdb__unquote_identifier(identifier) %}

@@ -66,6 +66,8 @@
 
     {%- set select_expressions = [] -%}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+    {#- A space typed before the prefix or after the suffix is not part of the output name. -#}
+    {%- set prefixSuffixToBeAdded = ((prefixSuffixToBeAdded or '').lstrip()) if prefixSuffixOption | lower == 'prefix' else ((prefixSuffixToBeAdded or '').rstrip()) -%}
 
     {%- if changeOutputFieldName -%}
         {%- for col in allColumnNames -%}

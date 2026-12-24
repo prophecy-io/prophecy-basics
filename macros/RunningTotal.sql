@@ -93,6 +93,8 @@
 ) -%}
 
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+{#- A space typed before the prefix is not part of the output name. -#}
+{%- set outputPrefix = (outputPrefix or '').lstrip() -%}
 {%- set order_parts = [] -%}
 {%- for r in orderByColumns %}
   {% if r.expression.expression | trim != '' %}
@@ -162,6 +164,8 @@ from base
 {# ⚠️ BigQuery: ROWS frame clause only added when ORDER BY is present; BQ errors if frame is used without ORDER BY #}
 
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+{#- A space typed before the prefix is not part of the output name. -#}
+{%- set outputPrefix = (outputPrefix or '').lstrip() -%}
 {%- set order_parts = [] -%}
 {%- for r in orderByColumns %}
   {% if r.expression.expression | trim != '' %}
