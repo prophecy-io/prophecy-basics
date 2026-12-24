@@ -65,6 +65,10 @@ class FindDuplicates(MacroSpec):
         return relation_name
 
     @staticmethod
+    def _is_whole_number(value) -> bool:
+        return re.fullmatch(r"[0-9]+", value or "") is not None
+
+    @staticmethod
     def _is_empty_schema(schema) -> bool:
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
@@ -331,107 +335,98 @@ class FindDuplicates(MacroSpec):
         # Validate the component's state
         diagnostics = super(FindDuplicates, self).validate(context, component)
 
-        schema_columns = []
-        schema_is_empty = self._is_empty_schema(component.properties.schema)
-        schema_js = [] if schema_is_empty else json.loads(component.properties.schema)
-        for js in schema_js:
-            schema_columns.append(js["name"].lower())
+        props = component.properties
+        schema_is_empty = self._is_empty_schema(props.schema)
+        selected = props.generationMethod != "allCols"
 
-        if component.properties.generationMethod != "allCols":
-            if len(component.properties.groupByColumnNames) == 0:
+        if selected:
+            if len(props.groupByColumnNames) == 0:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.groupByColumnNames",
-                        f"Select atleast one column from the dropdown",
+                        "Select at least one column from the dropdown",
                         SeverityLevelEnum.Error,
                     )
                 )
-        if len(component.properties.groupByColumnNames) > 0 and schema_is_empty:
-            diagnostics.append(
-                Diagnostic(
-                    "component.properties.groupByColumnNames",
-                    "Input schema is empty.",
-                    SeverityLevelEnum.Warning,
-                )
-            )
-        elif len(component.properties.groupByColumnNames) > 0:
-            schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
-
-            missingKeyColumns = [
-                col
-                for col in component.properties.groupByColumnNames
-                if col.lower() not in schema_cols_lower
-            ]
-            
-            if missingKeyColumns:
+            elif schema_is_empty:
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.groupByColumnNames",
-                        f"Selected columns {missingKeyColumns} are not present in input schema.",
-                        SeverityLevelEnum.Error,
+                        "Input schema is empty.",
+                        SeverityLevelEnum.Warning,
                     )
                 )
-        if component.properties.output_type in (
-                "custom_group_count",
-                "custom_row_number",
-        ):
-            if component.properties.column_group_rownum_condition == "":
+            else:
+                schema_cols_lower = set(col["name"].lower() for col in json.loads(props.schema))
+                missingKeyColumns = [
+                    col for col in props.groupByColumnNames if col.lower() not in schema_cols_lower
+                ]
+                if missingKeyColumns:
+                    diagnostics.append(
+                        Diagnostic(
+                            "component.properties.groupByColumnNames",
+                            f"Selected columns {missingKeyColumns} are not present in input schema.",
+                            SeverityLevelEnum.Error,
+                        )
+                    )
+
+        if props.output_type in ("custom_group_count", "custom_row_number"):
+            what = "row number" if props.output_type == "custom_row_number" else "group count"
+            if props.column_group_rownum_condition == "":
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.column_group_rownum_condition",
-                        f"Select one option from the given dropdown for custom filter",
+                        "Select one option from the given dropdown for custom filter",
                         SeverityLevelEnum.Error,
                     )
                 )
-            if component.properties.column_group_rownum_condition == "between":
-                if (component.properties.lower_limit).isdigit() == False:
+            elif props.column_group_rownum_condition == "between":
+                lower_ok = self._is_whole_number(props.lower_limit)
+                upper_ok = self._is_whole_number(props.upper_limit)
+                if not lower_ok:
                     diagnostics.append(
                         Diagnostic(
                             "component.properties.lower_limit",
-                            f"Specify the lower limit value for grouped column count.",
+                            f"Enter the lower limit for the {what} as a whole number.",
                             SeverityLevelEnum.Error,
                         )
                     )
-                if (component.properties.upper_limit).isdigit() == False:
+                if not upper_ok:
                     diagnostics.append(
                         Diagnostic(
                             "component.properties.upper_limit",
-                            f"Specify the upper limit value for grouped column count.",
+                            f"Enter the upper limit for the {what} as a whole number.",
                             SeverityLevelEnum.Error,
                         )
                     )
-                if (
-                        (component.properties.upper_limit).isdigit()
-                        and (component.properties.lower_limit).isdigit()
-                        and int(component.properties.upper_limit)
-                        < int(component.properties.lower_limit)
-                ):
+                if lower_ok and upper_ok and int(props.upper_limit) < int(props.lower_limit):
                     diagnostics.append(
                         Diagnostic(
                             "component.properties.column_group_rownum_condition",
-                            f"upper limit value should be greater than lower limit value for grouped column count.",
+                            "Upper limit must be greater than or equal to the lower limit.",
                             SeverityLevelEnum.Error,
                         )
                     )
-            elif (component.properties.grouped_count_rownum).isdigit() == False:
+            elif not self._is_whole_number(props.grouped_count_rownum):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.grouped_count_rownum",
-                        f"Group count should be a non-negative integer value",
+                        f"Enter the {what} as a whole number (0 or greater).",
                         SeverityLevelEnum.Error,
                     )
                 )
 
-        for idx, rule in enumerate(component.properties.orderByColumns):
-            expr_text = (rule.expression.expression or "").strip()
-            if rule.sortType and expr_text == "":
-                diagnostics.append(
-                    Diagnostic(
-                        f"component.properties.orderByColumns[{idx}].expression.expression",
-                        "Order column expression is required when a sort direction is selected.",
-                        SeverityLevelEnum.Error,
+        if selected:
+            for idx, rule in enumerate(props.orderByColumns):
+                expr_text = (rule.expression.expression or "").strip()
+                if rule.sortType and expr_text == "":
+                    diagnostics.append(
+                        Diagnostic(
+                            f"component.properties.orderByColumns[{idx}].expression.expression",
+                            "Order column expression is required when a sort direction is selected.",
+                            SeverityLevelEnum.Error,
+                        )
                     )
-                )
 
         return diagnostics
 
