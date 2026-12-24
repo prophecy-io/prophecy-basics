@@ -35,6 +35,7 @@
     - input_relations (list): set by Prophecy's planner when excludedColumns is a list or removeColumnNullAllRows is on: the
       split input, read when the model runs (its columns; one COUNT query for the NULL columns). Before execute, or
       without it, the schema argument is used and no column is removed.
+    Spaces at the start and end are trimmed after Letters / Numbers / Punctuation (the original call trims before them).
     Blank to NULL / 0 to NULL run last, so a value of only spaces becomes NULL when trimming is on.
     A set <type>EmptyMode always wins over the original replaceNull<Type> flag (an old gem switched to Leave as is stops
     replacing NULLs); without a mode the flag and value decide, as before.
@@ -619,7 +620,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -642,6 +643,10 @@
                 {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) %}
             {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" %}
+            {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
@@ -814,7 +819,7 @@
                 {%- set col_expr = prophecy_basics.dc_invisible(col_expr) -%}
             {%- endif -%}
 
-                {%- if trimWhiteSpace -%}
+                {%- if trimWhiteSpace and kind is none -%}
                     {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
                 {%- endif -%}
 
@@ -842,6 +847,11 @@
                 {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) -%}
             {%- elif cleanNumbers -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" -%}
+                {%- endif -%}
+
+                {#- named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") -#}
+                {%- if trimWhiteSpace and kind is not none -%}
+                    {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
                 {%- endif -%}
 
                 {%- if modifyCase == "makeLowercase" -%}
@@ -1038,7 +1048,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -1065,6 +1075,10 @@
             {% elif cleanNumbers %}
                 -- Remove ALL digits
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[0-9]', '', 'g')" %}
+            {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
@@ -1229,7 +1243,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -1252,6 +1266,10 @@
                 {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('numbers', numbersToKeep, '\\s')) %}
             {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\d+', '')" %}
+            {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
             {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
