@@ -252,3 +252,53 @@ def test_duckdb_lists_of_timestamps_and_decimals_are_passed_through(runtime):
                  get_columns=lambda rel: [Column("tss", "TIMESTAMP[]"), Column("decs", "DECIMAL(10,2)[]")])
     sql = flat(r.render(call))
     assert column_expr("duckdb", sql, "tss") == '"tss"' and column_expr("duckdb", sql, "decs") == '"decs"', sql
+
+
+# ------------------------------------------- "Remove rows / columns that are entirely NULL", before and after cleaning
+
+def remove_null_sql(target, text, number, rows=True, columns=True):
+    """The model's SQL and the COUNT query, for a gem with both columns cleaned."""
+    text_type, number_type = {"databricks": ("string", "int"), "snowflake": ("TEXT", "NUMBER(38,0)"),
+                              "duckdb": ("VARCHAR", "INTEGER"), "bigquery": ("STRING", "INT64")}[target]
+    queries = []
+
+    def run_query(sql):
+        queries.append(flat(sql))
+        return _Counts(sql)
+
+    r = Renderer(target, execute=True, run_query=run_query,
+                 get_columns=lambda rel: [Column("name", text_type), Column("amount", number_type)])
+    sql = r.render("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=[], modifyCase='keepOriginal', "
+                   f"columnNames=[], excludedColumns=[], textEmptyMode='{text}', numberEmptyMode='{number}', "
+                   f"trimWhiteSpace=true, escapeTextValue=true, removeRowNullAllCols={str(rows).lower()}, "
+                   f"removeColumnNullAllRows={str(columns).lower()}, input_relations=['in0']) }}}}")
+    return flat(sql), queries
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("text,number", [("blankToNull", "leave"), ("leave", "zeroToNull"),
+                                         ("blankToNull", "nullToZero")])
+def test_an_option_that_makes_nulls_checks_the_cleaned_values_too(target, text, number):
+    sql, queries = remove_null_sql(target, text, number)
+    assert sql.startswith("WITH cleansed_rows AS (") and sql.count("IS NOT NULL OR") == 2, sql
+    assert len(queries) == 1  # the input and the cleaned values are counted in one scan
+    # the counted expression is the one the model selects, without its alias
+    cleaned = [part.split(") AS dc_c")[0] for part in queries[0].split("COUNT(") if ") AS dc_c" in part]
+    assert cleaned and all(expr in sql for expr in cleaned), queries
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("text,number", [("leave", "leave"), ("nullToBlank", "nullToZero"),
+                                         ("nullToCustom", "nullToCustom")])
+def test_without_such_an_option_only_the_input_is_checked(target, text, number):
+    sql, queries = remove_null_sql(target, text, number)
+    assert sql.startswith("WITH cleansed_data AS (") and sql.count("IS NOT NULL OR") == 1, sql
+    assert len(queries) == 1 and queries[0].count("COUNT(") == 3, queries
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_remove_switch_adds_only_its_own_check(target):
+    sql, queries = remove_null_sql(target, "blankToNull", "leave", rows=False)
+    assert "cleansed_rows" not in sql and " AS dc_c" in queries[0]
+    sql, queries = remove_null_sql(target, "blankToNull", "leave", columns=False)
+    assert "cleansed_rows" in sql and queries == []

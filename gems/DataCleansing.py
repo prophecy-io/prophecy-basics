@@ -1090,19 +1090,19 @@ class DataCleansing(MacroSpec):
         numbers_keep = props.numbersToKeep or ""
         punctuation_keep = props.punctuationToKeep or ""
 
-        # 1) rows, then columns, that are entirely NULL are removed first
+        # 1) rows that are entirely NULL in the input are removed first, and the columns that are, are noted
         result_df = in0
         if props.removeRowNullAllCols:
             result_df = result_df.na.drop(how="all")
+        total = 0
+        null_columns = []
         if props.removeColumnNullAllRows and len(result_df.columns) > 0:
             counts = result_df.agg(*[count(col(c)).alias(c) for c in result_df.columns]).collect()[0].asDict()
             total = result_df.count()
             if total > 0:
-                kept = []
                 for c in result_df.columns:
-                    if counts[c] > 0:
-                        kept.append(c)
-                result_df = result_df.select(*[col(c) for c in kept])
+                    if counts[c] == 0:
+                        null_columns.append(c)
 
         # 2) the columns to clean
         if props.excludedColumns is not None:
@@ -1193,4 +1193,27 @@ class DataCleansing(MacroSpec):
             else:
                 all_expressions.append(col(col_name))
 
-        return result_df.select(*all_expressions)
+        result_df = result_df.select(*all_expressions)
+
+        # 3) Blank to NULL and 0 to NULL turn values into NULL: with one of them on, the columns and the rows that are
+        #    entirely NULL once cleaned are removed too. When every column would go, no column is removed.
+        makes_nulls = text_mode == "blankToNull" or number_mode == "zeroToNull"
+        if total > 0:
+            if makes_nulls:
+                counts = result_df.agg(*[count(col(c)).alias(c) for c in result_df.columns]).collect()[0].asDict()
+                for c in result_df.columns:
+                    if counts[c] == 0 and c not in null_columns:
+                        null_columns.append(c)
+            if len(null_columns) < len(result_df.columns):
+                kept = []
+                for c in result_df.columns:
+                    if c not in null_columns:
+                        kept.append(c)
+                result_df = result_df.select(*[col(c) for c in kept])
+        if props.removeRowNullAllCols and makes_nulls and len(result_df.columns) > 0:
+            has_value = lit(False)
+            for c in result_df.columns:
+                has_value = has_value | col(c).isNotNull()
+            result_df = result_df.filter(has_value)
+
+        return result_df
