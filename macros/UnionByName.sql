@@ -125,7 +125,7 @@
 
     {%- set null_expr = {} -%}
     {%- for norm in final_columns -%}
-        {%- do null_expr.update({norm: "null as " ~ bt ~ norm_to_original[norm] ~ bt}) -%}
+        {%- do null_expr.update({norm: "null as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
     {%- endfor -%}
 
     {%- set actual_expr_per_rel = [] -%}
@@ -134,7 +134,7 @@
         {%- set expr = {} -%}
         {%- for norm in cur_lookup -%}
             {%- if norm in norm_to_original -%}
-                {%- do expr.update({norm: bt ~ cur_lookup[norm] ~ bt ~ " as " ~ bt ~ norm_to_original[norm] ~ bt}) -%}
+                {%- do expr.update({norm: bt ~ (cur_lookup[norm] | replace(bt, bt ~ bt)) ~ bt ~ " as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
             {%- endif -%}
         {%- endfor -%}
         {%- do actual_expr_per_rel.append(expr) -%}
@@ -247,7 +247,7 @@
 
     {%- set null_expr = {} -%}
     {%- for norm in final_columns -%}
-        {%- do null_expr.update({norm: "null as " ~ bt ~ norm_to_original[norm] ~ bt}) -%}
+        {%- do null_expr.update({norm: "null as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
     {%- endfor -%}
 
     {%- set actual_expr_per_rel = [] -%}
@@ -256,7 +256,7 @@
         {%- set expr = {} -%}
         {%- for norm in cur_lookup -%}
             {%- if norm in norm_to_original -%}
-                {%- do expr.update({norm: bt ~ cur_lookup[norm] ~ bt ~ " as " ~ bt ~ norm_to_original[norm] ~ bt}) -%}
+                {%- do expr.update({norm: bt ~ (cur_lookup[norm] | replace(bt, bt ~ bt)) ~ bt ~ " as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
             {%- endif -%}
         {%- endfor -%}
         {%- do actual_expr_per_rel.append(expr) -%}
@@ -365,9 +365,11 @@
     {%- endif -%}
 
     {# Step 5: Pre-build ALL string fragments — zero concat in the hot loop #}
+    {%- set bt = '"' -%}
+
     {%- set null_expr = {} -%}
     {%- for norm in final_columns -%}
-        {%- do null_expr.update({norm: "null as " ~ norm_to_original[norm]}) -%}
+        {%- do null_expr.update({norm: "null as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
     {%- endfor -%}
 
     {%- set actual_expr_per_rel = [] -%}
@@ -376,7 +378,7 @@
         {%- set expr = {} -%}
         {%- for norm in cur_lookup -%}
             {%- if norm in norm_to_original -%}
-                {%- do expr.update({norm: cur_lookup[norm] ~ " as " ~ norm_to_original[norm]}) -%}
+                {%- do expr.update({norm: bt ~ (cur_lookup[norm] | replace(bt, bt ~ bt)) ~ bt ~ " as " ~ bt ~ (norm_to_original[norm] | replace(bt, bt ~ bt)) ~ bt}) -%}
             {%- endif -%}
         {%- endfor -%}
         {%- do actual_expr_per_rel.append(expr) -%}
