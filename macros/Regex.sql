@@ -936,7 +936,7 @@
 
 {%- set output_method_lower = outputMethod | lower -%}
 {# Use helper macro for proper SQL string escaping #}
-{%- set escaped_regex = prophecy_basics.escape_regex_pattern(regexExpression) -%}
+{%- set escaped_regex = prophecy_basics.escape_regex_pattern(regexExpression, escape_backslashes=false) -%}
 {%- set regex_pattern = ('(?i)' if caseInsensitive else '') ~ escaped_regex -%}
 {# For replacement text, escape SQL string literals #}
 {%- set escaped_replacement = prophecy_basics.escape_sql_string(replacementText, escape_backslashes=false) -%}
