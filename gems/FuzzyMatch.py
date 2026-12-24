@@ -334,6 +334,9 @@ class FuzzyMatch(MacroSpec):
         # generate the actual macro call given the component's state
         resolved_macro_name = f"{self.projectName}.{self.name}"
 
+        def quote(value):
+            return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
         match_fields_list = [
             {"columnName": field.columnName, "matchFunction": field.matchFunction}
             for field in props.matchFields
@@ -341,9 +344,9 @@ class FuzzyMatch(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            "'" + props.mode + "'",
-            "'" + props.sourceIdCol + "'",
-            "'" + props.recordIdCol + "'",
+            quote(props.mode),
+            quote(props.sourceIdCol),
+            quote(props.recordIdCol),
             str(match_fields_list),
             str(props.matchThresholdPercentage),
             str(props.includeSimilarityScore).lower(),
@@ -364,7 +367,28 @@ class FuzzyMatch(MacroSpec):
             try:
                 return ast.literal_eval(raw)
             except (ValueError, SyntaxError):
+                pass
+            try:
+                return json.loads(raw)
+            except ValueError:
                 return default
+
+        def _parse_text(raw):
+            raw = (raw or "").strip()
+            try:
+                value = ast.literal_eval(raw)
+            except (ValueError, SyntaxError):
+                value = None
+            return value if isinstance(value, str) else raw.lstrip("'").rstrip("'")
+
+        def _parse_threshold(raw):
+            text = _parse_text(raw)
+            if not text:
+                return 0
+            try:
+                return int(text)
+            except ValueError:
+                return float(text)
 
         matchFields = []
         matchFieldsJson = _parse_py_literal(parametersMap.get("matchFields"), [])
@@ -377,13 +401,15 @@ class FuzzyMatch(MacroSpec):
             )
         return FuzzyMatch.FuzzyMatchProperties(
             relation_name=_parse_py_literal(parametersMap.get('relation_name'), []),
-            mode=parametersMap.get('mode').lstrip("'").rstrip("'"),
-            sourceIdCol=parametersMap.get('sourceIdCol').lstrip("'").rstrip("'"),
-            recordIdCol=parametersMap.get('recordIdCol').lstrip("'").rstrip("'"),
-            matchThresholdPercentage=float(
+            mode=_parse_text(parametersMap.get("mode")),
+            sourceIdCol=_parse_text(parametersMap.get("sourceIdCol")),
+            recordIdCol=_parse_text(parametersMap.get("recordIdCol")),
+            matchThresholdPercentage=_parse_threshold(
                 parametersMap.get("matchThresholdPercentage")
             ),
-            includeSimilarityScore=parametersMap.get("includeSimilarityScore").lower()
+            includeSimilarityScore=(parametersMap.get("includeSimilarityScore") or "")
+            .strip()
+            .lower()
             == "true",
             matchFields=matchFields,
         )
