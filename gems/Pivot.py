@@ -126,6 +126,9 @@ _JINJA = ("{{", "{%", "{#")
 _IDENT = r"[A-Za-z_][A-Za-z0-9_$]*"
 _PART = r'(?:"(?:[^"]|"")+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_$]*)'
 _PLAIN_COLUMN = re.compile(r"^\s*(" + _PART + r"(?:\." + _PART + r")*)\s*$")
+# macros/Pivot.sql pivot_is_plain_column
+_MACRO_PART = r'(?:`[^`]+`|"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)'
+_MACRO_PLAIN_COLUMN = re.compile(_MACRO_PART + r"(?:\." + _MACRO_PART + r")*")
 _FUNCTION_CALL = re.compile(r"(?is)\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(DISTINCT\s+)?(.*?)\s*\)\s*")
 _LISTAGG_ARGS = re.compile(r"(?s)(.+?)\s*,\s*'((?:[^']|'')*)'\s*")
 _NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
@@ -246,6 +249,18 @@ class Pivot(MacroSpec):
         return a if isinstance(a, str) and a.strip() else None
 
     @staticmethod
+    def _row_output_name(e, text: str) -> Optional[str]:
+        """The name macros/Pivot.sql gives a Rows field: its alias, else a plain column's text without its outer quotes
+        (pivot_unquote: `a b` -> a b, in0.note stays in0.note); None for an unnamed expression."""
+        alias = Pivot._alias(e)
+        if alias is not None:
+            return alias
+        t = (text or "").strip()
+        if not _MACRO_PLAIN_COLUMN.fullmatch(t):
+            return None
+        return t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in '`"' else t
+
+    @staticmethod
     def _has_jinja(text) -> bool:
         return isinstance(text, str) and any(j in text for j in _JINJA)
 
@@ -301,6 +316,21 @@ class Pivot(MacroSpec):
             no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
+        else:
+            # the macro names each Rows column by its output name, else a plain column by itself; two Rows with the
+            # same name give two output columns with that name, and readers by name then see only one of them
+            named = {}
+            for i, r in enumerate(rows):
+                name = self._row_output_name(r, row_texts[i])
+                if name is not None:
+                    named.setdefault(name.lower(), []).append(i)
+            for clash in [ix for ix in named.values() if len(ix) > 1]:
+                name = self._row_output_name(rows[clash[0]], row_texts[clash[0]])
+                listed = ", ".join(str(i + 1) for i in clash[:-1]) + f" and {clash[-1] + 1}"
+                for i in clash:
+                    error(f"properties.rows[{i}].alias",
+                          f"Output column names must be unique: Rows {listed} are "
+                          f"{'both' if len(clash) == 2 else 'all'} named {name}.")
 
         columns = list(props.columns or [])
         if not columns:

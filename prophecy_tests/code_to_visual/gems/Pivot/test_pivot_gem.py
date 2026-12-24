@@ -310,3 +310,35 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+def test_validate_refuses_two_rows_with_the_same_output_name(gem, gem_module, monkeypatch):
+    """Rows channel named note beside Rows note gave two output columns named note: the channel values
+    and the Grand total label were lost to readers by name. The name is the alias, else a plain column's own name,
+    compared without case."""
+    import types
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    form = next(f for f in pc.FORMS if f["id"] == "names_filters_calcs")
+
+    def messages(rows):
+        props = gem._properties_from({**form, "rows": rows})
+        return [(d.path, d.message) for d in gem.validate(None, types.SimpleNamespace(properties=props))
+                if d.path.startswith("properties.rows")]
+
+    # the reported case: an alias equal to another Rows column, either order, any case
+    both = ["properties.rows[0].alias", "properties.rows[1].alias"]
+    assert messages([pc.x("channel", "note"), pc.x("note")]) == [
+        (path, "Output column names must be unique: Rows 1 and 2 are both named note.") for path in both]
+    assert [p for p, _ in messages([pc.x("note"), pc.x("channel", "NOTE")])] == both
+    # three of a kind, and a row in between that doesn't clash
+    assert [m for _, m in messages([pc.x("a", "x"), pc.x("b"), pc.x("c", "x"), pc.x("d", "X")])] == [
+        "Output column names must be unique: Rows 1, 3 and 4 are all named x."] * 3
+    # two aliases, and a quoted column named like an alias
+    assert [p for p, _ in messages([pc.x("channel", "x"), pc.x("note", "x")])] == both
+    assert [p for p, _ in messages([pc.x("`note`"), pc.x("channel", "note")])] == both
+    # the macro names an unaliased qualified column after its whole text (in0.note), so it doesn't clash with note
+    assert messages([pc.x("in0.note"), pc.x("note")]) == []
+    # distinct names, an alias equal to its own column, and unnamed expressions pass
+    assert messages([pc.x("channel", "ch"), pc.x("note")]) == []
+    assert messages([pc.x("note", "note"), pc.x("channel")]) == []
+    assert messages([pc.x("year(d)", "y"), pc.x("lower(note)", "z"), pc.x("note")]) == []
