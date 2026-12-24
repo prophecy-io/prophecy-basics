@@ -110,3 +110,61 @@ def test_other_engines_dont_wrap_a_rows_expression_in_any_value(dialect):
     sql = render(dialect, (["in0"], pc.schema(dialect), [pc.x("upper(region)", "region")],
                            [pc.fixed("quarter", "Q1")], [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
     assert "ANY_VALUE" not in sql, sql
+
+
+# ------------------------------------------------------------------ STRUCT and ARRAY Rows fields on BigQuery
+
+def _complex_sql(dialect, data_type, rows=None):
+    schema = SCHEMA + [{"name": "addr", "dataType": data_type}]
+    return render(dialect, (["in0"], schema, rows or [pc.x("k"), pc.x("addr")], [pc.fixed("quarter", "Q1", "Q2")],
+                            [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+
+
+# how the schema can name the type: the gem's port schema ({"type": ...} flattened to the type), or a type string
+COMPLEX_TYPES = ["struct", {"type": "struct", "fields": []}, "STRUCT<city STRING, zip INT64>", "RECORD",
+                 "array", {"type": "array", "elementType": "integer"}, "ARRAY<INT64>"]
+
+
+@pytest.mark.parametrize("data_type", COMPLEX_TYPES)
+def test_bigquery_groups_a_struct_or_array_rows_field_but_doesnt_sort_by_it(data_type):
+    """BigQuery can GROUP BY a STRUCT or an ARRAY but not ORDER BY one: "ORDER BY does not support expressions of type
+    STRUCT<city STRING, zip INT64>" (and ARRAY<INT64>), run on BigQuery. The column stays grouped and selected; the
+    Grand total flag still sorts first and the other Rows fields still sort."""
+    sql = _complex_sql("bigquery", data_type)
+    assert sql.startswith("SELECT * EXCEPT (prophecy_pivot_total, prophecy_pivot_row_1) FROM (SELECT "), sql
+    assert ", in0.addr, " in sql and "GROUP BY GROUPING SETS ((in0.k, in0.addr), ())" in sql, sql
+    assert "AS prophecy_pivot_row_2" not in sql, sql
+    assert sql.endswith(") AS pivot_grouped ORDER BY prophecy_pivot_total ASC NULLS LAST, prophecy_pivot_row_1 ASC"
+                        " NULLS LAST"), sql
+
+
+def test_bigquery_keeps_sorting_the_rows_fields_after_a_struct():
+    sql = _complex_sql("bigquery", "struct", rows=[pc.x("k"), pc.x("addr"), pc.x("quarter")])
+    assert "EXCEPT (prophecy_pivot_total, prophecy_pivot_row_1, prophecy_pivot_row_3)" in sql, sql
+    assert sql.endswith("ORDER BY prophecy_pivot_total ASC NULLS LAST, prophecy_pivot_row_1 ASC NULLS LAST,"
+                        " prophecy_pivot_row_3 ASC NULLS LAST"), sql
+
+
+def test_bigquery_sorts_a_rows_expression_of_unknown_type():
+    # the type of an expression isn't in the schema: it stays a sort key, as before
+    sql = _complex_sql("bigquery", "struct", rows=[pc.x("k"), pc.x("to_json_string(addr)", "a")])
+    assert "to_json_string(addr) AS prophecy_pivot_row_2" in sql, sql
+
+
+@pytest.mark.parametrize("dialect", ["databricks", "snowflake", "duckdb"])
+@pytest.mark.parametrize("data_type", COMPLEX_TYPES)
+def test_other_engines_still_sort_by_a_struct_or_array(dialect, data_type):
+    # Databricks, Snowflake and DuckDB order by a STRUCT / ARRAY (OBJECT, ARRAY, LIST): the SQL doesn't depend on
+    # the type there
+    assert _complex_sql(dialect, data_type) == _complex_sql(dialect, "String")
+
+
+def test_bigquery_sql_without_struct_or_array_is_unchanged():
+    """The SQL from before STRUCT and ARRAY were left out of the sort, for Rows of other types."""
+    assert _complex_sql("bigquery", "String") == (
+        "SELECT * EXCEPT (prophecy_pivot_total, prophecy_pivot_row_1, prophecy_pivot_row_2) FROM (SELECT CASE WHEN"
+        " GROUPING(in0.k) = 1 THEN 'Grand total' ELSE CAST(in0.k AS STRING) END AS k, in0.addr, SUM(CASE WHEN quarter"
+        " = 'Q1' THEN amount END) AS `Q1`, SUM(CASE WHEN quarter = 'Q2' THEN amount END) AS `Q2`, GROUPING(in0.k) AS"
+        " prophecy_pivot_total, in0.k AS prophecy_pivot_row_1, in0.addr AS prophecy_pivot_row_2 FROM in0 GROUP BY"
+        " GROUPING SETS ((in0.k, in0.addr), ())) AS pivot_grouped ORDER BY prophecy_pivot_total ASC NULLS LAST,"
+        " prophecy_pivot_row_1 ASC NULLS LAST, prophecy_pivot_row_2 ASC NULLS LAST")
