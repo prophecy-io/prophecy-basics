@@ -496,14 +496,10 @@ class FuzzyMatch(MacroSpec):
                                               (1 - (levenshtein(col("column_value_1"), col("column_value_2")) /
                                                     greatest(length(col("column_value_1")), length(col("column_value_2"))))) * 100
                                               ).when(
-            (col("function_name") == "EXACT") &
-            (col("column_value_1") == reverse(col("column_value_2"))) &
-            (col("column_value_2") == reverse(col("column_value_1"))),
+            (col("function_name") == "EXACT") & (col("column_value_1") == col("column_value_2")),
             100.0
         ).when(
-            (col("function_name") == "EXACT") &
-            ((col("column_value_1") != reverse(col("column_value_2"))) |
-             (col("column_value_2") == reverse(col("column_value_1")))),
+            (col("function_name") == "EXACT") & (col("column_value_1") != col("column_value_2")),
             0.0
         ).when(
             (col("function_name") == "EQUALS") & (col("column_value_1") == col("column_value_2")),
