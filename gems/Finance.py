@@ -1,6 +1,7 @@
 import ast
 import dataclasses
 import json
+import math
 
 import re
 from prophecy.cb.sql.MacroBuilderBase import *
@@ -426,6 +427,25 @@ class Finance(MacroSpec):
         "Rate": [("nperCol", "Number of Periods"), ("pmtCol", "Payment"), ("pvCol", "Present Value"), ("fvCol", "Future Value")],
     }
 
+    FUNCTIONS = ("CAGR", "EffectiveRate", "FV", "FVSchedule", "IRR", "MIRR", "MXIRR", "NominalRate",
+                 "NPER", "NPV", "PMT", "PV", "Rate", "XIRR", "XNPV")
+    FUNCTIONS_WITH_TYPE = ("FV", "PV", "PMT", "NPER", "Rate")
+    FUNCTIONS_WITH_SOLVER = ("IRR", "XIRR", "Rate")
+    PLAIN_COLUMN_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+    SQL_KEYWORDS = ("null", "true", "false", "current_date", "current_timestamp")
+
+    @staticmethod
+    def _as_number(text):
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
+
+    def _input_column_names(self, component: Component) -> List[str]:
+        schema = self._extract_schema(component)
+        return [field["name"] for field in json.loads(schema)] if schema else []
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super().validate(context, component)
@@ -435,28 +455,78 @@ class Finance(MacroSpec):
         def err(field, msg):
             diagnostics.append(Diagnostic(f"properties.{field}", msg, SeverityLevelEnum.Error))
 
-        if not (p.outputColumn or "").strip():
-            err("outputColumn", "Output column name cannot be empty.")
+        input_columns = self._input_column_names(component)
+        input_names = {name.lower() for name in input_columns}
 
+        if not any((name or "").strip() for name in p.relation_name):
+            err("relation_name", "Connect an input to the Finance gem.")
+
+        if ft not in self.FUNCTIONS:
+            err("functionType", "Select a valid Finance function.")
+
+        output_column = (p.outputColumn or "").strip()
+        if not output_column:
+            err("outputColumn", "Output Column Name cannot be empty.")
+        elif output_column.lower() in input_names:
+            clashing = [name for name in input_columns if name.lower() == output_column.lower()]
+            err("outputColumn", f"Output Column Name must be different from the input columns: {', '.join(clashing)}.")
+
+        list_label = "Rate" if ft == "FVSchedule" else "Cash-flow"
         list_fns = ("NPV", "XNPV", "FVSchedule", "IRR", "MIRR", "MXIRR", "XIRR")
         if ft in list_fns and len(p.valueColumns) == 0:
-            err("valueColumns", f"{ft} requires at least one selected column.")
+            err("valueColumns", f"Select at least one {list_label} column for {ft}.")
 
         date_fns = ("XNPV", "XIRR", "MXIRR")
         if ft in date_fns:
             if len(p.dateColumns) == 0:
-                err("dateColumns", f"{ft} requires at least one selected date column.")
+                err("dateColumns", f"Select at least one Date column for {ft}.")
             elif len(p.valueColumns) != len(p.dateColumns):
-                err("dateColumns", "Select the same number of date columns as cash-flow columns.")
+                err("dateColumns", "Select the same number of Date columns as Cash-flow columns.")
 
-        if ft in ("MIRR", "MXIRR") and 0 < len(p.valueColumns) < 2:
-            err("valueColumns", f"{ft} needs at least two cash-flow columns.")
+        if ft in ("IRR", "XIRR", "MIRR", "MXIRR") and 0 < len(p.valueColumns) < 2:
+            err("valueColumns", f"Select at least two Cash-flow columns for {ft}.")
 
         for prop, label in self.REQUIRED_FIELDS_BY_FUNCTION.get(ft, []):
             if not (getattr(p, prop) or "").strip():
                 err(prop, f"Select a column for {label}.")
 
+        if ft in self.FUNCTIONS_WITH_TYPE and (p.paymentType or "").strip() not in ("", "0", "1"):
+            err("paymentType", "Type must be 0 or 1.")
+
+        if ft in self.FUNCTIONS_WITH_SOLVER:
+            self._validate_solver(p, err)
+
+        if input_names:
+            selected = [getattr(p, prop) for prop, _ in self.REQUIRED_FIELDS_BY_FUNCTION.get(ft, [])]
+            selected += list(p.valueColumns) + list(p.dateColumns)
+            missing = [name for name in (str(s).strip() for s in selected)
+                       if self.PLAIN_COLUMN_NAME.match(name)
+                       and name.lower() not in input_names | set(self.SQL_KEYWORDS)]
+            if missing:
+                diagnostics.append(Diagnostic(
+                    "properties.relation_name",
+                    f"Columns not found in the input: {', '.join(dict.fromkeys(missing))}.",
+                    SeverityLevelEnum.Warning))
+
         return diagnostics
+
+    def _validate_solver(self, p, err):
+        lower_text = (p.loBoundCol or "").strip()
+        upper_text = (p.hiBoundCol or "").strip()
+        lower = self._as_number(lower_text) if lower_text else None
+        upper = self._as_number(upper_text) if upper_text else None
+        if lower_text and lower is None:
+            err("loBoundCol", "Lower bound must be a number.")
+        elif lower is not None and lower <= -1:
+            err("loBoundCol", "Lower bound must be greater than -1.")
+        if upper_text and upper is None:
+            err("hiBoundCol", "Upper bound must be a number.")
+        if lower is not None and upper is not None and lower >= upper:
+            err("hiBoundCol", "Lower bound must be less than Upper bound.")
+
+        iterations = (p.nIterCol or "").strip()
+        if iterations and not (re.fullmatch(r"[0-9]+", iterations) and 1 <= int(iterations) <= 200):
+            err("nIterCol", "Iterations must be a whole number between 1 and 200.")
 
     def _extract_schema(self, component: Component) -> str:
         try:
