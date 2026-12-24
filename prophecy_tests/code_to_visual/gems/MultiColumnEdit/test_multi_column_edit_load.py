@@ -32,3 +32,33 @@ def test_schema_saved_as_none_by_older_versions_loads_as_empty(reopen, saved_sta
     values = saved_state.unload(gem, props)
     values["schema"] = "None"
     assert saved_state.load(gem, values).schema == ""
+
+
+def test_saved_state_affix_with_quotes_loads_unchanged(reopen, saved_state):
+    gem, props = reopen(CODE)
+    quoted = replace(props, prefixSuffixToBeAdded="'q'")
+    assert saved_state.load(gem, saved_state.unload(gem, quoted)) == quoted
+
+
+def test_code_with_apostrophe_in_suffix_reopens_to_the_same_suffix(reopen):
+    gem, props = reopen(CODE)
+    code = gem.apply(replace(props, changeOutputFieldName=True, prefixSuffixOption="Suffix", prefixSuffixToBeAdded="_o'"))
+    _, reopened = reopen(code)
+    assert reopened.prefixSuffixToBeAdded == "_o'"
+    assert gem.apply(reopened) == code
+
+
+def test_code_with_backslash_in_prefix_reopens_to_the_same_prefix(reopen):
+    gem, props = reopen(CODE)
+    code = gem.apply(replace(props, changeOutputFieldName=True, prefixSuffixToBeAdded="a\\b_"))
+    _, reopened = reopen(code)
+    assert reopened.prefixSuffixToBeAdded == "a\\b_"
+    assert gem.apply(reopened) == code
+
+
+def test_code_with_config_variable_expression_regenerates_the_same_call(reopen):
+    gem, props = reopen(CODE)
+    code = gem.apply(replace(props, expressionToBeApplied="{{ var('k') }}"))
+    _, reopened = reopen(code)
+    assert reopened.expressionToBeApplied == "{{ var('k') }}"
+    assert gem.apply(reopened) == code
