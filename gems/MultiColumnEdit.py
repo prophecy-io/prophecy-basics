@@ -165,41 +165,54 @@ class MultiColumnEdit(MacroSpec):
         )
         return dialog
 
+    @staticmethod
+    def _mixes_config_variable_with_placeholders(expression: str) -> bool:
+        outside_config_variables = re.sub(r"\{\{.*?\}\}", " ", expression, flags=re.DOTALL)
+        return "{{" in expression and re.search(r"\bcolumn_(value|name)\b", outside_config_variables) is not None
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         # Validate the component's state
         diagnostics = super(MultiColumnEdit, self).validate(context, component)
         props = component.properties
 
-        if len(component.properties.columnNames) == 0:
+        if len(props.columnNames) == 0:
             diagnostics.append(
                 Diagnostic(
                     "component.properties.columnNames",
-                    "Please select a column for the operation",
+                    "Select at least one column to edit.",
                     SeverityLevelEnum.Error,
                 )
             )
 
-        if len(component.properties.expressionToBeApplied) == 0:
+        expression = props.expressionToBeApplied
+        if len(expression.strip()) == 0:
             diagnostics.append(
                 Diagnostic(
                     "component.properties.expressionToBeApplied",
-                    "Please give an expression to apply",
+                    "Enter an expression to apply to the selected columns, using column_value for each column's value.",
+                    SeverityLevelEnum.Error,
+                )
+            )
+        elif self._mixes_config_variable_with_placeholders(expression):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.expressionToBeApplied",
+                    "The expression can't combine a config variable with column_value or column_name. "
+                    "Use the config variable as the whole expression, for example {{ var('my_expression') }}.",
                     SeverityLevelEnum.Error,
                 )
             )
 
-        if component.properties.changeOutputFieldName:
-            if len(component.properties.prefixSuffixOption) > 0:
-                if len(component.properties.prefixSuffixToBeAdded) == 0:
-                    diagnostics.append(
-                        Diagnostic(
-                            "component.properties.prefixSuffixToBeAdded",
-                            "Please add prefix or suffix",
-                            SeverityLevelEnum.Error,
-                        )
-                    )
+        if props.changeOutputFieldName and len(props.prefixSuffixToBeAdded) == 0:
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.prefixSuffixToBeAdded",
+                    "Enter the prefix or suffix to add to the new column names.",
+                    SeverityLevelEnum.Error,
+                )
+            )
 
-        if len(component.properties.columnNames) > 0 and self._is_empty_schema(component.properties.schema):
+        if len(props.columnNames) > 0 and self._is_empty_schema(props.schema):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.columnNames",
@@ -207,12 +220,12 @@ class MultiColumnEdit(MacroSpec):
                     SeverityLevelEnum.Warning,
                 )
             )
-        elif len(component.properties.columnNames) > 0:
-            schema_cols_lower = set(col["name"].lower() for col in json.loads(component.properties.schema))
+        elif len(props.columnNames) > 0:
+            schema_cols_lower = set(col["name"].lower() for col in json.loads(props.schema))
 
             missingKeyColumns = [
                 col
-                for col in component.properties.columnNames
+                for col in props.columnNames
                 if col.lower() not in schema_cols_lower
             ]
             
