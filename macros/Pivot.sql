@@ -916,31 +916,43 @@
     {%- endfor -%}
     {%- set row_codes = [] -%}
     {%- for r in row_items -%}{%- do row_codes.append(r.code) -%}{%- endfor -%}
-    {%- set sql = 'SELECT ' ~ (projection + cells) | join(', ') ~ ' FROM ' ~ from_sql -%}
+    {#- the input as the ORDER BY of grand totals qualifies Rows columns with: its name, or an alias when the name
+        can't qualify a column (a dotted or several relations) -#}
+    {%- set qualifier = none -%}
+    {%- set from_clause = from_sql -%}
+    {%- if row_codes | length > 0 and totals -%}
+        {%- if relation_list | length == 1 and prophecy_basics.pivot_is_plain_column(from_sql) and '.' not in from_sql -%}
+            {%- set qualifier = from_sql -%}
+        {%- elif relation_list | length == 1 -%}
+            {%- set qualifier = 'pivot_input' -%}
+            {%- set from_clause = from_sql ~ ' AS pivot_input' -%}
+        {%- endif -%}
+    {%- endif -%}
+    {%- set sql = 'SELECT ' ~ (projection + cells) | join(', ') ~ ' FROM ' ~ from_clause -%}
     {%- if filters_sql | length > 0 -%}
         {%- set sql = sql ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
     {%- endif -%}
     {%- if row_codes | length > 0 and totals -%}
-        {#- Grand total last, the groups ascending by the Rows fields: hidden sort columns (the GROUPING flag, then
-            each Rows value as grouped, not the text the first one shows), ordered in an outer query that drops them,
-            so the output columns don't change. The first Rows output name shadows its input column, so the sort
-            keys can't be written in the ORDER BY of the grouped query itself (Databricks: GROUPING_COLUMN_MISMATCH). -#}
-        {%- set hidden = ['prophecy_pivot_total_'] -%}
-        {%- set keys = ['GROUPING(' ~ row_codes[0] ~ ') AS prophecy_pivot_total_'] -%}
-        {%- for c in row_codes -%}
-            {%- do hidden.append('prophecy_pivot_sort_' ~ loop.index ~ '_') -%}
-            {%- do keys.append(c ~ ' AS prophecy_pivot_sort_' ~ loop.index ~ '_') -%}
-        {%- endfor -%}
+        {%- set sql = sql ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
+        {#- Grand total last, the groups ascending by the Rows fields. A plain Rows column is qualified with the input
+            here, so it can't resolve to the output column of the same name (the first one holds the 'Grand total'
+            text: Databricks refuses GROUPING of it with GROUPING_COLUMN_MISMATCH). -#}
         {%- set order_by = [] -%}
-        {%- for h in hidden -%}{%- do order_by.append(h ~ (' ASC NULLS LAST' if not loop.first else '')) -%}{%- endfor -%}
-        {%- set inner = 'SELECT ' ~ (projection + cells + keys) | join(', ') ~ ' FROM ' ~ from_sql -%}
-        {%- if filters_sql | length > 0 -%}
-            {%- set inner = inner ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
+        {%- for c in row_codes -%}
+            {%- set q = (qualifier ~ '.' ~ c) if (qualifier is not none and prophecy_basics.pivot_is_plain_column(c) and '.' not in c) else c -%}
+            {#- BigQuery's plain Rows columns are already qualified with the input (above) -#}
+            {%- if loop.first -%}{%- do order_by.append('GROUPING(' ~ q ~ ')') -%}{%- endif -%}
+            {%- do order_by.append(q ~ ' ASC NULLS LAST') -%}
+        {%- endfor -%}
+        {#- Databricks resolves names in an expression of the ORDER BY to the output columns, and can't take them
+            qualified there: with a Rows expression the order is left to the engine, as before -#}
+        {%- set expressions = namespace(any=false) -%}
+        {%- for c in row_codes -%}
+            {%- if not prophecy_basics.pivot_is_plain_column(c) -%}{%- set expressions.any = true -%}{%- endif -%}
+        {%- endfor -%}
+        {%- if not (d == 'databricks' and expressions.any) -%}
+            {%- set sql = sql ~ ' ORDER BY ' ~ order_by | join(', ') -%}
         {%- endif -%}
-        {%- set inner = inner ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
-        {%- set drop = ' EXCLUDE (' if d in ['snowflake', 'duckdb'] else ' EXCEPT (' -%}
-        {%- set sql = 'SELECT *' ~ drop ~ hidden | join(', ') ~ ') FROM (' ~ inner ~ ') AS pivot_grouped ORDER BY '
-            ~ order_by | join(', ') -%}
     {%- elif row_codes | length > 0 -%}
         {%- set sql = sql ~ ' GROUP BY ' ~ row_codes | join(', ') -%}
     {%- endif -%}
