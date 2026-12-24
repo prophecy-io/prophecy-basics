@@ -29,6 +29,8 @@
     - dateEmptyMode, timeEmptyMode: 'leave' | 'nullToCustom' (replaceNullDateWith / replaceNullTimeWith).
     - removeHtmlTags, removeInvisibleCharacters (bool): run right after the NULL replacement, before trimming.
     - lettersToKeep, numbersToKeep, punctuationToKeep (string): characters Letters / Numbers / Punctuation keep.
+    - In the named form, cleanLetters and cleanPunctuations know the letters of every alphabet (é, ñ, Ж, 東): Letters
+      removes them and Punctuation keeps them. The original call keeps its A-Z classes.
     - excludedColumns (list or none): a list, even [], cleans every input column except those (columns added upstream
       later too) and columnNames is ignored; none cleans exactly columnNames.
     - removeColumnNullAllRows (bool): leave out the columns that hold no value in any row (all input columns).
@@ -338,18 +340,60 @@
     {{ return(out | join('')) }}
 {%- endmacro %}
 
-{# The regex of the characters to remove for Letters / Numbers / Punctuation with characters to keep.
-   `kind`: letters | numbers | punctuation; `space` is the dialect's whitespace class inside brackets. #}
+{# The regex of the digits to remove for Numbers with digits to keep. `space` is unused (kept for the call sites). #}
 {% macro dc_keep_pattern(kind, keep, space) -%}
-    {%- if kind == 'letters' -%}
-        {%- set cls = prophecy_basics.dc_class_without('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', keep) -%}
-        {{ return('[' ~ cls ~ ']' if cls != '' else '') }}
-    {%- elif kind == 'numbers' -%}
-        {%- set cls = prophecy_basics.dc_class_without('0123456789', keep) -%}
-        {{ return('[' ~ cls ~ ']' if cls != '' else '') }}
-    {%- else -%}
-        {{ return('[^a-zA-Z0-9' ~ space ~ prophecy_basics.dc_class_escape(keep) ~ ']') }}
+    {%- set cls = prophecy_basics.dc_class_without('0123456789', keep) -%}
+    {{ return('[' ~ cls ~ ']' if cls != '' else '') }}
+{%- endmacro %}
+
+{# Named form: Letters and Punctuation know the letters of every alphabet (é, ñ, ß, Ж, Ω, 東, 한, ...), as Alteryx
+   does; the original positional call keeps its A-Z classes, so gems saved before the redesign give the same data.
+   - Letters removes every letter except the ones in `keep` (exact characters, so the keep list is case-sensitive).
+   - Punctuation removes every character that is not a letter, a combining mark (the accent of a decomposed é), a
+     digit, whitespace or in `keep`: so €, emoji, “smart quotes” and _ are still removed, accented letters are not.
+   Databricks (Java), BigQuery and DuckDB (RE2) read Unicode classes (\p{L}); Snowflake does not (\p is an invalid
+   escape and [:alpha:] is A-Z only), so there the letters are the explicit ranges of dc_letter_ranges. #}
+{% macro dc_letters(expr, keep) -%}
+    {{ return(adapter.dispatch('dc_letters', 'prophecy_basics')(expr, keep or '')) }}
+{%- endmacro %}
+{% macro default__dc_letters(expr, keep) -%}
+    {#- [^\P{L}<keep>]: a letter that is not in keep (Java and RE2 both read a negated property inside a class) -#}
+    {%- if keep == '' -%}
+        {{ return(prophecy_basics.dc_strip(expr, '\\p{L}')) }}
     {%- endif -%}
+    {{ return(prophecy_basics.dc_strip(expr, '[^\\P{L}' ~ prophecy_basics.dc_class_escape(keep) ~ ']')) }}
+{%- endmacro %}
+{% macro snowflake__dc_letters(expr, keep) -%}
+    {%- set letters = '[' ~ prophecy_basics.dc_letter_ranges() ~ ']' -%}
+    {%- if keep == '' -%}
+        {{ return(prophecy_basics.dc_strip(expr, letters)) }}
+    {%- endif -%}
+    {#- no class subtraction in POSIX regex: a kept letter matches the group first and is written back -#}
+    {{ return("REGEXP_REPLACE(" ~ expr ~ ", " ~ prophecy_basics.dc_regex_literal('([' ~ prophecy_basics.dc_class_escape(keep) ~ '])|' ~ letters)
+        ~ ", " ~ prophecy_basics.dc_regex_literal('\\1') ~ ")") }}
+{%- endmacro %}
+
+{% macro dc_punctuation(expr, keep) -%}
+    {{ return(adapter.dispatch('dc_punctuation', 'prophecy_basics')(expr, keep or '')) }}
+{%- endmacro %}
+{% macro default__dc_punctuation(expr, keep) -%}
+    {{ return(prophecy_basics.dc_strip(expr, '[^\\p{L}\\p{M}\\p{N}\\s' ~ prophecy_basics.dc_class_escape(keep) ~ ']')) }}
+{%- endmacro %}
+{% macro snowflake__dc_punctuation(expr, keep) -%}
+    {{ return(prophecy_basics.dc_strip(expr, '[^' ~ prophecy_basics.dc_letter_ranges() ~ prophecy_basics.dc_mark_ranges()
+        ~ '0-9\\s' ~ prophecy_basics.dc_class_escape(keep) ~ ']')) }}
+{%- endmacro %}
+
+{# Snowflake: the letters of Latin (with ª µ º, Latin-1, Extended-A/B, IPA, Extended Additional), Greek, Cyrillic,
+   Armenian, Hebrew, Arabic, Devanagari, Thai, Hangul Jamo, Hiragana, Katakana, CJK and Hangul syllables, as code point
+   ranges inside a regex class (× and ÷ are left out). A letter of another script counts as punctuation there. #}
+{% macro dc_letter_ranges() -%}
+    {{ return('A-Za-zªµºÀ-ÖØ-öø-ʯͰ-ͳͶͷͻ-ͽͿΆΈ-ϿЀ-ҁҊ-ԯԱ-Ֆա-ևא-תؠ-يٮ-ۓऄ-हก-ะᄀ-ᇿḀ-ỿぁ-ゖァ-ヺ㐀-䶿一-鿿가-힣豈-﫿') }}
+{%- endmacro %}
+{# Snowflake: combining marks (accents of decomposed letters, Hebrew and Arabic vowel points, Devanagari and Thai vowel
+   signs), which Punctuation keeps as it keeps letters. #}
+{% macro dc_mark_ranges() -%}
+    {{ return('̀-ͯ҃-҉֑-ֽً-ٟऀ-ःऺ-ॏั-ฺ็-๎') }}
 {%- endmacro %}
 
 {# REGEXP_REPLACE(expr, pattern, '') with a pattern written for this warehouse ('' when there is nothing to remove). #}
@@ -650,13 +694,13 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" %}
             {% endif %}
-            {% if cleanLetters and lettersToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) %}
+            {% if cleanLetters and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_letters(col_expr, lettersToKeep) %}
             {% elif cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" %}
             {% endif %}
-            {% if cleanPunctuations and punctuationToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) %}
+            {% if cleanPunctuations and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_punctuation(col_expr, punctuationToKeep) %}
             {% elif cleanPunctuations %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" %}
             {% endif %}
@@ -852,14 +896,14 @@
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\s+', '')" -%}
                 {%- endif -%}
 
-                {%- if cleanLetters and lettersToKeep != '' -%}
-                {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) -%}
+                {%- if cleanLetters and kind is not none -%}
+                {%- set col_expr = prophecy_basics.dc_letters(col_expr, lettersToKeep) -%}
             {%- elif cleanLetters -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[A-Za-z]+', '')" -%}
                 {%- endif -%}
 
-                {%- if cleanPunctuations and punctuationToKeep != '' -%}
-                {%- set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) -%}
+                {%- if cleanPunctuations and kind is not none -%}
+                {%- set col_expr = prophecy_basics.dc_punctuation(col_expr, punctuationToKeep) -%}
             {%- elif cleanPunctuations -%}
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '[^a-zA-Z0-9\\\\s]', '')" -%}
                 {%- endif -%}
@@ -1079,14 +1123,14 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[[:space:]]', '', 'g')" %}
             {% endif %}
-            {% if cleanLetters and lettersToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '[:space:]')) %}
+            {% if cleanLetters and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_letters(col_expr, lettersToKeep) %}
             {% elif cleanLetters %}
                 -- Remove ALL letters (a-z, A-Z)
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[A-Za-z]', '', 'g')" %}
             {% endif %}
-            {% if cleanPunctuations and punctuationToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '[:space:]')) %}
+            {% if cleanPunctuations and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_punctuation(col_expr, punctuationToKeep) %}
             {% elif cleanPunctuations %}
                 -- Remove punctuation: keep only letters, numbers, and spaces
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[^A-Za-z0-9[:space:]]', '', 'g')" %}
@@ -1273,13 +1317,13 @@
             {% if allWhiteSpace %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\s+', '')" %}
             {% endif %}
-            {% if cleanLetters and lettersToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('letters', lettersToKeep, '\\s')) %}
+            {% if cleanLetters and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_letters(col_expr, lettersToKeep) %}
             {% elif cleanLetters %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[A-Za-z]+', '')" %}
             {% endif %}
-            {% if cleanPunctuations and punctuationToKeep != '' %}
-                {% set col_expr = prophecy_basics.dc_strip(col_expr, prophecy_basics.dc_keep_pattern('punctuation', punctuationToKeep, '\\s')) %}
+            {% if cleanPunctuations and kind is not none %}
+                {% set col_expr = prophecy_basics.dc_punctuation(col_expr, punctuationToKeep) %}
             {% elif cleanPunctuations %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'[^a-zA-Z0-9\\s]', '')" %}
             {% endif %}

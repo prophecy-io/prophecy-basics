@@ -1137,12 +1137,14 @@ class DataCleansing(MacroSpec):
                     col_expr = regexp_replace(col_expr, r"\s+", " ")
                 if props.allWhiteSpace:
                     col_expr = regexp_replace(col_expr, r"\s+", "")
+                # Letters and Punctuation know the letters of every alphabet (é, ñ, Ж, 東), as the SQL macro's named form
                 if props.cleanLetters:
-                    letters = class_without("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", letters_keep)
-                    if letters != "":
-                        col_expr = regexp_replace(col_expr, "[" + letters + "]", "")
+                    if letters_keep == "":
+                        col_expr = regexp_replace(col_expr, r"\p{L}", "")
+                    else:
+                        col_expr = regexp_replace(col_expr, r"[^\P{L}" + class_escape(letters_keep) + "]", "")
                 if props.cleanPunctuations:
-                    col_expr = regexp_replace(col_expr, r"[^\w\s" + class_escape(punctuation_keep) + "]", "")
+                    col_expr = regexp_replace(col_expr, r"[^\p{L}\p{M}\p{N}\s" + class_escape(punctuation_keep) + "]", "")
                 if props.cleanNumbers:
                     digits = class_without("0123456789", numbers_keep)
                     if digits != "":
