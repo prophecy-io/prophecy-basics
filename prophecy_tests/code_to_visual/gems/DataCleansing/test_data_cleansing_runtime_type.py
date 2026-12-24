@@ -1,89 +1,73 @@
 """DataCleansing with a split input (New input columns on, or "Remove columns that are entirely NULL") reads the input's
-columns when the model runs: dc_runtime_schema maps each column's dbt `Column.data_type` to the type names the
-cleaning rules check ("string" for the text rules). dbt-duckdb renders every DuckDB text column as
-`character varying(256)` (checked with dbt-duckdb 1.10), so that form has to map to "string" or no text rule runs.
+columns when the model runs. dc_runtime_schema keeps each column's dbt `Column.data_type` as the warehouse reports it
+(used for casts), and dc_kind gives the kind that decides which options apply: text, number, date, time or other.
+The data types below are what the dbt adapters return (dbt-duckdb renders every DuckDB text column as
+`character varying(256)`, dbt-snowflake every text column as `character varying(<n>)`).
 """
-import os
-import types
-
-import jinja2
 import pytest
 
-MACROS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "macros")
-PREFIX = {"databricks": "default", "bigquery": "bigquery", "snowflake": "snowflake", "duckdb": "duckdb"}
+from dbt_render import Column, Renderer
 
 
-class _Return(Exception):
-    def __init__(self, value):
-        super().__init__("return")
-        self.value = value
+def runtime_schema(target, columns):
+    r = Renderer(target, execute=True, get_columns=lambda rel: [Column(n, t) for n, t in columns])
+    return {c["name"]: c["dataType"] for c in r.ns.dc_runtime_schema("in0")}
 
 
-def runtime_schema(dialect, columns):
-    """dc_runtime_schema over a relation whose columns are ``[(name, data_type)]``."""
-    env = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"], undefined=jinja2.StrictUndefined)
-    holder = {}
-
-    def call(name):
-        macro = getattr(holder["module"], name)
-
-        def wrapped(*a, **k):
-            try:
-                return str(macro(*a, **k))
-            except _Return as r:
-                return r.value
-        return wrapped
-
-    class Namespace:
-        def __getattr__(self, name):
-            return call(name)
-
-    def dispatch(name, package=None):
-        for candidate in (f"{PREFIX[dialect]}__{name}", f"default__{name}"):
-            if hasattr(holder["module"], candidate):
-                return call(candidate)
-        raise AssertionError(name)
-
-    def do_return(value):
-        raise _Return(value)
-
-    def get_columns(relation):
-        return [types.SimpleNamespace(name=n, data_type=t) for n, t in columns]
-
-    ctx = {
-        "prophecy_basics": Namespace(),
-        "adapter": types.SimpleNamespace(dispatch=dispatch, get_columns_in_relation=get_columns),
-        "return": do_return,
-        "log": lambda *a, **k: "",
-        "execute": True,
-    }
-    source = open(os.path.join(MACROS, "DataCleansing.sql")).read()
-    holder["module"] = env.from_string(source).make_module(vars=ctx)
-    return {c["name"]: c["dataType"] for c in call("dc_runtime_schema")("in0")}
+def kind(target, dtype):
+    return Renderer(target).ns.dc_kind(dtype)
 
 
-def test_duckdb_text_columns_are_string():
-    # what dbt-duckdb 1.10 returns for VARCHAR, VARCHAR(10), TEXT and CHAR(3) columns, and the other types unchanged
-    got = runtime_schema("duckdb", [("id", "INTEGER"), ("name", "character varying(256)"), ("t", "VARCHAR"),
-                                    ("c", "char(3)"), ("b", "bpchar"), ("amount", "DECIMAL(10,2)"),
-                                    ("d", "DATE"), ("ts", "TIMESTAMP"), ("tz", "TIMESTAMP WITH TIME ZONE")])
-    assert got == {"id": "integer", "name": "string", "t": "string", "c": "string", "b": "string",
-                   "amount": "decimal(10,2)", "d": "date", "ts": "timestamp", "tz": "timestamp with time zone"}
+@pytest.mark.parametrize("target", ["databricks", "snowflake", "duckdb", "bigquery"])
+def test_runtime_schema_keeps_the_warehouse_type(target):
+    columns = [("id", "int"), ("name", "character varying(256)"), ("ntz", "timestamp_ntz"),
+               ("tz", "TIMESTAMP_TZ"), ("st", "struct<a:int>")]
+    assert runtime_schema(target, columns) == dict(columns)
 
 
-@pytest.mark.parametrize("dialect, data_type", [
-    ("snowflake", "character varying(16777216)"), ("snowflake", "VARCHAR"),
-    ("databricks", "string"), ("bigquery", "STRING"),
+TIME = [
+    # every timestamp variant, as a warehouse reports it or as the gem's schema names it
+    "timestamp", "TIMESTAMP", "timestamp_ntz", "timestamp_ltz", "timestamp_tz", "TIMESTAMP_NTZ(9)", "timestamp_ntz(9)",
+    "TIMESTAMP WITH TIME ZONE", "timestamp(6) with time zone", "timestamptz", "TIMESTAMP_S", "TIMESTAMP_MS",
+    "TIMESTAMP_NS", "DATETIME", "datetime", "Timestamp", "TimestampTZ", "TimestampNs",
+]
+TEXT = ["string", "String", "STRING", "varchar", "varchar(10)", "VARCHAR(10)", "char(3)", "CHAR(3)", "character(1)",
+        "character varying(256)", "character varying(16777216)", "text", "bpchar", "nvarchar(5)"]
+NUMBER = ["int", "integer", "Integer", "bigint", "smallint", "tinyint", "long", "decimal(10,2)", "Decimal(6, 1)",
+          "NUMBER(38,0)", "number", "numeric(18,3)", "float", "double", "double precision", "real", "Double"]
+OTHER = ["time", "TIME", "time with time zone", "timetz", "boolean", "Boolean", "binary", "struct<a:int>",
+         "STRUCT(a INTEGER)", "STRUCT<a INT64>", "array<int>", "ARRAY", "INTEGER[]", "map<string,int>",
+         "MAP(VARCHAR, INTEGER)", "OBJECT", "VARIANT", "interval", "geography", "", None,
+         # DuckDB lists are not their element's kind
+         "TIMESTAMP[]", "timestamp_ns[]", "DECIMAL(10,2)[]", "VARCHAR[]", "DATE[]", "INTEGER[3]", "STRUCT(a INTEGER)[]"]
+
+
+@pytest.mark.parametrize("target", ["databricks", "snowflake", "duckdb", "bigquery"])
+def test_kind_of_each_type(target):
+    for dtype in TIME:
+        assert kind(target, dtype) == "time", dtype
+    for dtype in TEXT:
+        assert kind(target, dtype) == "text", dtype
+    for dtype in NUMBER:
+        assert kind(target, dtype) == "number", dtype
+    for dtype in OTHER:
+        assert kind(target, dtype) == "other", dtype
+    assert kind(target, "date") == kind(target, "DATE") == kind(target, "Date") == "date"
+
+
+@pytest.mark.parametrize("target, dtype", [
+    ("snowflake", "BYTEINT"), ("bigquery", "INT64"), ("bigquery", "FLOAT64"), ("bigquery", "BIGNUMERIC"),
+    ("duckdb", "HUGEINT"), ("duckdb", "UBIGINT"), ("duckdb", "UTINYINT"), ("duckdb", "INT32"),
 ])
-def test_other_warehouses_text_columns_are_string(dialect, data_type):
-    assert runtime_schema(dialect, [("name", data_type)]) == {"name": "string"}
+def test_warehouse_specific_numbers(target, dtype):
+    assert kind(target, dtype) == "number"
 
 
-def test_databricks_varchar_and_char_columns_are_string():
-    # what Databricks reports for VARCHAR(20) and CHAR(8) columns (DESCRIBE TABLE: varchar(20), char(8)); the gem's
-    # static schema lists them as String, so the text rules must run on them when New input columns is on
-    got = runtime_schema("databricks", [("id", "int"), ("vc", "varchar(20)"), ("ch", "char(8)"), ("st", "string"),
-                                        ("v2", "VARCHAR(20)"), ("amount", "decimal(10,2)"), ("d", "date"),
-                                        ("ts", "timestamp")])
-    assert got == {"id": "integer", "vc": "string", "ch": "string", "st": "string", "v2": "string",
-                   "amount": "decimal(10,2)", "d": "date", "ts": "timestamp"}
+def test_databricks_varchar_and_char_columns_are_text():
+    # what Databricks reports for VARCHAR(20) and CHAR(8) columns (DESCRIBE TABLE: varchar(20), char(8)): the text
+    # rules run on them when the columns are read as the model runs (they used to be skipped)
+    columns = [("id", "int"), ("vc", "varchar(20)"), ("ch", "char(8)"), ("st", "string"), ("v2", "VARCHAR(20)"),
+               ("amount", "decimal(10,2)"), ("d", "date"), ("ts", "timestamp")]
+    assert {n: kind("databricks", t) for n, t in columns} == {
+        "id": "number", "vc": "text", "ch": "text", "st": "text", "v2": "text", "amount": "number", "d": "date",
+        "ts": "time"}

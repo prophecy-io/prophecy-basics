@@ -276,7 +276,7 @@
     {%- if needs_columns and unknown -%}
         {%- if execute -%}
             {%- do exceptions.raise_compiler_error("Union: the columns of input '" ~ unknown | join("', '")
-                ~ "' are unknown. Open the gem so it reads its input ports, or read the columns when the pipeline runs.") -%}
+                ~ "' are unknown. Click Infer Schema so the input ports show their columns, or turn on Include new input columns.") -%}
         {%- endif -%}
         {#- dbt parse: any valid query will do -#}
         {%- set needs_columns = false -%}

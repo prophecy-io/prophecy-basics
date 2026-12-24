@@ -20,8 +20,9 @@
     - removeRowNullAllCols (bool): WHERE col IS NOT NULL OR ... for all schema columns.
     - replaceNullDateFields, replaceNullDateWith, replaceNullTimeFields, replaceNullTimeWith: date/timestamp COALESCE.
 
-  Named form (gem version 1): the gem writes every argument by name and adds escapeTextValue=true; a call
-  that uses none of the parameters below takes exactly the original path, so code written before is unchanged.
+  Named form (gem version 2): the gem writes every argument by name and adds escapeTextValue=true. Write new calls
+  this way. A call that uses none of the parameters below takes exactly the original path, so code written before
+  is unchanged.
     - escapeTextValue (bool): replaceNullTextWith is escaped for the SQL string literal (an apostrophe stays a value).
     - textEmptyMode: 'leave' | 'nullToBlank' | 'blankToNull' | 'nullToCustom' (replaceNullTextWith); none = the flag.
     - numberEmptyMode: 'leave' | 'nullToZero' | 'zeroToNull' | 'nullToCustom' (replaceNullNumericWith).
@@ -34,6 +35,7 @@
     - input_relations (list): set by Prophecy's planner when excludedColumns is a list or removeColumnNullAllRows is on: the
       split input, read when the model runs (its columns; one COUNT query for the NULL columns). Before execute, or
       without it, the schema argument is used and no column is removed.
+    Spaces at the start and end are trimmed after Letters / Numbers / Punctuation (the original call trims before them).
     Blank to NULL / 0 to NULL run last, so a value of only spaces becomes NULL when trimming is on.
     A set <type>EmptyMode always wins over the original replaceNull<Type> flag (an old gem switched to Leave as is stops
     replacing NULLs); without a mode the flag and value decide, as before.
@@ -45,21 +47,37 @@
   Depends on schema parameter:
     Yes
 
-  Macro Call Example (default__ — all parameters; adjust flags for your case):
+  Macro Call Example (the named call a version 2 gem writes; adjust the settings for your case, and add any of the
+  named-form parameters above):
     {{ prophecy_basics.DataCleansing(
-        ['my_table'], schema, 'makeLowercase', ['email'],
-        True, 'NA', False, 0,
-        True, False, False, False, False, False, False,
-        False, '1970-01-01', False, '1970-01-01 00:00:00'
+        relation_name=['my_table'],
+        schema=[{"name": "id", "dataType": "integer"}, {"name": "email", "dataType": "string"}],
+        modifyCase='makeLowercase', columnNames=['email'],
+        replaceNullTextFields=true, replaceNullTextWith='NA',
+        replaceNullForNumericFields=false, replaceNullNumericWith=0,
+        trimWhiteSpace=true, removeTabsLineBreaksAndDuplicateWhitespace=false, allWhiteSpace=false,
+        cleanLetters=false, cleanPunctuations=false, cleanNumbers=false, removeRowNullAllCols=false,
+        replaceNullDateFields=false, replaceNullDateWith='1970-01-01',
+        replaceNullTimeFields=false, replaceNullTimeWith='1970-01-01 00:00:00',
+        escapeTextValue=true
     ) }}
+
+  The positional form (the original 19 arguments in the order of the macro's signature, no escapeTextValue) is only
+  for code saved before the named form existed; it keeps working unchanged. Don't write new calls that way.
 
   CTE Usage Example:
     Macro call (see "Macro Call Example" above):
       {{ prophecy_basics.DataCleansing(
-          ['my_table'], schema, 'makeLowercase', ['email'],
-          True, 'NA', False, 0,
-          True, False, False, False, False, False, False,
-          False, '1970-01-01', False, '1970-01-01 00:00:00'
+          relation_name=['my_table'],
+          schema=[{"name": "id", "dataType": "integer"}, {"name": "email", "dataType": "string"}],
+          modifyCase='makeLowercase', columnNames=['email'],
+          replaceNullTextFields=true, replaceNullTextWith='NA',
+          replaceNullForNumericFields=false, replaceNullNumericWith=0,
+          trimWhiteSpace=true, removeTabsLineBreaksAndDuplicateWhitespace=false, allWhiteSpace=false,
+          cleanLetters=false, cleanPunctuations=false, cleanNumbers=false, removeRowNullAllCols=false,
+          replaceNullDateFields=false, replaceNullDateWith='1970-01-01',
+          replaceNullTimeFields=false, replaceNullTimeWith='1970-01-01 00:00:00',
+          escapeTextValue=true
       ) }}
 
     Resolved query (default__ — illustrative; schema has `id` and `email` (string); only `email` in columnNames; removeRowNullAllCols false):
@@ -184,7 +202,9 @@
     {%- set input_relation = input_relations[0] if (input_relations | length > 0 and input_relations[0] is not none and (input_relations[0] ~ '') | trim != '') else none -%}
     {%- set every_column = excludedColumns is not none -%}
     {%- set columnNames = columnNames if columnNames is not none else [] -%}
-    {%- if (every_column or removeColumnNullAllRows) and execute and input_relation is not none -%}
+    {#- typed_schema: the schema holds the types the warehouse reports (e.g. timestamp_ntz), not the gem's names -#}
+    {%- set typed_schema = (every_column or removeColumnNullAllRows) and execute and input_relation is not none -%}
+    {%- if typed_schema -%}
         {%- set schema = prophecy_basics.dc_runtime_schema(input_relation) -%}
     {%- endif -%}
     {%- if every_column -%}
@@ -221,6 +241,12 @@
         {%- endif -%}
     {%- endif -%}
 
+    {#- Each column's kind (text, number, date, time, other) decides which options apply; its type is kept for casts. -#}
+    {%- set column_kinds = {} -%}
+    {%- for c in schema -%}
+        {%- do column_kinds.update({(c.name | lower): prophecy_basics.dc_kind(c.dataType)}) -%}
+    {%- endfor -%}
+
     {{ return(adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name,
         schema,
         modifyCase,
@@ -247,7 +273,9 @@
         lettersToKeep=lettersToKeep or '',
         numbersToKeep=numbersToKeep or '',
         punctuationToKeep=punctuationToKeep or '',
-        selectFromSchema=removeColumnNullAllRows and schema | length > 0)) }}
+        selectFromSchema=removeColumnNullAllRows and schema | length > 0,
+        columnKinds=column_kinds,
+        typedSchema=typed_schema)) }}
 {% endmacro %}
 
 
@@ -360,58 +388,117 @@
     {{ return(acc.out) }}
 {%- endmacro %}
 
-{# The columns of a relation when the model runs, as {name, dataType} with the type names the static path uses. #}
+{# The columns of a relation when the model runs, as {name, dataType} with the type the warehouse reports (used as is
+   for casts; dc_kind says which options apply to it). #}
 {% macro dc_runtime_schema(relation) -%}
     {%- set out = [] -%}
     {%- for c in adapter.get_columns_in_relation(relation) -%}
-        {%- do out.append({'name': c.name ~ '', 'dataType': prophecy_basics.dc_runtime_type(c.data_type ~ '')}) -%}
+        {%- do out.append({'name': c.name ~ '', 'dataType': c.data_type ~ ''}) -%}
     {%- endfor -%}
     {{ return(out) }}
 {%- endmacro %}
 
-{% macro dc_runtime_type(dtype) -%}
-    {{ return(adapter.dispatch('dc_runtime_type', 'prophecy_basics')(dtype)) }}
+{# The kind of a column type, which decides the options that apply to it: 'text', 'number', 'date', 'time' (every
+   timestamp: timestamp, timestamp_ntz / _ltz / _tz, timestamp with time zone, DuckDB timestamp_s / _ms / _ns,
+   datetime) or 'other'. The type is a warehouse type (read when the model runs) or the gem's schema name (String,
+   Decimal(6, 1), TimestampTZ ...); case, a precision and a parameter list are ignored. Timestamps are matched by family,
+   so a new variant needs no change here; `time` alone is not a timestamp. #}
+{% macro dc_kind(dtype) -%}
+    {{ return(adapter.dispatch('dc_kind', 'prophecy_basics')(dtype)) }}
 {%- endmacro %}
-{% macro default__dc_runtime_type(dtype) -%}
-    {#- Databricks: int -> integer (the schema's name for it); varchar(n) and char(n) columns are text, which the
-        schema calls string; other names are already the schema's -#}
-    {%- set t = dtype | lower | trim -%}
-    {%- if (t.split('(')[0] | trim) in ['varchar', 'char'] -%}
-        {{ return('string') }}
+{% macro dc_kind_of(dtype, text_names, number_names) -%}
+    {%- set base = ((dtype or '') ~ '') | lower | trim -%}
+    {#- a list (DuckDB TIMESTAMP[], DECIMAL(10,2)[], INTEGER[3]) is not its element's kind -#}
+    {%- if base.endswith(']') -%}
+        {{ return('other') }}
     {%- endif -%}
-    {{ return({'int': 'integer', 'long': 'bigint', 'short': 'smallint', 'byte': 'tinyint', 'real': 'float'}.get(t, t)) }}
-{%- endmacro %}
-{% macro snowflake__dc_runtime_type(dtype) -%}
-    {%- set t = dtype | lower | trim -%}
-    {%- set base = t.split('(')[0] | trim -%}
-    {%- if base in ['varchar', 'text', 'string', 'char', 'character', 'character varying', 'char varying'] -%}
-        {{ return('string') }}
-    {%- elif base in ['double', 'double precision', 'real', 'float4', 'float8'] -%}
-        {{ return('float') }}
-    {%- elif base in ['decimal', 'numeric', 'int', 'integer', 'bigint', 'smallint', 'tinyint', 'byteint'] -%}
-        {{ return('number' ~ (t[base | length:] if base in ['decimal', 'numeric'] else '')) }}
-    {%- elif base.startswith('timestamp') -%}
-        {{ return('timestamp') }}
+    {%- set base = base.split('(')[0].split('<')[0] | trim -%}
+    {%- if base.startswith('timestamp') or base == 'datetime' -%}
+        {{ return('time') }}
+    {%- elif base == 'date' -%}
+        {{ return('date') }}
+    {%- elif base in text_names -%}
+        {{ return('text') }}
+    {%- elif base in number_names -%}
+        {{ return('number') }}
     {%- endif -%}
-    {{ return(t) }}
+    {{ return('other') }}
 {%- endmacro %}
-{% macro bigquery__dc_runtime_type(dtype) -%}
-    {{ return(dtype | lower | trim) }}
+{% macro dc_text_names() -%}
+    {{ return(['string', 'varchar', 'char', 'character', 'character varying', 'char varying', 'nvarchar', 'nchar',
+               'text', 'bpchar']) }}
 {%- endmacro %}
-{% macro duckdb__dc_runtime_type(dtype) -%}
-    {#- dbt's Column.data_type renders every DuckDB text column as `character varying(256)` (dtype is VARCHAR) -#}
-    {%- set t = dtype | lower | trim -%}
-    {%- set base = t.split('(')[0] | trim -%}
-    {%- if base in ['varchar', 'text', 'string', 'character varying', 'char varying', 'character', 'char', 'bpchar'] -%}
-        {{ return('string') }}
-    {%- elif t in ['int', 'int4', 'int32'] -%}
-        {{ return('integer') }}
-    {%- elif t in ['real', 'float4'] -%}
-        {{ return('float') }}
-    {%- elif t.startswith('timestamp') and t != 'timestamp with time zone' -%}
-        {{ return('timestamp') }}
+{% macro dc_number_names() -%}
+    {{ return(['tinyint', 'smallint', 'int', 'integer', 'bigint', 'byte', 'short', 'long', 'decimal', 'dec', 'numeric',
+               'number', 'float', 'double', 'double precision', 'real', 'float4', 'float8', 'int2', 'int4', 'int8']) }}
+{%- endmacro %}
+{% macro default__dc_kind(dtype) -%}
+    {#- Databricks: also varchar(n) / char(n) columns are text -#}
+    {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(), prophecy_basics.dc_number_names())) }}
+{%- endmacro %}
+{% macro snowflake__dc_kind(dtype) -%}
+    {#- Snowflake: NUMBER(p, s), BYTEINT; text reported as character varying(n) -#}
+    {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(),
+                                         prophecy_basics.dc_number_names() + ['byteint', 'fixed'])) }}
+{%- endmacro %}
+{% macro bigquery__dc_kind(dtype) -%}
+    {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(),
+                                         prophecy_basics.dc_number_names() + ['int64', 'float64', 'bignumeric', 'bigdecimal', 'byteint'])) }}
+{%- endmacro %}
+{#- The type a BigQuery CAST can name for a schema type: BigQuery refuses a parameterized type in a CAST
+    ("Parameterized types are not allowed in CAST expressions"), so NUMERIC(38, 9), BIGNUMERIC(38, 18) or STRING(10)
+    lose their parameters. A NUMERIC / DECIMAL whose scale is over 9 or with more than 29 integer digits is a
+    BIGNUMERIC in BigQuery, so it is cast to BIGNUMERIC and keeps its digits. -#}
+{% macro bigquery__dc_cast_type(dtype) -%}
+    {%- set t = (dtype or '') | trim -%}
+    {%- set base = t.split('(')[0] | trim | lower -%}
+    {%- if base == 'float' -%}
+        {{ return('FLOAT64') }}
     {%- endif -%}
-    {{ return(t) }}
+    {%- if '(' not in t or base not in ['numeric', 'decimal', 'bignumeric', 'bigdecimal', 'string', 'bytes'] -%}
+        {{ return(dtype) }}
+    {%- endif -%}
+    {%- if base in ['numeric', 'decimal'] -%}
+        {%- set params = t.split('(', 1)[1].split(')')[0].split(',') -%}
+        {%- set precision = (params[0] | trim | int) if params | length > 0 else 0 -%}
+        {%- set scale = (params[1] | trim | int) if params | length > 1 else 0 -%}
+        {{ return('BIGNUMERIC' if (scale > 9 or precision - scale > 29) else 'NUMERIC') }}
+    {%- endif -%}
+    {{ return({'bignumeric': 'BIGNUMERIC', 'bigdecimal': 'BIGNUMERIC', 'string': 'STRING', 'bytes': 'BYTES'}[base]) }}
+{%- endmacro %}
+{% macro duckdb__dc_kind(dtype) -%}
+    {#- DuckDB: unsigned and wide integers; dbt reports a VARCHAR as character varying(256) -#}
+    {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(),
+                                         prophecy_basics.dc_number_names() + ['int1', 'int16', 'int32', 'int64', 'int128',
+                                         'hugeint', 'uhugeint', 'utinyint', 'usmallint', 'uinteger', 'ubigint', 'varint',
+                                         'signed'])) }}
+{%- endmacro %}
+
+{# The value that replaces NULL in a time column of type `dtype`, in that column's own type. With the warehouse's type
+   (typed) it is a cast to that type. With only the gem's schema, where every timestamp variant reads "Timestamp", it is
+   a value the warehouse widens to the column's own type in COALESCE, so a timestamp_ntz, _ltz or _tz column keeps its
+   type (and its values their offset). #}
+{% macro dc_time_fill(value, dtype, typed) -%}
+    {%- if typed and dtype -%}
+        {{ return("CAST('" ~ value ~ "' AS " ~ dtype ~ ")") }}
+    {%- endif -%}
+    {{ return(adapter.dispatch('dc_time_fill_untyped', 'prophecy_basics')(value, dtype)) }}
+{%- endmacro %}
+{% macro default__dc_time_fill_untyped(value, dtype) -%}
+    {#- Databricks: COALESCE(timestamp, string) would be a string; timestamp_ntz widens to the column's type
+        (timestamp_ntz stays, timestamp stays timestamp: the value is read in the session time zone, as before) -#}
+    {{ return("CAST('" ~ value ~ "' AS TIMESTAMP_NTZ)") }}
+{%- endmacro %}
+{% macro snowflake__dc_time_fill_untyped(value, dtype) -%}
+    {#- Snowflake and DuckDB turn a string literal into the other argument's type -#}
+    {{ return("'" ~ value ~ "'") }}
+{%- endmacro %}
+{% macro duckdb__dc_time_fill_untyped(value, dtype) -%}
+    {{ return("'" ~ value ~ "'") }}
+{%- endmacro %}
+{% macro bigquery__dc_time_fill_untyped(value, dtype) -%}
+    {#- BigQuery: the gem's schema tells Timestamp from Datetime, the only two timestamp types -#}
+    {{ return("CAST('" ~ value ~ "' AS " ~ (dtype or 'TIMESTAMP') ~ ")") }}
 {%- endmacro %}
 
 {# The (lower-cased) names of the columns of `relation` that hold no value in any row; none when it has no rows. #}
@@ -477,7 +564,9 @@
         lettersToKeep='',
         numbersToKeep='',
         punctuationToKeep='',
-        selectFromSchema=False
+        selectFromSchema=False,
+        columnKinds=none,
+        typedSchema=False
 ) %}
 
     {% set bt = "`" %}
@@ -528,13 +617,21 @@
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = bt ~ actual_name ~ bt %}
 
+        {# named form (columnKinds given): the column's kind decides which options apply, every timestamp is a time
+           column, and a column no option changed is passed through as it is. The original call keeps its checks. #}
+        {% set kind = columnKinds.get(lookup_key, 'other') if columnKinds is not none else none %}
+        {% set is_num = (kind == 'number') if kind is not none else (base_type in numeric_types) %}
+        {% set is_text = (kind == 'text') if kind is not none else (base_type == "string") %}
+        {% set is_date = (kind == 'date') if kind is not none else (base_type == 'date') %}
+        {% set original_expr = col_expr %}
+
         {# numeric null replacement #}
-        {% if base_type in numeric_types and replaceNullForNumericFields %}
+        {% if is_num and replaceNullForNumericFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ (replaceNullNumericWith | string) ~ ")" %}
         {% endif %}
 
         {# string rules #}
-        {% if base_type == "string" %}
+        {% if is_text %}
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
@@ -544,7 +641,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -568,6 +665,10 @@
             {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" %}
             {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
+            {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
                 {% set col_expr = "LOWER(" ~ col_expr ~ ")" %}
@@ -579,24 +680,37 @@
         {% endif %}
 
         {# blank text / zero numbers to NULL (named form), after every other text rule #}
-        {% if base_type == "string" and textBlankToNull %}
+        {% if is_text and textBlankToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
         {% endif %}
-        {% if base_type in numeric_types and numberZeroToNull %}
+        {% if is_num and numberZeroToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date / timestamp null replacement #}
-        {% if base_type == 'date' and replaceNullDateFields %}
+        {% if is_date and replaceNullDateFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
         {% endif %}
-        {% if base_type == 'timestamp' and replaceNullTimeFields %}
+        {% if kind is none and base_type == 'timestamp' and replaceNullTimeFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" %}
+        {% endif %}
+        {% if kind == 'time' and replaceNullTimeFields %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ prophecy_basics.dc_time_fill(replaceNullTimeWith, dtype, typedSchema) ~ ")" %}
         {% endif %}
 
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {# named form: varchar(n) / char(n) text is cast to string (CHAR(n) would pad the trimmed value back) #}
+        {% if kind == 'text' %}
+            {% set final_expr = "CAST(" ~ col_expr ~ " AS string)" %}
+        {% endif %}
+        {# a time column already has its own type (dc_time_fill) #}
+        {% if kind == 'time' %}
+            {% set final_expr = col_expr %}
+        {% endif %}
+        {% if kind is none or col_expr != original_expr %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
@@ -645,7 +759,9 @@
         lettersToKeep='',
         numbersToKeep='',
         punctuationToKeep='',
-        selectFromSchema=False
+        selectFromSchema=False,
+        columnKinds=none,
+        typedSchema=False
 ) %}
 
     {{ log("Applying dataset-specific cleansing operations", info=True) }}
@@ -698,14 +814,21 @@
             {%- set col_expr = '"' ~ actual_name ~ '"' -%}
             {%- set dtype = col_type_map.get(lookup_key) -%}
             {%- set base_type = (dtype or '').split('(')[0] | trim -%}
+            {# named form (columnKinds given): the column's kind decides which options apply, every timestamp is a time
+               column, and a column no option changed is passed through as it is. The original call keeps its checks. #}
+            {%- set kind = columnKinds.get(lookup_key, 'other') if columnKinds is not none else none -%}
+            {%- set is_num = (kind == 'number') if kind is not none else (base_type in numeric_types) -%}
+            {%- set is_text = (kind == 'text') if kind is not none else (base_type == "string") -%}
+            {%- set is_date = (kind == 'date') if kind is not none else (base_type == 'date') -%}
+            {%- set original_expr = col_expr -%}
 
-            {%- if base_type in numeric_types -%}
+            {%- if is_num -%}
                 {%- if replaceNullForNumericFields -%}
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ replaceNullNumericWith | string ~ ")" -%}
                 {%- endif -%}
             {%- endif -%}
 
-            {%- if base_type == "string" -%}
+            {%- if is_text -%}
 
                 {%- if replaceNullTextFields -%}
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" -%}
@@ -717,7 +840,7 @@
                 {%- set col_expr = prophecy_basics.dc_invisible(col_expr) -%}
             {%- endif -%}
 
-                {%- if trimWhiteSpace -%}
+                {%- if trimWhiteSpace and kind is none -%}
                     {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
                 {%- endif -%}
 
@@ -747,6 +870,11 @@
                     {%- set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", '\\\\d+', '')" -%}
                 {%- endif -%}
 
+                {#- named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") -#}
+                {%- if trimWhiteSpace and kind is not none -%}
+                    {%- set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" -%}
+                {%- endif -%}
+
                 {%- if modifyCase == "makeLowercase" -%}
                     {%- set col_expr = "LOWER(" ~ col_expr ~ ")" -%}
                 {%- endif -%}
@@ -761,28 +889,36 @@
 
             {%- endif -%}
 
-            {%- if base_type == "string" and textBlankToNull -%}
+            {%- if is_text and textBlankToNull -%}
                 {%- set col_expr = "NULLIF(" ~ col_expr ~ ", '')" -%}
             {%- endif -%}
-            {%- if base_type in numeric_types and numberZeroToNull -%}
+            {%- if is_num and numberZeroToNull -%}
                 {%- set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" -%}
             {%- endif -%}
 
-            {%- if base_type == "date" -%}
+            {%- if is_date -%}
                 {%- if replaceNullDateFields -%}
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" -%}
                 {%- endif -%}
             {%- endif -%}
 
-            {%- if base_type == "timestamp" -%}
+            {%- if kind is none and base_type == "timestamp" -%}
                 {%- if replaceNullTimeFields -%}
                     {%- set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" -%}
                 {%- endif -%}
             {%- endif -%}
+            {%- if kind == 'time' and replaceNullTimeFields -%}
+                {%- set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ prophecy_basics.dc_time_fill(replaceNullTimeWith, dtype, typedSchema) ~ ")" -%}
+            {%- endif -%}
 
             {{ log("Appending transformed column expression", info=True) }}
-            {%- set col_expr = col_expr ~ "::" ~ dtype -%}
-            {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
+            {#- named form: a column no option changed is passed through; a time column already has its own type -#}
+            {%- if kind is none or col_expr != original_expr -%}
+                {%- if kind != 'time' -%}
+                    {%- set col_expr = col_expr ~ "::" ~ dtype -%}
+                {%- endif -%}
+                {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
+            {%- endif -%}
         {%- endfor -%}
 
         {# Get the schema of cleansed data #}
@@ -857,7 +993,9 @@
         lettersToKeep='',
         numbersToKeep='',
         punctuationToKeep='',
-        selectFromSchema=False
+        selectFromSchema=False,
+        columnKinds=none,
+        typedSchema=False
 ) %}
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
@@ -907,13 +1045,21 @@
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = prophecy_basics.quote_identifier(actual_name) %}
 
+        {# named form (columnKinds given): the column's kind decides which options apply, every timestamp is a time
+           column, and a column no option changed is passed through as it is. The original call keeps its checks. #}
+        {% set kind = columnKinds.get(lookup_key, 'other') if columnKinds is not none else none %}
+        {% set is_num = (kind == 'number') if kind is not none else (base_type in numeric_types) %}
+        {% set is_text = (kind == 'text') if kind is not none else (base_type == "string") %}
+        {% set is_date = (kind == 'date') if kind is not none else (base_type == 'date') %}
+        {% set original_expr = col_expr %}
+
         {# numeric null replacement #}
-        {% if base_type in numeric_types and replaceNullForNumericFields %}
+        {% if is_num and replaceNullForNumericFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ (replaceNullNumericWith | string) ~ ")" %}
         {% endif %}
 
         {# string rules #}
-        {% if base_type == "string" %}
+        {% if is_text %}
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
@@ -923,7 +1069,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -951,6 +1097,10 @@
                 -- Remove ALL digits
                 {% set col_expr = "regexp_replace(" ~ col_expr ~ ", '[0-9]', '', 'g')" %}
             {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "LTRIM(RTRIM(" ~ col_expr ~ "))" %}
+            {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
                 {% set col_expr = "LOWER(" ~ col_expr ~ ")" %}
@@ -962,24 +1112,33 @@
         {% endif %}
 
         {# blank text / zero numbers to NULL (named form), after every other text rule #}
-        {% if base_type == "string" and textBlankToNull %}
+        {% if is_text and textBlankToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
         {% endif %}
-        {% if base_type in numeric_types and numberZeroToNull %}
+        {% if is_num and numberZeroToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date / timestamp null replacement #}
-        {% if base_type == 'date' and replaceNullDateFields %}
+        {% if is_date and replaceNullDateFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
         {% endif %}
-        {% if base_type == 'timestamp' and replaceNullTimeFields %}
+        {% if kind is none and base_type == 'timestamp' and replaceNullTimeFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", CAST('" ~ replaceNullTimeWith ~ "' AS TIMESTAMP))" %}
+        {% endif %}
+        {% if kind == 'time' and replaceNullTimeFields %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ prophecy_basics.dc_time_fill(replaceNullTimeWith, dtype, typedSchema) ~ ")" %}
         {% endif %}
 
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ dtype ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {# a time column already has its own type (dc_time_fill) #}
+        {% if kind == 'time' %}
+            {% set final_expr = col_expr %}
+        {% endif %}
+        {% if kind is none or col_expr != original_expr %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
@@ -1028,7 +1187,9 @@
         lettersToKeep='',
         numbersToKeep='',
         punctuationToKeep='',
-        selectFromSchema=False
+        selectFromSchema=False,
+        columnKinds=none,
+        typedSchema=False
 ) %}
 
     {% set bt = "`" %}
@@ -1079,13 +1240,21 @@
         {% set base_type = (dtype or '').split('(')[0] | trim %}
         {% set col_expr = bt ~ actual_name ~ bt %}
 
+        {# named form (columnKinds given): the column's kind decides which options apply, every timestamp is a time
+           column, and a column no option changed is passed through as it is. The original call keeps its checks. #}
+        {% set kind = columnKinds.get(lookup_key, 'other') if columnKinds is not none else none %}
+        {% set is_num = (kind == 'number') if kind is not none else (base_type in numeric_types) %}
+        {% set is_text = (kind == 'text') if kind is not none else (base_type == "string") %}
+        {% set is_date = (kind == 'date') if kind is not none else (base_type == 'date') %}
+        {% set original_expr = col_expr %}
+
         {# numeric null replacement #}
-        {% if base_type in numeric_types and replaceNullForNumericFields %}
+        {% if is_num and replaceNullForNumericFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ (replaceNullNumericWith | string) ~ ")" %}
         {% endif %}
 
         {# string rules #}
-        {% if base_type == "string" %}
+        {% if is_text %}
             {% if replaceNullTextFields %}
                 {% set col_expr = "COALESCE(" ~ col_expr ~ ", '" ~ replaceNullTextWith ~ "')" %}
             {% endif %}
@@ -1095,7 +1264,7 @@
             {% if removeInvisibleCharacters %}
                 {% set col_expr = prophecy_basics.dc_invisible(col_expr) %}
             {% endif %}
-            {% if trimWhiteSpace %}
+            {% if trimWhiteSpace and kind is none %}
                 {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
             {% endif %}
             {% if removeTabsLineBreaksAndDuplicateWhitespace %}
@@ -1119,6 +1288,10 @@
             {% elif cleanNumbers %}
                 {% set col_expr = "REGEXP_REPLACE(" ~ col_expr ~ ", r'\\d+', '')" %}
             {% endif %}
+            {# named form: trim after Letters / Punctuation / Numbers, which can leave spaces at the edges ("12 Bob 34" -> "Bob") #}
+            {% if trimWhiteSpace and kind is not none %}
+                {% set col_expr = "TRIM(" ~ col_expr ~ ")" %}
+            {% endif %}
 
             {% if modifyCase == 'makeLowercase' %}
                 {% set col_expr = "LOWER(" ~ col_expr ~ ")" %}
@@ -1130,31 +1303,40 @@
         {% endif %}
 
         {# blank text / zero numbers to NULL (named form), after every other text rule #}
-        {% if base_type == "string" and textBlankToNull %}
+        {% if is_text and textBlankToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", '')" %}
         {% endif %}
-        {% if base_type in numeric_types and numberZeroToNull %}
+        {% if is_num and numberZeroToNull %}
             {% set col_expr = "NULLIF(" ~ col_expr ~ ", 0)" %}
         {% endif %}
 
         {# date null replacement #}
-        {% if base_type == 'date' and replaceNullDateFields %}
+        {% if is_date and replaceNullDateFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATE '" ~ replaceNullDateWith ~ "')" %}
         {% endif %}
 
         {# timestamp / datetime null replacement #}
-        {% if base_type == 'timestamp' and replaceNullTimeFields %}
+        {% if kind is none and base_type == 'timestamp' and replaceNullTimeFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", TIMESTAMP '" ~ replaceNullTimeWith ~ "')" %}
         {% endif %}
-        {% if base_type == 'datetime' and replaceNullTimeFields %}
+        {% if kind is none and base_type == 'datetime' and replaceNullTimeFields %}
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", DATETIME '" ~ replaceNullTimeWith ~ "')" %}
         {% endif %}
+        {% if kind == 'time' and replaceNullTimeFields %}
+            {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ prophecy_basics.dc_time_fill(replaceNullTimeWith, dtype, typedSchema) ~ ")" %}
+        {% endif %}
 
-        {# BigQuery requires FLOAT64, not FLOAT #}
-        {% set cast_type = "FLOAT64" if base_type == "float" else dtype %}
+        {# BigQuery: FLOAT64, not FLOAT; no parameterized type (NUMERIC(38, 9), STRING(10)) in a CAST #}
+        {% set cast_type = prophecy_basics.bigquery__dc_cast_type(dtype) %}
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ cast_type ~ ")" %}
-        {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {# a time column already has its own type (dc_time_fill) #}
+        {% if kind == 'time' %}
+            {% set final_expr = col_expr %}
+        {% endif %}
+        {% if kind is none or col_expr != original_expr %}
+            {% do override_map.update({ (col_name | upper): final_expr }) %}
+        {% endif %}
     {% endfor %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}

@@ -126,18 +126,25 @@ def _nodes(node, out=None):
 
 
 def test_dialog_layout_follows_the_spacing_review(gem):
-    """Spacing: theme space variables for every gap, sm section titles, the three choices in one
-    wrapping row, the stacking-order switch's help in the switch, labelled mapping and stacking-order rows."""
+    """Spacing: theme space variables for every gap (16px between fields, 24px between sections), sm section
+    titles, the three choices in one wrapping row, the stacking-order switch's help in the switch, labelled mapping and stacking-order rows."""
     nodes = _nodes(gem.dialog().json())
     stacks = [n["properties"] for n in nodes if n["kind"] == "Layouts.Stack"]
     gaps = {p["gap"] for p in stacks} | {n["properties"]["gap"] for n in nodes if n["kind"] == "Layouts.Columns"}
-    assert gaps - {"0", "1rem"} <= {"var(--var-spaces-x%d)" % i for i in (6, 8, 12, 16, 20)}, gaps
+    assert gaps - {"0", "1rem"} <= {"var(--var-spaces-x%d)" % i for i in (6, 8, 12, 16, 24)}, gaps
     # a TitleElement holds its text in a NativeText child
     titles = {n["contains"][0]["properties"]["value"]: n["properties"] for n in nodes if n["kind"] == "Atoms.Title"}
     assert titles["Line up columns"]["level"] == titles["Rows"]["level"] == "sm"
     assert "Otherwise rows are stacked top port first." not in titles
     row = next(p for p in stacks if p.get("style") == {"flexWrap": "wrap"})
-    assert (row["direction"], row["alignY"], row["gap"]) == ("horizontal", "start", "var(--var-spaces-x12)")
+    assert (row["direction"], row["alignY"], row["gap"]) == ("horizontal", "start", "var(--var-spaces-x16)")
+    # 24px between sections; 12px under the "Line up columns" heading, 16px between the choices and the switch
+    lineup = next(n for n in nodes if n["kind"] == "Layouts.Stack" and n["contains"][0]["kind"] == "Atoms.Title"
+                  and n["contains"][0]["contains"][0]["properties"]["value"] == "Line up columns")
+    assert lineup["properties"]["gap"] == "var(--var-spaces-x12)"
+    assert lineup["contains"][1]["properties"] == {"gap": "var(--var-spaces-x16)"}
+    assert lineup["contains"][1]["contains"][0]["properties"] is row
+    assert any(p["gap"] == "var(--var-spaces-x24)" for p in stacks)
     fluid = [p for p in stacks if p.get("style", {}).get("flex") == "0 1 calc((900px - 100%) * 999)"]
     assert len(fluid) == 3
     order_switches = [n["properties"] for n in nodes
@@ -155,7 +162,9 @@ def test_dialog_layout_follows_the_spacing_review(gem):
     # a Union-only component: no Atoms. prefix
     mapping = next(n["properties"] for n in nodes if n["kind"] == "PortColumnMapping")
     assert mapping["labels"] == "${component.properties.labels}"
-    assert any(p.get("style") == {"paddingBottom": "var(--var-spaces-x8)"} and p.get("width") == "100%" for p in stacks)
+    # the mapping table sits 24px above the next choice: its wrapper's 8px bottom padding plus the row's 16px gap
+    assert [p for p in stacks if "paddingBottom" in (p.get("style") or {})] == [
+        {"gap": "0", "width": "100%", "style": {"paddingBottom": "var(--var-spaces-x8)"}}]
     table = next(n["properties"] for n in nodes if n["kind"] == "Atoms.CodeTable")
     assert _without_ids(table["columns"][0]["component"]) == {"kind": "Atoms.PortDatasetLabel", "properties": {
         "ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}
