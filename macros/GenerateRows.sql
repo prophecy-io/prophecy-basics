@@ -106,15 +106,8 @@
     {# Detect if init_expr is a simple date or timestamp string literal and cast it if needed #}
     {% set init_select = prophecy_basics.cast_timestamp_if_needed(init_expr) %}
 
-    {# Normalize user-supplied condition expression quotes if they used double quotes only #}
-    {% if '"' in condition_expr and "'" not in condition_expr %}
-        {% set condition_expr_sql = condition_expr.replace('"', "'") %}
-    {% else %}
-        {% set condition_expr_sql = condition_expr %}
-    {% endif %}
-
     {# --- Replace the target column in condition expression to reference the internal column --- #}
-    {% set condition_expr_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, internal_col, preserve_payload=true) %}
+    {% set condition_expr_sql = prophecy_basics.replace_column_in_expression(condition_expr, unquoted_col, internal_col, preserve_payload=true) %}
 
     {# --- Replace the target column in loop expression to reference gen.<internal_col> in recursive step --- #}
     {# Properly quote internal_col when creating gen. reference (e.g., gen.`__gen_date_val` not gen.__gen_date_val) #}
@@ -227,12 +220,7 @@
     {% set column_exists_in_schema = prophecy_basics.column_exists_in_schema(schema, column_name) %}
     {% set init_select = prophecy_basics.cast_timestamp_if_needed(init_expr) %}
 
-    {% if '"' in condition_expr and "'" not in condition_expr %}
-        {% set condition_expr_sql = condition_expr.replace('"', "'") %}
-    {% else %}
-        {% set condition_expr_sql = condition_expr %}
-    {% endif %}
-    {% set condition_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, gen_col, preserve_payload=true) %}
+    {% set condition_sql = prophecy_basics.replace_column_in_expression(condition_expr, unquoted_col, gen_col, preserve_payload=true) %}
 
     {# --- Closed form of loop_expr: value at offset {idx} --- #}
     {% set re = modules.re %}
@@ -339,12 +327,7 @@
     {% set prev_value = 'payload.' ~ gen_col %}
     {% set init_select = prophecy_basics.cast_timestamp_if_needed(init_expr) %}
 
-    {% if '"' in condition_expr and "'" not in condition_expr %}
-        {% set condition_expr_sql = condition_expr.replace('"', "'") %}
-    {% else %}
-        {% set condition_expr_sql = condition_expr %}
-    {% endif %}
-    {% set condition_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, prev_value, preserve_payload=true) %}
+    {% set condition_sql = prophecy_basics.replace_column_in_expression(condition_expr, unquoted_col, prev_value, preserve_payload=true) %}
     {% set loop_sql = prophecy_basics.replace_column_in_expression(loop_expr, unquoted_col, prev_value, preserve_payload=true) %}
 
     {% if relation_tables %}
@@ -446,15 +429,8 @@
     {# Detect if init_expr is a simple date or timestamp string literal and cast it if needed #}
     {% set init_select = prophecy_basics.cast_timestamp_if_needed(init_expr) %}
 
-    {# Normalize user-supplied condition expression quotes if they used double quotes only #}
-    {% if '"' in condition_expr and "'" not in condition_expr %}
-        {% set condition_expr_sql = condition_expr.replace('"', "'") %}
-    {% else %}
-        {% set condition_expr_sql = condition_expr %}
-    {% endif %}
-
     {# --- Replace the target column in condition expression to reference the internal column --- #}
-    {% set condition_expr_sql = prophecy_basics.replace_column_in_expression(condition_expr_sql, unquoted_col, internal_col, preserve_payload=true) %}
+    {% set condition_expr_sql = prophecy_basics.replace_column_in_expression(condition_expr, unquoted_col, internal_col, preserve_payload=true) %}
 
     {# --- Replace the target column in loop expression to reference gen.<internal_col> in recursive step --- #}
     {# Properly quote internal_col when creating gen. reference (e.g., gen.`__gen_date_val` not gen.__gen_date_val) #}

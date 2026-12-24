@@ -8,6 +8,7 @@
 --   subscriptions: weekly billing dates from start_date through end_date (inclusive)
 --   loans:         repayment schedule; the generated balance replaces the source balance
 --                  column, while payload.balance still reads the source value
+--   mixed-case column: the condition reads a source column through a double-quoted name
 
 {% if execute %}
 {% set cases = [] %}
@@ -75,6 +76,26 @@ generated AS (
 SELECT * FROM generated ORDER BY loan_id, balance DESC
 {% endset %}
 {% do cases.append({"name": "repayment schedule replaces the source balance column", "columns": ["LOAN_ID", "MONTHLY_PAYMENT", "BALANCE"], "expect": {"LOAN_ID": ["1", "1", "1", "1", "2"], "BALANCE": ["1000", "700", "400", "100", "500"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH items AS (
+    SELECT 1 AS id, 3 AS "Qty"
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(
+        ['items'],
+        '[{"name": "ID", "dataType": "integer"}, {"name": "Qty", "dataType": "integer"}]',
+        '1',
+        'n <= payload."Qty"',
+        'n + 1',
+        'n',
+        '100',
+        'recursive'
+    ) }}
+)
+SELECT * FROM generated ORDER BY n
+{% endset %}
+{% do cases.append({"name": "condition reads a mixed-case column through double quotes", "columns": ["ID", "Qty", "N"], "expect": {"N": ["1", "2", "3"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}

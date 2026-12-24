@@ -7,6 +7,8 @@
 --   subscriptions: weekly billing dates from start_date through end_date (inclusive)
 --   loans:         repayment schedule; the generated balance replaces the source balance
 --                  column, while payload.balance still reads the source value
+--   "a" in the condition: Spark SQL reads double quotes as text, so the condition is passed
+--                  unchanged and keeps working without the old quote rewrite
 
 {% if execute %}
 {% set cases = [] %}
@@ -74,6 +76,18 @@ generated AS (
 SELECT * FROM generated ORDER BY loan_id, balance DESC
 {% endset %}
 {% do cases.append({"name": "repayment schedule replaces the source balance column", "columns": ["loan_id", "monthly_payment", "balance"], "expect": {"loan_id": ["1", "1", "1", "1", "2"], "balance": ["1000", "700", "400", "100", "500"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH items AS (
+    SELECT 1 AS id, 'a' AS kind
+    UNION ALL SELECT 2, 'b'
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(['items'], '[{"name": "id", "dataType": "integer"}, {"name": "kind", "dataType": "string"}]', '1', 'payload.kind = "a" and n <= 2', 'n + 1', 'n', '100', 'recursive') }}
+)
+SELECT * FROM generated ORDER BY id, n
+{% endset %}
+{% do cases.append({"name": "double-quoted text in the condition", "columns": ["id", "kind", "n"], "expect": {"id": ["1", "1"], "n": ["1", "2"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
