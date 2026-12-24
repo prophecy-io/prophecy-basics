@@ -71,6 +71,18 @@ SELECT *, size(dq_failed_codes) AS code_count, coalesce(array_join(dq_failed_cod
 {% endset %}
 {% do cases.append({"name": "unique keeps one row; reason codes per failed check", "columns": ["order_id", "customer_email", "status", "amount", "order_date", "ship_date", "dq_passed", "dq_failed_checks", "dq_failed_codes", "code_count", "failed_codes", "failed_checks"], "expect": {"amount": ["120", "35", "80", "50", "-10", "20", "60"], "dq_passed": ["True", "True", "True", "True", "False", "True", "True"], "failed_checks": ["", "", "", "", "Unique: order_id; Value range: amount", "", ""], "code_count": ["0", "0", "0", "0", "2", "0", "0"], "failed_codes": ["", "", "", "", "UNIQUE,NEGATIVE_AMOUNT", "", ""]}, "sql": macro_query}) %}
 
+{% set macro_query %}
+WITH codes AS (
+    SELECT 1 AS id, 'AB-1234' AS code
+    UNION ALL SELECT 2, concat('AB-1234', char(10))
+),
+validated AS (
+    {{ prophecy_basics.DataQuality(['codes'], '[{"name": "id", "dataType": "integer"}, {"name": "code", "dataType": "string"}]', [{'checkType': 'regex_match', 'columns': ['code'], 'pattern': '[A-Z]{2}-[0-9]{4}'}], 'all', 'continue') }}
+)
+SELECT *, coalesce(array_join(dq_failed_checks, '; '), '') AS failed_checks FROM validated ORDER BY id
+{% endset %}
+{% do cases.append({"name": "a regex match must cover the whole value, including a trailing newline", "columns": ["id", "code", "dq_passed", "dq_failed_checks", "failed_checks"], "expect": {"id": ["1", "2"], "dq_passed": ["True", "False"], "failed_checks": ["", "Pattern match: code"]}, "sql": macro_query}) %}
+
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
     {% if (results.column_names | list) != case.columns %}
