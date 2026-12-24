@@ -305,6 +305,43 @@ def test_custom_number_must_be_numeric(gem, mod, value, ok):
     assert (not number_errors) == ok
 
 
+# ------------------------------------------------------------------------------------------ decimal replacement numbers
+
+def test_replacement_number_is_a_float_property(mod):
+    # The backend checks the dialog's value against this type: as int, a decimal such as 2.5 is rejected
+    # ("Expected a 'Int' type, but 'DecimalKind' was encountered") and the change is lost.
+    field = mod.DataCleansing.DataCleansingProperties.__dataclass_fields__["replaceNullNumericWith"]
+    assert field.type in (float, "float")
+
+
+def test_a_decimal_replacement_number_round_trips(gem, mod):
+    original = props(mod, columnNames=["qty"], numberEmptyMode="nullToCustom", replaceNullNumericWith=2.5)
+    code = gem.apply(original)
+    assert "replaceNullNumericWith=2.5" in code
+    loaded = reload(gem, [p for p in named_params(code) if p[0] != "input_relations"])
+    assert loaded.replaceNullNumericWith == 2.5
+    assert gem.apply(loaded) == code
+
+
+@pytest.mark.parametrize("case", sorted(golden()))
+def test_a_whole_number_read_as_float_writes_the_same_code(gem, mod, case):
+    # A float property arrives from the backend as 0.0 or -1.0; the code keeps writing 0 and -1 as before.
+    entry = golden()[case]
+    properties = dict(entry["properties"])
+    properties["replaceNullNumericWith"] = float(properties.get("replaceNullNumericWith", 0))
+    assert gem.apply(props(mod, **properties)) == entry["code"]
+    unloaded = gem.unloadProperties(props(mod, **properties))
+    number = [p.value for p in unloaded.parameters if p.name == "replaceNullNumericWith"]
+    assert number == [str(int(properties["replaceNullNumericWith"]))]
+
+
+def test_a_whole_number_read_as_float_writes_the_same_named_code(gem, mod):
+    as_int = props(mod, columnNames=["qty"], numberEmptyMode="nullToCustom", replaceNullNumericWith=-1)
+    as_float = dataclasses.replace(as_int, replaceNullNumericWith=-1.0)
+    assert gem.apply(as_float) == gem.apply(as_int)
+    assert "replaceNullNumericWith=-1," in gem.apply(as_float)
+
+
 # ------------------------------------------------------------------------------------------ the version picks the form
 
 def test_apply_takes_the_saved_version(gem, mod):
