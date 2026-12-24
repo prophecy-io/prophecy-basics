@@ -2,12 +2,14 @@
   CountRecords Macro Gem
   ======================
 
-  Provides row counts for one or more tables and, when columns are specified,
+  Provides row counts for a table and, when columns are specified,
   reports the number of non-null or distinct values in each. Useful for
   volume validation and quick data quality profiling.
 
   Parameters:
-    - relation_name (list): Relation identifier(s) to count from (e.g. `['source_table']` or `[ref('my_model')]`).
+    - relation_name (list): The relation to count from (e.g. `['source_table']` or `[ref('my_model')]`).
+        Expects one relation. If several are given they are joined as a cross join,
+        so the counts are taken over all row combinations of the relations.
     - column_names (list): List of column names to count. Used when count_method
         is "count_non_null_records" or "count_distinct_records". Pass an empty
         list [] when using the default total count.
@@ -57,11 +59,9 @@
 ) %}
     
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
-    {{ log("Computing record count from the table " ~ relation_name, info=True) }}
     {%- set select_query = "SELECT COUNT(*) AS total_records FROM " ~ (relation_list | join(', ')) -%}
 
     {%- if count_method == "count_non_null_records" -%}
-        {{ log("Computing non null records count from the table for each column", info=True) }}
         {%- set withColumn_clause = [] -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -71,7 +71,6 @@
         {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
 
     {%- elif count_method == "count_distinct_records" -%}
-        {{ log("Computing distinct records count from the table for each column", info=True) }}
         {%- set withColumn_clause = [] -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -80,9 +79,6 @@
         {%- set arg_string = withColumn_clause | join(', ') -%}
         {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
     {%- endif -%}
-
-    {{ log("final select query is -> ", info=True) }}
-    {{ log(select_query, info=True) }}
 
     {{ return(select_query) }}
 {%- endmacro -%}
@@ -93,11 +89,9 @@
 ) %}
     
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
-    {{ log("Computing record count from the table " ~ relation_name, info=True) }}
     {%- set select_query = "SELECT COUNT(*) AS total_records FROM `" ~ (relation_list | join('`, `')) ~ "`" -%}
 
     {%- if count_method == "count_non_null_records" -%}
-        {{ log("Computing non null records count from the table for each column", info=True) }}
         {%- set withColumn_clause = [] -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -107,7 +101,6 @@
         {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
 
     {%- elif count_method == "count_distinct_records" -%}
-        {{ log("Computing distinct records count from the table for each column", info=True) }}
         {%- set withColumn_clause = [] -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
@@ -116,9 +109,6 @@
         {%- set arg_string = withColumn_clause | join(', ') -%}
         {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
     {%- endif -%}
-
-    {{ log("final select query is -> ", info=True) }}
-    {{ log(select_query, info=True) }}
 
     {{ return(select_query) }}
 {%- endmacro -%}
