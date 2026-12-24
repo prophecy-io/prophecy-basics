@@ -464,12 +464,14 @@
         {{ return('(COUNT(DISTINCT ' ~ w ~ ') + MAX(CASE WHEN ' ~ condition ~ ' AND ' ~ x ~ ' IS NULL THEN 1 ELSE 0 END))') }}
     {%- elif calc == 'concat' -%}
         {%- set sep = prophecy_basics.pivot_string(d, separator) -%}
+        {#- CONCAT_WS over COLLECT_LIST and LISTAGG give '' when the cell has no values: NULL instead, as
+            STRING_AGG (BigQuery, DuckDB) and the other calculations give; an empty text value still gives '' -#}
         {%- if d == 'databricks' -%}
-            {{ return('CONCAT_WS(' ~ sep ~ ', COLLECT_LIST(' ~ w ~ '))') }}
+            {{ return('CASE WHEN COUNT(' ~ w ~ ') > 0 THEN CONCAT_WS(' ~ sep ~ ', COLLECT_LIST(' ~ w ~ ')) END') }}
         {%- elif d == 'bigquery' -%}
             {{ return('STRING_AGG(CAST(' ~ w ~ ' AS STRING), ' ~ sep ~ ')') }}
         {%- elif d == 'snowflake' -%}
-            {{ return('LISTAGG(CAST(' ~ w ~ ' AS VARCHAR), ' ~ sep ~ ')') }}
+            {{ return('CASE WHEN COUNT(' ~ w ~ ') > 0 THEN LISTAGG(CAST(' ~ w ~ ' AS VARCHAR), ' ~ sep ~ ') END') }}
         {%- endif -%}
         {{ return('STRING_AGG(CAST(' ~ w ~ ' AS VARCHAR), ' ~ sep ~ ')') }}
     {%- elif calc in ['first', 'last'] and d == 'databricks' -%}
