@@ -444,6 +444,60 @@ def test_a_renamed_port_is_renamed_everywhere(gem, mod):
     assert p.columnMapping[0].sources == {"in0": "id", "returns": "id"}
 
 
+THREE = [("in0", "A", ["id", "a"]), ("in1", "B", ["id", "b"]), ("in2", "C", ["id", "c"])]
+MAPPED = [("id", {"in0": "id", "in1": "id", "in2": "id"}), ("v", {"in0": "a", "in1": "b", "in2": "c"})]
+
+
+def _mapped_props(mod, **extra):
+    return mod.Union.UnionProperties(
+        columnMatch="manual", setStackOrder=True, slugs=["in0", "in1", "in2"],
+        stackOrder=[mod.StackOrderEntry(port="in2"), mod.StackOrderEntry(port="in0"), mod.StackOrderEntry(port="in1")],
+        columnMapping=[mod.ColumnMappingRow(output=o, sources=dict(s)) for o, s in MAPPED], **extra)
+
+
+def test_ports_renamed_by_position_keep_the_settings(gem, mod):
+    """Rebuilt from code, the ports take the upstream names and the old and new state are the same component: the
+    settings' slugs follow the ports by position, so no mapping source or stacking order entry is lost."""
+    renamed = [("src_a", "A", ["id", "a"]), ("orders_b", "B", ["id", "b"]), ("clean_orders", "C", ["id", "c"])]
+    comp, context = component(gem, mod, renamed, _mapped_props(mod))
+    p = gem.onChange(context, comp, comp).properties
+    assert p.slugs == ["src_a", "orders_b", "clean_orders"]
+    assert [e.port for e in p.stackOrder] == ["clean_orders", "src_a", "orders_b"]
+    assert [(r.output, r.sources) for r in p.columnMapping] == [
+        ("id", {"src_a": "id", "orders_b": "id", "clean_orders": "id"}),
+        ("v", {"src_a": "a", "orders_b": "b", "clean_orders": "c"})]
+
+
+def test_an_edit_with_the_same_ports_keeps_the_mapping(gem, mod):
+    props = _mapped_props(mod)
+    p = changed(gem, mod, THREE, props, dataclasses.replace(props, keepColumns="common"))
+    assert [e.port for e in p.stackOrder] == ["in2", "in0", "in1"]
+    assert [(r.output, r.sources) for r in p.columnMapping] == MAPPED
+
+
+def test_a_deleted_port_drops_only_its_sources(gem, mod):
+    props = _mapped_props(mod)
+    kept = [THREE[0], THREE[2]]
+    old, _ = component(gem, mod, THREE, props, port_ids=["p0", "p1", "p2"])
+    new, context = component(gem, mod, kept, props, port_ids=["p0", "p2"])
+    p = gem.onChange(context, old, new).properties
+    assert p.slugs == ["in0", "in2"]
+    assert [e.port for e in p.stackOrder] == ["in2", "in0"]
+    assert [(r.output, r.sources) for r in p.columnMapping] == [
+        ("id", {"in0": "id", "in2": "id"}), ("v", {"in0": "a", "in2": "c"})]
+
+
+def test_a_port_deleted_and_another_added_keeps_the_kept_ports(gem, mod):
+    """Same count, different ports: the ports still there keep their sources, the new one starts empty."""
+    props = _mapped_props(mod)
+    now = [THREE[0], THREE[2], ("in3", "D", ["id", "d"])]
+    old, _ = component(gem, mod, THREE, props, port_ids=["p0", "p1", "p2"])
+    new, context = component(gem, mod, now, props, port_ids=["p0", "p2", "p3"])
+    p = gem.onChange(context, old, new).properties
+    assert [(r.output, r.sources) for r in p.columnMapping] == [
+        ("id", {"in0": "id", "in2": "id", "in3": ""}), ("v", {"in0": "a", "in2": "c", "in3": ""})]
+
+
 # ---------------------------------------------------------------------------------------------- validate
 
 def diagnostics(gem, mod, inputs, **props):
