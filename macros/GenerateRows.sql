@@ -245,7 +245,7 @@
     {% set value_template = none %}
     {% if arithmetic_step %}
         {% set step_sql = arithmetic_step.group(2) %}
-        {% set value_template = '(' ~ init_select ~ ') ' ~ arithmetic_step.group(1) ~ ' {idx} * (' ~ step_sql ~ ')' %}
+        {% set value_template = '(' ~ init_select ~ ') + {idx} * (0 ' ~ arithmetic_step.group(1) ~ ' ' ~ step_sql ~ ')' %}
     {% elif interval_step %}
         {% set step_sql = interval_step.group(2) %}
         {% set value_template = interval_step.group(1) ~ '(' ~ init_select ~ ', INTERVAL {idx} * (' ~ step_sql ~ ') ' ~ interval_step.group(3) ~ ')' %}
@@ -261,7 +261,8 @@
             ~ "Try one of these: " ~ unquoted_col ~ " + 1, " ~ unquoted_col ~ " - 100, " ~ unquoted_col ~ " + payload.qty, "
             ~ "DATE_ADD(" ~ unquoted_col ~ ", INTERVAL 7 DAY), DATE_SUB(" ~ unquoted_col ~ ", INTERVAL 1 MONTH). "
             ~ "DATETIME_ADD and TIMESTAMP_ADD also work. "
-            ~ "Multiplying (" ~ unquoted_col ~ " * 2), or adding an amount that depends on " ~ unquoted_col ~ " itself, isn't supported."
+            ~ "Multiplying (" ~ unquoted_col ~ " * 2), or adding an amount that depends on " ~ unquoted_col ~ " itself, isn't supported. "
+            ~ "Put " ~ unquoted_col ~ " first, and write input columns as payload.<name> (" ~ unquoted_col ~ " + payload.qty, not payload.qty + " ~ unquoted_col ~ " or " ~ unquoted_col ~ " + qty)."
         ) %}
     {% endif %}
 

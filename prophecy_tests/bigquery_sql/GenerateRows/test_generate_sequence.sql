@@ -7,6 +7,7 @@
 --   business days: generation stops at the first failing value (Saturday 2024-01-06) and
 --                  does not resume on the following Monday, even though the bigquery__
 --                  adapter evaluates every offset up to max_rows
+--   n - (10) - (5): each step subtracts 15 (100, 85, ..., 10), not 5
 
 {% if execute %}
 {% set cases = [] %}
@@ -34,6 +35,14 @@ WITH generated AS (
 SELECT * FROM generated ORDER BY business_day
 {% endset %}
 {% do cases.append({"name": "business days stop at the first weekend day", "columns": ["business_day"], "expect": {"business_day": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH generated AS (
+    {{ prophecy_basics.GenerateRows([], '', '100', 'n >= 0', 'n - (10) - (5)', 'n', '100', 'recursive') }}
+)
+SELECT * FROM generated ORDER BY n
+{% endset %}
+{% do cases.append({"name": "subtracting two parenthesised amounts", "columns": ["n"], "expect": {"n": ["10", "25", "40", "55", "70", "85", "100"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
