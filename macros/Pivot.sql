@@ -921,7 +921,26 @@
         {%- set sql = sql ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
     {%- endif -%}
     {%- if row_codes | length > 0 and totals -%}
-        {%- set sql = sql ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
+        {#- Grand total last, the groups ascending by the Rows fields: hidden sort columns (the GROUPING flag, then
+            each Rows value as grouped, not the text the first one shows), ordered in an outer query that drops them,
+            so the output columns don't change. The first Rows output name shadows its input column, so the sort
+            keys can't be written in the ORDER BY of the grouped query itself (Databricks: GROUPING_COLUMN_MISMATCH). -#}
+        {%- set hidden = ['prophecy_pivot_total_'] -%}
+        {%- set keys = ['GROUPING(' ~ row_codes[0] ~ ') AS prophecy_pivot_total_'] -%}
+        {%- for c in row_codes -%}
+            {%- do hidden.append('prophecy_pivot_sort_' ~ loop.index ~ '_') -%}
+            {%- do keys.append(c ~ ' AS prophecy_pivot_sort_' ~ loop.index ~ '_') -%}
+        {%- endfor -%}
+        {%- set order_by = [] -%}
+        {%- for h in hidden -%}{%- do order_by.append(h ~ (' ASC NULLS LAST' if not loop.first else '')) -%}{%- endfor -%}
+        {%- set inner = 'SELECT ' ~ (projection + cells + keys) | join(', ') ~ ' FROM ' ~ from_sql -%}
+        {%- if filters_sql | length > 0 -%}
+            {%- set inner = inner ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
+        {%- endif -%}
+        {%- set inner = inner ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
+        {%- set drop = ' EXCLUDE (' if d in ['snowflake', 'duckdb'] else ' EXCEPT (' -%}
+        {%- set sql = 'SELECT *' ~ drop ~ hidden | join(', ') ~ ') FROM (' ~ inner ~ ') AS pivot_grouped ORDER BY '
+            ~ order_by | join(', ') -%}
     {%- elif row_codes | length > 0 -%}
         {%- set sql = sql ~ ' GROUP BY ' ~ row_codes | join(', ') -%}
     {%- endif -%}
