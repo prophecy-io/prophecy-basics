@@ -461,8 +461,10 @@ class Pivot(MacroSpec):
     # ------------------------------------------------------------------------------------------ code to visual
 
     @staticmethod
-    def _literal(raw, default):
-        """A macro argument's source text as a Python value: apply writes Python literals; JSON is read too."""
+    def _literal(raw, default, name: str = "argument"):
+        """A macro argument's source text as a Python value: apply writes Python literals; JSON is read too. A missing
+        or empty argument is the default; other text (e.g. var('p') inside it) raises ValueError, so the call is kept
+        as written (a generic macro gem) rather than read as empty."""
         if raw is None:
             return default
         if not isinstance(raw, str):
@@ -483,7 +485,8 @@ class Pivot(MacroSpec):
             return ast.literal_eval(re.sub(r"\btrue\b", "True", re.sub(r"\bfalse\b", "False",
                                                                      re.sub(r"\bnone\b|\bnull\b", "None", text))))
         except (ValueError, SyntaxError):
-            return default
+            pass
+        raise ValueError(f"Pivot can't read its '{name}' argument as written: {text}")
 
     @staticmethod
     def _pexpr(d) -> Optional[PExpr]:
@@ -543,18 +546,19 @@ class Pivot(MacroSpec):
 
     def loadProperties(self, properties: MacroProperties) -> PropertiesType:
         p = self.convertToParameterMap(properties.parameters)
-        schema = self._literal(p.get("schema"), [])
+        schema = self._literal(p.get("schema"), [], "schema")
         plain = {
-            "rows": self._literal(p.get("rows"), []),
-            "columns": self._literal(p.get("columns") if p.get("columns") is not None else p.get("pivotColumns"), []),
-            "values": self._literal(p.get("values"), []),
-            "filters": self._literal(p.get("filters"), []),
-            "separator": self._literal(p.get("separator"), ", "),
-            "output": self._literal(p.get("output"), {}),
+            "rows": self._literal(p.get("rows"), [], "rows"),
+            "columns": self._literal(p.get("columns") if p.get("columns") is not None else p.get("pivotColumns"), [],
+                                    "columns"),
+            "values": self._literal(p.get("values"), [], "values"),
+            "filters": self._literal(p.get("filters"), [], "filters"),
+            "separator": self._literal(p.get("separator"), ", ", "separator"),
+            "output": self._literal(p.get("output"), {}, "output"),
         }
         return self._properties_from(
             plain,
-            relation_name=list(self._literal(p.get("relation_name"), []) or []),
+            relation_name=list(self._literal(p.get("relation_name"), [], "relation_name") or []),
             schema=json.dumps(self._schema_fields(schema)) if schema else "",
             # the planner's relations belong to one build; a reopened gem starts without them
             _inputRelations=[],

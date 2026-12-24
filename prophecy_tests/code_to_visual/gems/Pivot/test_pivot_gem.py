@@ -310,3 +310,60 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+# ------------------------------------------------------------------------------------- code view edits it can't read
+
+def _two_named_values(gem):
+    """Rows channel, Columns region (all values), Values Sum of order_amount as amt and Sum of units as u; its
+    arguments as the gem writes them into the code."""
+    def e(text):
+        return {"expression": {"expression": text}}
+    props = gem._properties_from({
+        "rows": [e("channel")],
+        "columns": [{"column": e("region"), "valuesMode": "all", "values": []}],
+        "values": [{"calculation": "sum", "column": e("order_amount"), "alias": "amt"},
+                   {"calculation": "sum", "column": e("units"), "alias": "u"}],
+    }, relation_name=["in0"])
+    return props, gem.unloadProperties(props).parameters
+
+
+@pytest.mark.parametrize("argument, written, edited", [
+    # the reported case: one value's alias edited in code view to a Jinja expression
+    ("values", "'alias': 'amt'", "'alias': var('p')"),
+    ("rows", "'expression': 'channel'", "'expression': var('r')"),
+    ("output", "'emptyValue': ''", "'emptyValue': var('e')"),
+])
+def test_an_argument_it_cannot_read_is_refused_not_emptied(gem, argument, written, edited):
+    """loadProperties raises on an argument that isn't a literal, so Prophecy keeps the call as a generic macro (as
+    written) instead of reading it as empty and writing the gem's other settings out on the next edit."""
+    from prophecy.cb.sql.Component import BasicMacroProperties
+    _, params = _two_named_values(gem)
+    edited_params = []
+    for p in params:
+        if p.name == argument:
+            assert written in p.value, p.value
+            p = type(p)(p.name, p.value.replace(written, edited, 1))
+        edited_params.append(p)
+    with pytest.raises(ValueError) as refused:
+        gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                parameters=edited_params))
+    assert f"'{argument}'" in str(refused.value), str(refused.value)
+
+
+def test_readable_and_missing_arguments_still_load(gem):
+    """Only an unreadable argument is refused: what apply writes, Jinja true/false/none and a missing or empty
+    argument read as before."""
+    from prophecy.cb.sql.Component import BasicMacroProperties
+    props, params = _two_named_values(gem)
+    reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                       parameters=params))
+    assert [v.alias for v in reopened.values] == ["amt", "u"]
+    assert reopened.values == props.values and reopened.rows == props.rows
+    jinja = [type(p)(p.name, p.value.replace("True", "true")) if p.name == "output" else p for p in params]
+    assert gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                   parameters=jinja)).output == props.output
+    sparse = [type(p)(p.name, "") if p.name == "filters" else p for p in params if p.name != "separator"]
+    reopened = gem.loadProperties(BasicMacroProperties(macroName="Pivot", projectName="prophecy_basics",
+                                                       parameters=sparse))
+    assert reopened.filters == [] and reopened.separator == ", " and reopened.values == props.values
