@@ -143,6 +143,8 @@ impose_function_match as (
         column_name,
         function_name,
         case
+            when function_name = 'LEVENSHTEIN' AND column_value_1 = '' AND column_value_2 = '' then
+                100.0
             when function_name = 'LEVENSHTEIN' then
                 (1 - ( LEVENSHTEIN(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
             when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
@@ -292,6 +294,8 @@ impose_function_match as (
         column_name,
         function_name,
         case
+            when function_name = 'EDIT_DISTANCE' AND column_value_1 = '' AND column_value_2 = '' then
+                100.0
             when function_name = 'EDIT_DISTANCE' then
                 (1 - ( EDIT_DISTANCE(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
             when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then
@@ -440,6 +444,8 @@ impose_function_match as (
         column_name,
         function_name,
         case
+            when function_name = 'EDITDISTANCE' AND column_value_1 = '' AND column_value_2 = '' then
+                100.0
             when function_name = 'EDITDISTANCE' then
                 (1 - ( EDITDISTANCE(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
             when function_name = 'JAROWINKLER_SIMILARITY' then
@@ -587,6 +593,8 @@ impose_function_match as (
         column_name,
         function_name,
         case
+            when function_name = 'LEVENSHTEIN' AND column_value_1 = '' AND column_value_2 = '' then
+                100.0
             when function_name = 'LEVENSHTEIN' then
                 (1 - ( LEVENSHTEIN(column_value_1, column_value_2) / GREATEST(length(column_value_1), length(column_value_2)))) * 100
             when function_name = 'EXACT' AND (column_value_1 = REVERSE(column_value_2) AND column_value_2 = REVERSE(column_value_1)) then

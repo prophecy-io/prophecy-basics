@@ -492,7 +492,9 @@ class FuzzyMatch(MacroSpec):
             col("df0.function_name").alias("function_name")
         )
 
-        similarity: SubstituteDisabled = when(col("function_name") == "LEVENSHTEIN",
+        both_empty = (col("column_value_1") == "") & (col("column_value_2") == "")
+        similarity: SubstituteDisabled = when((col("function_name") == "LEVENSHTEIN") & both_empty, 100.0
+                                              ).when(col("function_name") == "LEVENSHTEIN",
                                               (1 - (levenshtein(col("column_value_1"), col("column_value_2")) /
                                                     greatest(length(col("column_value_1")), length(col("column_value_2"))))) * 100
                                               ).when(
