@@ -28,7 +28,10 @@ except ImportError:  # CBP older than 1.8.88.dev4
 #    redesign setting set, so the code never goes back to the positional form;
 #  - version 1 with any of DC_NEW_FIELDS set (gems saved from 18 Dec 2026, before the version existed): the named call;
 #  - version 1 otherwise: the original 19 positional arguments, exactly as before.
-# Moving from version 1 to 2 (migrateUp) keeps every setting: only the version and the generated code change.
+# validate and unloadProperties take the same gemVersion and follow the same rule.
+# Moving from version 1 to 2 (migrateUp) keeps every setting, but the output can change, on purpose: the named call
+# trims spaces after Numbers, Punctuation and Letters are removed, keeps a timestamp's type and offset, and recognises
+# more column types as text, number, date or timestamp.
 # escapeTextValue=true marks the named form, which is how loadProperties recognises it when the code is read back.
 
 # Empty-value modes. None (an old gem, or a setting never picked) means: what the original flag and value say.
@@ -530,7 +533,8 @@ class DataCleansing(MacroSpec):
         parts = text.split(".")
         return len(parts) <= 2 and all(p.isdigit() for p in parts)
 
-    def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
+    def validate(self, context: SqlContext, component: Component, gemVersion: int = 1) -> List[Diagnostic]:
+        # gemVersion: the saved version, as for apply (missing means 1), so the checks match the call apply writes
         diagnostics = super(DataCleansing, self).validate(context, component)
 
         if component.properties.columnNames and component.properties.schema:
@@ -577,7 +581,7 @@ class DataCleansing(MacroSpec):
             )
 
         # checks of the redesigned dialog, for gems that use its settings
-        if self._uses_named_form(props):
+        if self._uses_named_form(props, gemVersion):
             if props.textEmptyMode == "nullToCustom" and (props.replaceNullTextWith or "") == "":
                 diagnostics.append(Diagnostic("component.properties.replaceNullTextWith",
                                               "Enter the value that replaces NULL in text columns.",
@@ -665,7 +669,11 @@ class DataCleansing(MacroSpec):
         return False
 
     def migrateUp(self, properties: dict, fromVersion: int) -> dict:
-        """Version 1 to 2 keeps every setting: the redesign only added settings, unset (None) on a version 1 gem."""
+        """Version 1 to 2 keeps every setting: the redesign only added settings, unset (None) on a version 1 gem.
+
+        The output can change, on purpose: at version 2 the gem writes the named call, which trims spaces after
+        Numbers, Punctuation and Letters are removed, keeps a timestamp's type and offset, and recognises more column
+        types."""
         return dict(properties)
 
     def apply(self, props: DataCleansingProperties, gemVersion: int = 1) -> str:
@@ -870,9 +878,10 @@ class DataCleansing(MacroSpec):
         settings["excludedColumns"] = names("excludedColumns")
         return settings
 
-    def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
-        # Convert component's state to default macro property representation
-        if self._uses_named_form(properties):
+    def unloadProperties(self, properties: PropertiesType, gemVersion: int = 1) -> MacroProperties:
+        # Convert component's state to default macro property representation. gemVersion: the saved version, as for
+        # apply (missing means 1), so this fallback call has the same form as the code apply writes
+        if self._uses_named_form(properties, gemVersion):
             return BasicMacroProperties(
                 macroName=self.name,
                 projectName=self.projectName,
