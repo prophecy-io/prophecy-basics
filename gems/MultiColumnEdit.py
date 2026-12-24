@@ -4,7 +4,6 @@ import json
 
 import re
 from jinja2 import Environment, TemplateSyntaxError, nodes
-from prophecy.cb.server.base.ComponentBuilderBase import SubstituteDisabled
 from prophecy.cb.sql.MacroBuilderBase import *
 from prophecy.cb.ui.uispec import *
 from pyspark.sql import DataFrame, SparkSession
@@ -230,22 +229,24 @@ class MultiColumnEdit(MacroSpec):
     def onChange(
             self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+        return self._refresh_from_input(newState, context)
+
+    def _refresh_from_input(self, component: Component, context: SqlContext) -> Component:
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name,
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -389,22 +390,7 @@ class MultiColumnEdit(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._refresh_from_input(component, context)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         new_cols = []
@@ -420,12 +406,11 @@ class MultiColumnEdit(MacroSpec):
                 expression = expression_template.replace("column_value", "`" + col_name + "`").replace("column_name",
                                                                                                        "'" + col_name + "'")
                 if change_field_name_flag:
-                    if prefix_suffix == "Prefix":
+                    if prefix_suffix.lower() == "prefix":
                         add_cols.append(expr(expression).alias(prefix_suffix_value + col_name))
                     else:
                         add_cols.append(expr(expression).alias(col_name + prefix_suffix_value))
                     new_cols.append(col_name)
-                    pass
                 else:
                     new_cols.append(expr(expression).alias(col_name))
             else:
