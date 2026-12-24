@@ -138,8 +138,10 @@
         {% set output_col_alias = unquoted_col %}
     {% endif %}
 
+    {% set recursion_level_clause = ' max recursion level ' ~ (max_rows | int) if (max_rows | int) > 100 else '' %}
+
     {% if relation_tables %}
-        with recursive gen as (
+        with recursive gen{{ recursion_level_clause }} as (
             -- base case: one row per input record
             select
                 struct({{ alias }}.*) as payload,
@@ -169,7 +171,7 @@
         from gen
         where {{ condition_expr_sql }}
     {% else %}
-        with recursive gen as (
+        with recursive gen{{ recursion_level_clause }} as (
             select {{ init_select }} as {{ internal_col }}, 1 as _iter
             union all
             select
