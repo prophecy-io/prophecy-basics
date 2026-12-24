@@ -94,7 +94,13 @@
     
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
     {{ log("Computing record count from the table " ~ relation_name, info=True) }}
-    {%- set select_query = "SELECT COUNT(*) AS total_records FROM `" ~ (relation_list | join('`, `')) ~ "`" -%}
+    {%- set quoted_relations = [] -%}
+    {%- for relation in relation_list -%}
+        {%- set name = relation | string -%}
+        {%- do quoted_relations.append(name if name.startswith('`') else '`' ~ name ~ '`') -%}
+    {%- endfor -%}
+    {%- set from_clause = quoted_relations | join(', ') -%}
+    {%- set select_query = "SELECT COUNT(*) AS total_records FROM " ~ from_clause -%}
 
     {%- if count_method == "count_non_null_records" -%}
         {{ log("Computing non null records count from the table for each column", info=True) }}
@@ -104,7 +110,7 @@
             {%- do withColumn_clause.append("COUNT(" ~ quoted_column ~ ") AS " ~ prophecy_basics.quote_identifier(column ~ "_count")) -%}
         {% endfor %}
         {%- set arg_string = withColumn_clause | join(', ') -%}
-        {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
+        {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ from_clause -%}
 
     {%- elif count_method == "count_distinct_records" -%}
         {{ log("Computing distinct records count from the table for each column", info=True) }}
@@ -114,7 +120,7 @@
             {%- do withColumn_clause.append("COUNT(DISTINCT " ~ quoted_column ~ ") AS " ~ prophecy_basics.quote_identifier(column ~ "_distinct_count")) -%}
         {% endfor %}
         {%- set arg_string = withColumn_clause | join(', ') -%}
-        {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ (relation_list | join(', ')) -%}
+        {%- set select_query = "SELECT " ~ arg_string ~ " FROM " ~ from_clause -%}
     {%- endif -%}
 
     {{ log("final select query is -> ", info=True) }}
