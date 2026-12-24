@@ -117,7 +117,7 @@ class RunningTotal(MacroSpec):
                                 .bindProperty("groupByColumnNames")
                             )
                             .addElement(
-                                TitleElement("Order rows for calculation (optional)")
+                                TitleElement("Order rows for calculation (optional; required on BigQuery)")
                             )
                             .addElement(order_by_table.bindProperty("orderByColumns"))
                             .addElement(
@@ -128,7 +128,7 @@ class RunningTotal(MacroSpec):
                                         variant="warning",
                                         _children=[
                                             Markdown(
-                                                "**BigQuery:** BigQuery has no stable row identifier. Without **Order rows for calculation**, running total results will be non-deterministic."
+                                                "**BigQuery:** add at least one column under **Order rows for calculation**. BigQuery needs a row order to compute running totals."
                                             )
                                         ],
                                     )

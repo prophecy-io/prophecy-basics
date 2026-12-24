@@ -19,7 +19,7 @@
         explicit order is built.
 
   Adapter Support:
-    - default__, bigquery__ (frame only when ORDER BY present), snowflake__ (seq4() fallback), duckdb__
+    - default__, bigquery__ (ORDER BY required), snowflake__ (seq4() fallback), duckdb__
 
   Depends on schema parameter:
     No
@@ -158,8 +158,7 @@ from base
         orderByColumns= []
 ) -%}
 
-{# ⚠️ BigQuery: no stable row id — results are non-deterministic without orderByColumns #}
-{# ⚠️ BigQuery: ROWS frame clause only added when ORDER BY is present; BQ errors if frame is used without ORDER BY #}
+{# BigQuery has no row id to order by, so an explicit order is required #}
 
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 {%- set order_parts = [] -%}
@@ -185,18 +184,14 @@ from base
     {%- do quoted_group_columns.append(prophecy_basics.quote_identifier(column)) -%}
 {%- endfor -%}
 
+{%- if not has_order -%}
+    {{ exceptions.raise_compiler_error("RunningTotal on BigQuery needs at least one column in 'Order rows for calculation'. BigQuery cannot compute a running total without an order.") }}
+{%- endif -%}
+
 {%- if has_group -%}
-    {%- if has_order -%}
-        {%- set window_over = "PARTITION BY " ~ (quoted_group_columns | join(', ')) ~ " ORDER BY " ~ order_by_clause ~ " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" -%}
-    {%- else -%}
-        {%- set window_over = "PARTITION BY " ~ (quoted_group_columns | join(', ')) -%}
-    {%- endif -%}
+    {%- set window_over = "PARTITION BY " ~ (quoted_group_columns | join(', ')) ~ " ORDER BY " ~ order_by_clause ~ " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" -%}
 {%- else -%}
-    {%- if has_order -%}
-        {%- set window_over = "ORDER BY " ~ order_by_clause ~ " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" -%}
-    {%- else -%}
-        {%- set window_over = "" -%}
-    {%- endif -%}
+    {%- set window_over = "ORDER BY " ~ order_by_clause ~ " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW" -%}
 {%- endif -%}
 
 {%- set run_tot_select_parts = [] -%}
