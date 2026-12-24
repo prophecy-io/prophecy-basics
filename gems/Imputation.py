@@ -9,7 +9,15 @@ from prophecy.cb.ui.uispec import *
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.functions import *
 from pyspark.sql.types import *
-        
+
+NUMERIC_TYPES = frozenset({"byte", "short", "integer", "int", "long", "bigint", "smallint", "tinyint",
+                           "float", "double", "real", "decimal", "numeric", "number"})
+TEXT_TYPES = frozenset({"string", "varchar", "char", "text"})
+
+
+def _base_type(data_type: str) -> str:
+    return data_type.lower().split("(")[0].strip()
+
 
 class Imputation(MacroSpec):
     name: str = "Imputation"
@@ -120,6 +128,15 @@ class Imputation(MacroSpec):
             )
         )
 
+    @staticmethod
+    def _schema_columns(schema) -> dict:
+        try:
+            data = json.loads(schema) if schema else []
+        except Exception:
+            return {}
+        fields = data if isinstance(data, list) else data.get("fields", []) if isinstance(data, dict) else []
+        return {f["name"].lower(): (f["name"], str(f.get("dataType", ""))) for f in fields if isinstance(f, dict) and f.get("name")}
+
     def validate(self, context: SqlContext, component: Component) -> List[Diagnostic]:
         diagnostics = super(Imputation, self).validate(context, component)
         props = component.properties
@@ -142,23 +159,61 @@ class Imputation(MacroSpec):
                 )
             )
 
-        try:
-            schema_data = json.loads(props.schema) if props.schema else []
-        except Exception:
-            schema_data = []
-
-        fields_list = schema_data if isinstance(schema_data, list) else (schema_data.get("fields", []) if isinstance(schema_data, dict) else [])
-        if len(component.properties.columnNames) > 0 and fields_list:
-            schema_cols_lower = set(col.get("name", "").lower() for col in fields_list)
-            missing = [c for c in component.properties.columnNames if c.lower() not in schema_cols_lower]
+        selected = list(props.columnNames or [])
+        columns = self._schema_columns(props.schema)
+        if selected and not columns:
+            diagnostics.append(Diagnostic(
+                "component.properties.columnNames",
+                "Connect an input with known columns before choosing fields to impute.",
+                SeverityLevelEnum.Error,
+            ))
+        elif selected:
+            missing = [c for c in selected if c.lower() not in columns]
             if missing:
-                diagnostics.append(
-                    Diagnostic(
-                        "component.properties.columnNames",
-                        f"Selected columns {missing} are not present in input schema.",
+                diagnostics.append(Diagnostic(
+                    "component.properties.columnNames",
+                    f"Selected columns not found in the input: {', '.join(missing)}. "
+                    "Remove them or reconnect the input that has them.",
+                    SeverityLevelEnum.Error,
+                ))
+            found = [columns[c.lower()] for c in selected if c.lower() in columns]
+            for enabled, suffix, option, hint in (
+                (props.outputImputedAsSeparateField, "_ImputedValue", "outputImputedAsSeparateField", "the separate imputed field"),
+                (props.includeImputedIndicator, "_Indicator", "includeImputedIndicator", "the indicator column"),
+            ):
+                if not enabled:
+                    continue
+                clashes = [columns[(name + suffix).lower()][0] for name, _ in found if (name + suffix).lower() in columns]
+                if clashes:
+                    diagnostics.append(Diagnostic(
+                        f"component.properties.{option}",
+                        f"The input already has {'a column' if len(clashes) == 1 else 'columns'} named {', '.join(clashes)}, "
+                        f"which clash with {hint}. Rename the input column or turn this option off.",
                         SeverityLevelEnum.Error,
-                    )
-                )
+                    ))
+
+            text_selected = any(_base_type(dtype) in TEXT_TYPES for _, dtype in found)
+            for active, prop, value in (
+                (props.replaceIncomingType == "user", "incomingUserValue", props.incomingUserValue),
+                (props.replaceWithType == "user", "replaceWithUserValue", props.replaceWithUserValue),
+            ):
+                text = str(value or "").strip()
+                if active and text_selected and text and not text.startswith("'"):
+                    diagnostics.append(Diagnostic(
+                        f"component.properties.{prop}",
+                        "Text values need single quotes, for example 'N/A'.",
+                        SeverityLevelEnum.Warning,
+                    ))
+
+            if props.replaceWithType in ("average", "median"):
+                non_numeric = [n for n, dtype in found if _base_type(dtype) not in NUMERIC_TYPES]
+                if non_numeric:
+                    diagnostics.append(Diagnostic(
+                        "component.properties.replaceWithType",
+                        f"Average and median only work on numeric columns. Not numeric: {', '.join(non_numeric)}. "
+                        "Choose Mode or User specified value instead.",
+                        SeverityLevelEnum.Warning,
+                    ))
 
         return diagnostics
 
