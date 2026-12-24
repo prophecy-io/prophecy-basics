@@ -61,6 +61,10 @@ class DataEncoderDecoder(MacroSpec):
         # A schema is None or "" until the upstream schema has been inferred
         return schema is None or (isinstance(schema, str) and not schema.strip())
 
+    @staticmethod
+    def _is_blank(value) -> bool:
+        return value is None or not str(value).strip()
+
     def dialog(self) -> Dialog:
         aes_encrypt_condition = Condition().ifEqual(
             PropExpr("component.properties.enc_dec_method"), StringExpr("aes_encrypt")
@@ -517,7 +521,7 @@ class DataEncoderDecoder(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.column_names",
-                    f"Select atleast one column from the input port dataset dropdown",
+                    f"Select at least one column from the input port dataset dropdown",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -539,27 +543,58 @@ class DataEncoderDecoder(MacroSpec):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.column_names",
-                        f"Selected columns {missingKeyColumns} are not present in input schema.",
+                        f"Selected columns {', '.join(missingKeyColumns)} are not present in the input schema.",
                         SeverityLevelEnum.Error,
                     )
                 )
+        seen_columns = set()
+        for col in component.properties.column_names:
+            if col.lower() in seen_columns:
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.column_names",
+                        f"Column '{col}' is selected more than once.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+            seen_columns.add(col.lower())
         if component.properties.new_column_add_method == "prefix_suffix_substitute":
-            if component.properties.prefix_suffix_option is None:
+            prefix_suffix_option = component.properties.prefix_suffix_option
+            prefix_suffix_added = component.properties.prefix_suffix_added
+            if prefix_suffix_option not in ("Prefix", "Suffix"):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.prefix_suffix_option",
-                        f"Select atleast one option Prefix/Suffix for new column names",
+                        f"Select Prefix or Suffix for new column names",
                         SeverityLevelEnum.Error,
                     )
                 )
-            if component.properties.prefix_suffix_added is None:
+            if self._is_blank(prefix_suffix_added):
                 diagnostics.append(
                     Diagnostic(
-                        "component.properties.prefix_suffix_option",
+                        "component.properties.prefix_suffix_added",
                         f"Enter the prefix/suffix text to be added to new column",
                         SeverityLevelEnum.Error,
                     )
                 )
+            elif prefix_suffix_option in ("Prefix", "Suffix"):
+                existing_names = {name.lower() for name in schema_columns}
+                generated_names = set()
+                for col in component.properties.column_names:
+                    new_name = (
+                        prefix_suffix_added + col
+                        if prefix_suffix_option == "Prefix"
+                        else col + prefix_suffix_added
+                    )
+                    if new_name.lower() in existing_names or new_name.lower() in generated_names:
+                        diagnostics.append(
+                            Diagnostic(
+                                "component.properties.prefix_suffix_added",
+                                f"The prefix/suffix creates column '{new_name}', which already exists. Choose a different prefix/suffix.",
+                                SeverityLevelEnum.Error,
+                            )
+                        )
+                    generated_names.add(new_name.lower())
         if enc_dec_method == "":
             diagnostics.append(
                 Diagnostic(
@@ -570,7 +605,7 @@ class DataEncoderDecoder(MacroSpec):
             )
 
         if doing_aes_encryption is not None:
-            if aes_enc_dec_secretScope_key == "":
+            if self._is_blank(aes_enc_dec_secretScope_key):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretScope_key",
@@ -578,7 +613,7 @@ class DataEncoderDecoder(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if aes_enc_dec_secretKey_key == "":
+            if self._is_blank(aes_enc_dec_secretKey_key):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretKey_key",
@@ -587,7 +622,7 @@ class DataEncoderDecoder(MacroSpec):
                     )
                 )
 
-            if aes_enc_dec_secretScope_aad == "" and aes_enc_dec_secretKey_aad != "":
+            if self._is_blank(aes_enc_dec_secretScope_aad) and not self._is_blank(aes_enc_dec_secretKey_aad):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretScope_aad",
@@ -595,7 +630,7 @@ class DataEncoderDecoder(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if aes_enc_dec_secretScope_aad != "" and aes_enc_dec_secretKey_aad == "":
+            if not self._is_blank(aes_enc_dec_secretScope_aad) and self._is_blank(aes_enc_dec_secretKey_aad):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretKey_aad",
@@ -604,7 +639,7 @@ class DataEncoderDecoder(MacroSpec):
                     )
                 )
 
-            if aes_enc_dec_secretScope_iv == "" and aes_enc_dec_secretKey_iv != "":
+            if self._is_blank(aes_enc_dec_secretScope_iv) and not self._is_blank(aes_enc_dec_secretKey_iv):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretScope_iv",
@@ -612,11 +647,36 @@ class DataEncoderDecoder(MacroSpec):
                         SeverityLevelEnum.Error,
                     )
                 )
-            if aes_enc_dec_secretScope_iv != "" and aes_enc_dec_secretKey_iv == "":
+            if not self._is_blank(aes_enc_dec_secretScope_iv) and self._is_blank(aes_enc_dec_secretKey_iv):
                 diagnostics.append(
                     Diagnostic(
                         "component.properties.aes_enc_dec_secretKey_iv",
                         f"Secret Key for {'encryption' if doing_aes_encryption == True else 'decryption'} iv should not be empty",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+
+        if doing_aes_encryption:
+            aes_mode = component.properties.aes_enc_dec_mode
+            if aes_mode == "ECB" and not (
+                self._is_blank(aes_enc_dec_secretScope_iv)
+                and self._is_blank(aes_enc_dec_secretKey_iv)
+            ):
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.aes_enc_dec_secretScope_iv",
+                        "IV is not supported in ECB mode. Clear the IV or choose CBC or GCM.",
+                        SeverityLevelEnum.Error,
+                    )
+                )
+            if aes_mode != "GCM" and not (
+                self._is_blank(aes_enc_dec_secretScope_aad)
+                and self._is_blank(aes_enc_dec_secretKey_aad)
+            ):
+                diagnostics.append(
+                    Diagnostic(
+                        "component.properties.aes_enc_dec_secretScope_aad",
+                        "AAD is only supported in GCM mode. Clear the AAD or choose GCM.",
                         SeverityLevelEnum.Error,
                     )
                 )
