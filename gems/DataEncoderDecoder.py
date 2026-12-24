@@ -872,7 +872,7 @@ class DataEncoderDecoder(MacroSpec):
                 target = cname if new_column_add_method == "inplace_substitute" else (
                     f"{prefix_suffix_added}{cname}" if prefix_suffix_option == "Prefix" else f"{cname}{prefix_suffix_added}"
                 )
-                result_df = result_df.withColumn(target, hex(col(cname)))
+                result_df = result_df.withColumn(target, pyspark_hex(col(cname)))
 
         elif enc_dec_method == "unhex":
             for cname in column_names:
