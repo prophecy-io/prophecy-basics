@@ -108,7 +108,6 @@ WITH base AS (
     {% set col_type = col_type_map.get(col_name, 'string') %}
     {% set qcol = bt ~ col_name ~ bt %}
 
-    {# Change 2: proper literal quoting #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
         {% set user_lit = prophecy_basics.cast_timestamp_if_needed(replaceWithUserValue) %}
@@ -124,7 +123,6 @@ WITH base AS (
         {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
-    {# Change 4: aggregate expression with CAST for integer types #}
     {% if replaceWithType == 'average' %}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(AVG(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END) AS BIGINT)' %}
@@ -138,7 +136,6 @@ WITH base AS (
             {% set rep_expr = 'PERCENTILE_APPROX(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END, 0.5)' %}
         {% endif %}
     {% elif replaceWithType == 'mode' %}
-        {# Change 4: CAST mode select col for integer types; Change 5: deterministic tie-breaking #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set mode_select = 'CAST(' ~ qcol ~ ' AS BIGINT)' %}
         {% else %}
@@ -152,7 +149,7 @@ WITH base AS (
             ' ORDER BY COUNT(*) DESC, ' ~ qcol ~ ' ASC' ~
             ' LIMIT 1)' %}
     {% else %}
-        {# replaceWithType == 'user'; Change 4: CAST for integer types #}
+        {# replaceWithType == 'user' #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(' ~ user_lit ~ ' AS BIGINT)' %}
         {% else %}
@@ -169,14 +166,13 @@ WITH base AS (
     )
 {% endfor %}
 
-{# ── Final SELECT — flat list approach (Change 7) ── #}
+{# ── Final SELECT — flat list approach ── #}
 {% set select_cols = [] %}
 {% for c in schema %}
     {% set col_name = c.name %}
     {% set col_type = col_type_map.get(col_name, '') %}
     {% set quoted_col = bt ~ col_name ~ bt %}
 
-    {# Change 2: quoting for is_imputed_cond in final SELECT #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
     {% else %}
@@ -198,7 +194,6 @@ WITH base AS (
         {% set quoted_imputed_col = bt ~ col_name ~ '_ImputedValue' ~ bt %}
         {% set quoted_indicator_col = bt ~ col_name ~ '_Indicator' ~ bt %}
 
-        {# Change 6: inline scalar subqueries, no stats CTE reference #}
         {% if replaceIncomingType == 'null_val' %}
             {% set is_imputed_cond = qcol ~ ' IS NULL' %}
             {% set replace_expr = 'COALESCE(' ~ qcol ~ ', (SELECT rep_val FROM stat_' ~ ns.impute_idx ~ '))' %}
@@ -266,7 +261,6 @@ WITH base AS (
     {% set col_type = col_type_map[col_name] %}
     {% set qcol = prophecy_basics.quote_identifier(col_name) %}
 
-    {# Change 2: proper literal quoting #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
         {% set user_lit = prophecy_basics.cast_timestamp_if_needed(replaceWithUserValue) %}
@@ -282,7 +276,6 @@ WITH base AS (
         {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' <> ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
-    {# Change 4: aggregate expression with CAST for integer types #}
     {# DuckDB keeps MODE() and MEDIAN() as native aggregates (no subquery / ORDER BY tie-break) #}
     {% if replaceWithType == 'average' %}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
@@ -303,7 +296,7 @@ WITH base AS (
             {% set rep_expr = 'MODE(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END)' %}
         {% endif %}
     {% else %}
-        {# replaceWithType == 'user'; Change 4: CAST for integer types #}
+        {# replaceWithType == 'user' #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(' ~ user_lit ~ ' AS BIGINT)' %}
         {% else %}
@@ -320,14 +313,13 @@ WITH base AS (
     )
 {% endfor %}
 
-{# ── Final SELECT — flat list approach (Change 7) ── #}
+{# ── Final SELECT — flat list approach ── #}
 {% set select_cols = [] %}
 {% for c in schema %}
     {% set col_name = c.name %}
     {% set col_type = col_type_map.get(col_name, '') %}
     {% set quoted_col = prophecy_basics.quote_identifier(col_name) %}
 
-    {# Change 2: quoting for is_imputed_cond in final SELECT #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
     {% else %}
@@ -349,7 +341,6 @@ WITH base AS (
         {% set quoted_imputed_col = prophecy_basics.quote_identifier(col_name ~ '_ImputedValue') %}
         {% set quoted_indicator_col = prophecy_basics.quote_identifier(col_name ~ '_Indicator') %}
 
-        {# Change 6: inline scalar subqueries, no stats CTE reference #}
         {# DuckDB keeps <> in is_imputed_cond filter #}
         {% if replaceIncomingType == 'null_val' %}
             {% set is_imputed_cond = qcol ~ ' IS NULL' %}
@@ -419,7 +410,6 @@ WITH base AS (
     {% set col_type = col_type_map[col_name] %}
     {% set qcol = bt ~ col_name ~ bt %}
 
-    {# Change 2: proper literal quoting #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
         {% set user_lit = prophecy_basics.cast_timestamp_if_needed(replaceWithUserValue) %}
@@ -434,7 +424,6 @@ WITH base AS (
         {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
-    {# Change 4: aggregate expression with CAST for integer types #}
     {% if replaceWithType == 'average' %}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(AVG(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END) AS BIGINT)' %}
@@ -448,7 +437,6 @@ WITH base AS (
             {% set rep_expr = 'APPROX_QUANTILES(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END, 100)[OFFSET(50)]' %}
         {% endif %}
     {% elif replaceWithType == 'mode' %}
-        {# Change 4: CAST mode select col for integer types; Change 5: deterministic tie-breaking #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set mode_select = 'CAST(' ~ qcol ~ ' AS BIGINT)' %}
         {% else %}
@@ -462,7 +450,7 @@ WITH base AS (
             ' ORDER BY COUNT(*) DESC, ' ~ qcol ~ ' ASC' ~
             ' LIMIT 1)' %}
     {% else %}
-        {# replaceWithType == 'user'; Change 4: CAST for integer types #}
+        {# replaceWithType == 'user' #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(' ~ user_lit ~ ' AS BIGINT)' %}
         {% else %}
@@ -479,14 +467,13 @@ WITH base AS (
     )
 {% endfor %}
 
-{# ── Final SELECT — flat list approach (Change 7) ── #}
+{# ── Final SELECT — flat list approach ── #}
 {% set select_cols = [] %}
 {% for c in schema %}
     {% set col_name = c.name %}
     {% set col_type = col_type_map.get(col_name, '') %}
     {% set quoted_col = bt ~ col_name ~ bt %}
 
-    {# Change 2: quoting for is_imputed_cond in final SELECT #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
     {% else %}
@@ -508,7 +495,6 @@ WITH base AS (
         {% set quoted_imputed_col = bt ~ col_name ~ '_ImputedValue' ~ bt %}
         {% set quoted_indicator_col = bt ~ col_name ~ '_Indicator' ~ bt %}
 
-        {# Change 6: inline scalar subqueries, no stats CTE reference #}
         {% if replaceIncomingType == 'null_val' %}
             {% set is_imputed_cond = qcol ~ ' IS NULL' %}
             {% set replace_expr = 'COALESCE(' ~ qcol ~ ', (SELECT rep_val FROM stat_' ~ ns.impute_idx ~ '))' %}
@@ -577,7 +563,6 @@ WITH base AS (
     {% set col_type = col_type_map[col_name] %}
     {% set qcol = prophecy_basics.quote_identifier(col_name) %}
 
-    {# Change 2: proper literal quoting #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
         {% set user_lit = prophecy_basics.cast_timestamp_if_needed(replaceWithUserValue) %}
@@ -592,7 +577,6 @@ WITH base AS (
         {% set filter_agg = '(' ~ qcol ~ ' IS NULL OR ' ~ qcol ~ ' != ' ~ incoming_lit ~ ')' %}
     {% endif %}
 
-    {# Change 4: aggregate expression with CAST for integer types #}
     {# Snowflake keeps MEDIAN() as a native aggregate #}
     {% if replaceWithType == 'average' %}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
@@ -607,7 +591,6 @@ WITH base AS (
             {% set rep_expr = 'MEDIAN(CASE WHEN ' ~ filter_agg ~ ' THEN ' ~ qcol ~ ' END)' %}
         {% endif %}
     {% elif replaceWithType == 'mode' %}
-        {# Change 4: CAST mode select col for integer types; Change 5: deterministic tie-breaking #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set mode_select = 'CAST(' ~ qcol ~ ' AS BIGINT)' %}
         {% else %}
@@ -621,7 +604,7 @@ WITH base AS (
             ' ORDER BY COUNT(*) DESC, ' ~ qcol ~ ' ASC' ~
             ' LIMIT 1)' %}
     {% else %}
-        {# replaceWithType == 'user'; Change 4: CAST for integer types #}
+        {# replaceWithType == 'user' #}
         {% if prophecy_basics.is_integer_type(col_type) == 'true' %}
             {% set rep_expr = 'CAST(' ~ user_lit ~ ' AS BIGINT)' %}
         {% else %}
@@ -638,14 +621,13 @@ WITH base AS (
     )
 {% endfor %}
 
-{# ── Final SELECT — flat list approach (Change 7) ── #}
+{# ── Final SELECT — flat list approach ── #}
 {% set select_cols = [] %}
 {% for c in schema %}
     {% set col_name = c.name %}
     {% set col_type = col_type_map.get(col_name, '') %}
     {% set quoted_col = prophecy_basics.quote_identifier(col_name) %}
 
-    {# Change 2: quoting for is_imputed_cond in final SELECT #}
     {% if prophecy_basics.is_string_type(col_type) == 'true' %}
         {% set incoming_lit = prophecy_basics.cast_timestamp_if_needed(incomingUserValue) %}
     {% else %}
@@ -667,7 +649,6 @@ WITH base AS (
         {% set quoted_imputed_col = prophecy_basics.quote_identifier(col_name ~ '_ImputedValue') %}
         {% set quoted_indicator_col = prophecy_basics.quote_identifier(col_name ~ '_Indicator') %}
 
-        {# Change 6: inline scalar subqueries, no stats CTE reference #}
         {% if replaceIncomingType == 'null_val' %}
             {% set is_imputed_cond = qcol ~ ' IS NULL' %}
             {% set replace_expr = 'COALESCE(' ~ qcol ~ ', (SELECT rep_val FROM stat_' ~ ns.impute_idx ~ '))' %}

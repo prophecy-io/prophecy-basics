@@ -165,8 +165,11 @@ class Imputation(MacroSpec):
     def onChange(
         self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
+        return self._with_input_schema(newState, context)
+
+    def _with_input_schema(self, component: Component, context: SqlContext) -> Component:
         try:
-            _raw = newState.ports.inputs[0].schema
+            _raw = component.ports.inputs[0].schema
             schema = json.loads(_raw) if isinstance(_raw, str) else (_raw or {})
         except Exception:
             schema = {"fields": []}
@@ -174,13 +177,13 @@ class Imputation(MacroSpec):
             {"name": f.get("name"), "dataType": f.get("dataType", {}).get("type", "string")}
             for f in schema.get("fields", [])
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name,
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -301,22 +304,7 @@ class Imputation(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        try:
-            _raw = component.ports.inputs[0].schema
-            schema = json.loads(_raw) if isinstance(_raw, str) else (_raw or {})
-        except Exception:
-            schema = {"fields": []}
-        fields_array = [
-            {"name": f.get("name"), "dataType": f.get("dataType", {}).get("type", "string")}
-            for f in schema.get("fields", [])
-        ]
-        relation_name = self.get_relation_names(component, context)
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._with_input_schema(component, context)
 
     def _parse_user_value(self, s: str):
         try:
