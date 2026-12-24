@@ -259,6 +259,15 @@
     {{ return(none) }}
 {%- endmacro %}
 
+{# Whether the grand-total sort leaves a Rows column out: BigQuery groups by a STRUCT or an ARRAY but can't order by
+   one ("ORDER BY does not support expressions of type STRUCT<...>"). Known only from the schema: a Rows expression
+   (no schema entry) is kept as a sort key. #}
+{% macro pivot_unsortable(d, schema, column) -%}
+    {%- if d != 'bigquery' -%}{{ return(false) }}{%- endif -%}
+    {%- set t = prophecy_basics.pivot_data_type(prophecy_basics.pivot_field(schema, column)) -%}
+    {{ return(t.startswith('struct') or t.startswith('record') or t.startswith('array')) }}
+{%- endmacro %}
+
 {% macro pivot_is_number(t) -%}
     {{ return(modules.re.fullmatch('-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?', t) is not none) }}
 {%- endmacro %}
@@ -943,8 +952,11 @@
         {%- set hidden = [prefix.value ~ 'total'] -%}
         {%- set keys = ['GROUPING(' ~ row_codes[0] ~ ') AS ' ~ prefix.value ~ 'total'] -%}
         {%- for c in row_codes -%}
-            {%- do hidden.append(prefix.value ~ 'row_' ~ loop.index) -%}
-            {%- do keys.append(c ~ ' AS ' ~ prefix.value ~ 'row_' ~ loop.index) -%}
+            {#- on BigQuery a STRUCT or ARRAY Rows column is grouped but not sorted (see pivot_unsortable) -#}
+            {%- if not prophecy_basics.pivot_unsortable(d, schema, c) -%}
+                {%- do hidden.append(prefix.value ~ 'row_' ~ loop.index) -%}
+                {%- do keys.append(c ~ ' AS ' ~ prefix.value ~ 'row_' ~ loop.index) -%}
+            {%- endif -%}
         {%- endfor -%}
         {%- set sql = 'SELECT ' ~ (projection + cells + keys) | join(', ') ~ ' FROM ' ~ from_sql -%}
         {%- if filters_sql | length > 0 -%}
