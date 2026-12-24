@@ -15,10 +15,13 @@
 
   {% if truncate_mode %}
 
+    {#- Before the truncate, so that a table the model no longer fits keeps its rows. -#}
+    {%- set insert_columns = prophecy_basics.truncate_insert_columns(existing_relation, sql) -%}
+
     {%- do prophecy_basics.prophecy_truncate_relation(existing_relation) -%}
 
     {% call statement('main') -%}
-      insert into {{ target_relation }}
+      insert into {{ target_relation }} ({{ insert_columns | join(', ') }})
       {{ sql }}
     {%- endcall %}
 
@@ -48,6 +51,56 @@
   {{ return({'relations': [target_relation]}) }}
 
 {% endmaterialization %}
+
+
+{#- The table's columns the model's values go to, quoted, in the order the model returns them.
+    Without this list the warehouse fills the table by position, and values land in the wrong columns once the
+    model's columns are renamed, moved, or added and removed. A model and a table with different columns are
+    refused: a value with no column would be lost, and a column with no value would be emptied. -#}
+{% macro truncate_insert_columns(relation, sql) %}
+  {%- set table_columns = adapter.get_columns_in_relation(relation) | map(attribute='name') | list -%}
+  {%- set by_lower_name = {} -%}
+  {%- for name in table_columns -%}
+    {%- do by_lower_name.setdefault(name | lower, []).append(name) -%}
+  {%- endfor -%}
+
+  {#- The exact name first: only Snowflake can hold two columns that differ in letter case. -#}
+  {%- set matched = [] -%}
+  {%- set not_in_table = [] -%}
+  {%- for name in get_columns_in_query(sql) -%}
+    {%- set candidates = by_lower_name.get(name | lower, []) -%}
+    {%- set match = name if name in candidates else (candidates[0] if candidates | length == 1 else none) -%}
+    {%- if match is none or match in matched -%}
+      {%- do not_in_table.append(name) -%}
+    {%- else -%}
+      {%- do matched.append(match) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set not_in_model = table_columns | reject('in', matched) | list -%}
+
+  {%- if not_in_table or not_in_model -%}
+    {%- set differences = [] -%}
+    {%- if not_in_table -%}
+      {%- do differences.append('Returned by the model but not in the table: ' ~ not_in_table | join(', ') ~ '.') -%}
+    {%- endif -%}
+    {%- if not_in_model -%}
+      {%- do differences.append('In the table but not returned by the model: ' ~ not_in_model | join(', ') ~ '.') -%}
+    {%- endif -%}
+    {%- do exceptions.raise_compiler_error(
+      'Truncate and insert into ' ~ relation ~ ' stopped, because the model and the table have different columns. '
+      ~ differences | join(' ')
+      ~ ' The table was not changed. Make the columns match, or rebuild the table once with write mode overwrite or a full refresh.'
+    ) -%}
+  {%- endif -%}
+
+  {#- Not every adapter escapes a quote character inside a name. -#}
+  {%- set quoted = [] -%}
+  {%- for name in matched -%}
+    {%- set quotes = adapter.quote('') -%}
+    {%- do quoted.append(quotes[0] ~ name | replace(quotes[0], quotes) ~ quotes[0]) -%}
+  {%- endfor -%}
+  {{ return(quoted) }}
+{% endmacro %}
 
 
 {% macro prophecy_truncate_relation(relation) %}
