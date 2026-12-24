@@ -100,6 +100,25 @@
     {%- endif -%}
 {%- endmacro %}
 
+{# A Columns value as written, spaces included: "Boston " is a different value from "Boston", so unlike pivot_txt
+   it isn't trimmed. #}
+{% macro pivot_value_txt(e) -%}
+    {%- if e is none -%}
+        {{ return('') }}
+    {%- elif e is mapping -%}
+        {%- set inner = e.get('expression') -%}
+        {%- if inner is mapping -%}
+            {{ return((inner.get('expression') or '') ~ '') }}
+        {%- elif inner is none -%}
+            {{ return('') }}
+        {%- else -%}
+            {{ return(inner ~ '') }}
+        {%- endif -%}
+    {%- else -%}
+        {{ return(e ~ '') }}
+    {%- endif -%}
+{%- endmacro %}
+
 {# An expression map's alias when it has one, else none. #}
 {% macro pivot_alias(e) -%}
     {%- if e is mapping and e.get('alias') is not none and (e.get('alias') ~ '') | trim != '' -%}
@@ -561,7 +580,7 @@
     {%- set kind = prophecy_basics.pivot_kind(schema, pivot_code) -%}
     {%- set lits = [] -%}
     {%- for pv in pc.get('values') -%}
-        {%- set raw = prophecy_basics.pivot_txt(pv) -%}
+        {%- set raw = prophecy_basics.pivot_value_txt(pv) -%}
         {#- dates and timestamps as the old gem wrote them: a string the warehouse compares with the column -#}
         {%- set lit = prophecy_basics.pivot_literal(d, 'text' if kind in ['date', 'timestamp', 'datetime'] else kind, raw) -%}
         {%- set a = prophecy_basics.pivot_alias(pv) -%}
@@ -803,7 +822,7 @@
         {%- set expanded = [] -%}
         {%- for combo in ns.combos -%}
             {%- for pv in pc.get('values') -%}
-                {%- set raw = prophecy_basics.pivot_txt(pv) -%}
+                {%- set raw = prophecy_basics.pivot_value_txt(pv) -%}
                 {%- set lit = prophecy_basics.pivot_literal(d, kinds[i], raw) -%}
                 {%- if d == 'snowflake' and native_names and kinds[i] == 'date' -%}
                     {%- set label = "TO_DATE('" ~ raw ~ "')" -%}
@@ -848,7 +867,7 @@
             {%- else -%}
                 {%- set lits = [] -%}
                 {%- for pv in columns[i].get('values') -%}
-                    {%- do lits.append(prophecy_basics.pivot_literal(d, kinds[i], prophecy_basics.pivot_txt(pv))) -%}
+                    {%- do lits.append(prophecy_basics.pivot_literal(d, kinds[i], prophecy_basics.pivot_value_txt(pv))) -%}
                 {%- endfor -%}
                 {%- do parts.append(prophecy_basics.pivot_target(codes[i]) ~ ' IN (' ~ lits | join(', ') ~ ')') -%}
             {%- endif -%}
