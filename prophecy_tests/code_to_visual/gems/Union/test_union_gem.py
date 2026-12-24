@@ -733,3 +733,31 @@ def test_migrated_properties_are_the_gems_properties(gem, mod):
         props = gem.migrateFrom(component, properties, [])["properties"]
         assert set(props) <= names and "_oldMacroProperties" not in props, component
         assert gem.apply(mod.Union.UnionProperties(**props)).startswith("{{ prophecy_basics.Union("), component
+
+
+def test_by_position_never_repeats_an_output_name(mod):
+    """A wider later input brings a name an earlier position has: same rule as the frontend's Reset by
+    position, <name>_<position>."""
+    lined_up = mod._by_position([["id", "name", "city"], ["name", "city", "country", "id"]], mod.KEEP_ALL)
+    assert [n for n, _ in lined_up] == ["id", "name", "city", "id_4"]
+    assert lined_up[3][1] == {1: "id"}
+    lined_up = mod._by_position([["id", "id_3"], ["a", "b", "ID", "x", "id_3"]], mod.KEEP_ALL)
+    assert [n for n, _ in lined_up] == ["id", "id_3", "ID_3_2", "x", "id_3_5"]
+
+
+def test_switching_from_position_seeds_unique_output_names(gem, mod):
+    U = mod.Union.UnionProperties
+    wide = [("in0", "A", ["id", "name", "city"]), ("in1", "B", ["name", "city", "country", "id"])]
+    old = U(columnMatch="position", keepColumns="all")
+    p = changed(gem, mod, wide, old, dataclasses.replace(old, columnMatch="manual"))
+    assert [r.output for r in p.columnMapping] == ["id", "name", "city", "id_4"]
+
+
+def test_validate_source_column_against_by_position_output_names(gem, mod):
+    U = mod.Union.UnionProperties
+    wide = [("in0", "A", ["id", "name", "city"]), ("in1", "B", ["name", "city", "country", "id"])]
+    props = U(columnMatch="position", addSourceColumn=True, sourceColumnName="id_4")
+    comp, context = component(gem, mod, wide, props)
+    comp = gem.onChange(context, comp, comp)
+    messages = [d.message for d in gem.validate(context, comp)]
+    assert any("named id_4" in m for m in messages)

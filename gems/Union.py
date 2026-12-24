@@ -253,14 +253,22 @@ def _by_name(columns_in_order: List[List[str]], keep: str):
 
 def _by_position(columns_in_order: List[List[str]], keep: str):
     """Output columns of By position: [(output name, {input index: its column})]; a position's name comes from the
-    first input that has it; All pads to the widest input, Only common truncates to the narrowest."""
+    first input that has it, and a name an earlier position already has (case-insensitively) becomes <name>_<position>;
+    All pads to the widest input, Only common truncates to the narrowest."""
     widths = [len(c) for c in columns_in_order]
     if not widths:
         return []
     width = min(widths) if keep == KEEP_COMMON else max(widths)
-    result = []
+    result, used = [], set()
     for k in range(width):
         name = next(cols[k] for cols in columns_in_order if len(cols) > k)
+        if name.lower() in used:
+            base = candidate = f"{name}_{k + 1}"
+            n = 2
+            while candidate.lower() in used:
+                candidate, n = f"{base}_{n}", n + 1
+            name = candidate
+        used.add(name.lower())
         result.append((name, {i: cols[k] for i, cols in enumerate(columns_in_order) if len(cols) > k}))
     return result
 
@@ -622,6 +630,10 @@ class Union(MacroSpec):
             else:
                 if match == MATCH_MANUAL:
                     taken = [_row_output(r) or "" for r in props.columnMapping or []]
+                elif match == MATCH_POSITION:
+                    # the output names, which can be <name>_<position> where a wider input repeats a name
+                    taken = [c for s in order for c in columns.get(s, [])] + \
+                        [n for n, _ in _by_position([columns[s] for s in order if columns.get(s)], KEEP_ALL)]
                 else:
                     taken = [c for s in order for c in columns.get(s, [])]
                 if source.strip().lower() in [t.lower() for t in taken]:
