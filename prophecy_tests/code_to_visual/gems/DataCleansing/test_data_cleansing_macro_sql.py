@@ -168,6 +168,32 @@ def test_time_alone_is_not_a_timestamp():
     assert column_expr("duckdb", render("duckdb", call, runtime=False), "t") == '"t"'
 
 
+# BigQuery refuses a parameterized type in a CAST ("Parameterized types are not allowed in CAST expressions"): the gem's
+# schema can carry one (BigNumeric(38, 18) from a Postgres source, Decimal(38, 18), String(10)), in either call form.
+BQ_SCHEMA = ('[{"name": "amount", "dataType": "BigNumeric(38, 18)"}, {"name": "n", "dataType": "Numeric(38, 9)"}, '
+             '{"name": "d", "dataType": "Decimal(38, 18)"}, {"name": "big", "dataType": "Decimal(76, 38)"}, '
+             '{"name": "s", "dataType": "String(10)"}, {"name": "dec", "dataType": "numeric"}]')
+BQ_CASTS = {"amount": "BIGNUMERIC", "n": "NUMERIC", "d": "BIGNUMERIC", "big": "BIGNUMERIC", "s": "STRING",
+            "dec": "numeric"}
+
+
+@pytest.mark.parametrize("form", ["positional", "named"])
+def test_bigquery_casts_without_type_parameters(form):
+    names = str(list(BQ_CASTS))
+    if form == "positional":
+        call = ("{{ prophecy_basics.DataCleansing(['in0'], " + BQ_SCHEMA + ", 'keepOriginal', " + names +
+                ", false, 'NA', true, 0, true) }}")
+    else:
+        call = ("{{ prophecy_basics.DataCleansing(relation_name=['in0'], schema=" + repr(BQ_SCHEMA) +
+                ", modifyCase='keepOriginal', columnNames=" + names + ", trimWhiteSpace=true, escapeTextValue=true, "
+                "numberEmptyMode='nullToZero') }}")
+    sql = flat(Renderer("bigquery").render(call))
+    for name, cast in BQ_CASTS.items():
+        expr = column_expr("bigquery", sql, name)
+        inner = f"TRIM(`{name}`)" if name == "s" else f"COALESCE(`{name}`, 0)"
+        assert expr == f"CAST({inner} AS {cast}) AS `{name}`", sql
+
+
 # ------------------------------------------------------------------------------------------ a new gem
 
 pytest.importorskip("prophecy")
