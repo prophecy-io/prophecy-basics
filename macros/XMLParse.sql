@@ -13,7 +13,7 @@
     - sampleRecord, sampleSchema: XML sample or schema string for Spark from_xml.
 
   Adapter Support:
-    - default__ (from_xml), snowflake__ (PARSE_XML), duckdb__ (pass-through SELECT *)
+    - default__ (from_xml), snowflake__ (PARSE_XML); duckdb__ and bigquery__ raise a compile error
 
   Depends on schema parameter:
     No
@@ -119,7 +119,17 @@
     parsingMethod,
     sampleRecord,
     sampleSchema) -%}
-    {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
-    {# Simple XML parsing implementation for DuckDB - returns original data #}
-    SELECT * FROM {{ relation_list | join(', ') }}
+    {% if execute %}
+    {{ exceptions.raise_compiler_error("XMLParse is not supported on DuckDB. It runs on Databricks and Snowflake.") }}
+    {% endif %}
+{%- endmacro -%}
+
+{%- macro bigquery__XMLParse(relation_name,
+    columnName,
+    parsingMethod,
+    sampleRecord,
+    sampleSchema) -%}
+    {% if execute %}
+    {{ exceptions.raise_compiler_error("XMLParse is not supported on BigQuery. It runs on Databricks and Snowflake.") }}
+    {% endif %}
 {%- endmacro -%}
