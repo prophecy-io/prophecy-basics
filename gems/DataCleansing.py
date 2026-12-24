@@ -66,6 +66,13 @@ else:
     DC_SPLIT_INPUT = None
 
 
+def dc_number_text(value) -> str:
+    """The replacement number as written in the macro call: a whole number keeps its integer form (0, not 0.0)."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def dc_effective_text_mode(props) -> str:
     mode = getattr(props, "textEmptyMode", None)
     if mode:
@@ -135,7 +142,8 @@ class DataCleansing(MacroSpec):
         replaceNullTextFields: bool = False
         replaceNullTextWith: str = "NA"
         replaceNullForNumericFields: bool = False
-        replaceNullNumericWith: int = 0
+        # float, not int: Number columns include Decimal and Double columns, so the dialog accepts e.g. 2.5
+        replaceNullNumericWith: float = 0
         trimWhiteSpace: bool = False
         removeTabsLineBreaksAndDuplicateWhitespace: bool = False
         allWhiteSpace: bool = False
@@ -692,7 +700,7 @@ class DataCleansing(MacroSpec):
             str(props.replaceNullTextFields).lower(),
             safe_str(props.replaceNullTextWith),
             str(props.replaceNullForNumericFields).lower(),
-            str(props.replaceNullNumericWith),
+            dc_number_text(props.replaceNullNumericWith),
             str(props.trimWhiteSpace).lower(),
             str(props.removeTabsLineBreaksAndDuplicateWhitespace).lower(),
             str(props.allWhiteSpace).lower(),
@@ -727,7 +735,7 @@ class DataCleansing(MacroSpec):
             ("replaceNullTextFields", str(props.replaceNullTextFields).lower()),
             ("replaceNullTextWith", q(props.replaceNullTextWith)),
             ("replaceNullForNumericFields", str(props.replaceNullForNumericFields).lower()),
-            ("replaceNullNumericWith", str(props.replaceNullNumericWith)),
+            ("replaceNullNumericWith", dc_number_text(props.replaceNullNumericWith)),
             ("trimWhiteSpace", str(props.trimWhiteSpace).lower()),
             ("removeTabsLineBreaksAndDuplicateWhitespace",
              str(props.removeTabsLineBreaksAndDuplicateWhitespace).lower()),
@@ -897,7 +905,7 @@ class DataCleansing(MacroSpec):
                     str(properties.replaceNullForNumericFields).lower(),
                 ),
                 MacroParameter(
-                    "replaceNullNumericWith", str(properties.replaceNullNumericWith)
+                    "replaceNullNumericWith", dc_number_text(properties.replaceNullNumericWith)
                 ),
                 MacroParameter(
                     "trimWhiteSpace", str(properties.trimWhiteSpace).lower()
