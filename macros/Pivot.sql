@@ -738,7 +738,8 @@
         {%- endfor -%}
     {%- endif -%}
 
-    {#- filters, written as literals of each column's type -#}
+    {#- filters, written as literals of each column's type; a filter with no value picked yet keeps every row
+        (no `IN ()`, which the warehouses reject or read as "no row") -#}
     {%- set filters_sql = [] -%}
     {%- for f in filters -%}
         {%- set column = prophecy_basics.pivot_txt(f.get('column')) -%}
@@ -747,7 +748,9 @@
         {%- for raw in (f.get('values') or []) -%}
             {%- do lits.append(prophecy_basics.pivot_literal(d, kind, raw)) -%}
         {%- endfor -%}
-        {%- do filters_sql.append(prophecy_basics.pivot_target(column) ~ ' IN (' ~ lits | join(', ') ~ ')') -%}
+        {%- if lits | length > 0 -%}
+            {%- do filters_sql.append(prophecy_basics.pivot_target(column) ~ ' IN (' ~ lits | join(', ') ~ ')') -%}
+        {%- endif -%}
     {%- endfor -%}
 
     {#- the values of each Columns field: fixed, or read when the model runs ("All values" fields loop outermost) -#}
