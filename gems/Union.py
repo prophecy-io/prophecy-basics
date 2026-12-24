@@ -490,9 +490,12 @@ class Union(MacroSpec):
                 for name, sources in lined_up]
 
     @staticmethod
-    def _sync_ports(props) -> "Union.UnionProperties":
+    def _sync_ports(props, columns_before: Optional[Dict[str, List[str]]] = None) -> "Union.UnionProperties":
         """Keeps the stacking order and the mapping in step with the ports: known slugs kept, new ports appended,
-        deleted ones dropped."""
+        deleted ones dropped. In Manually, an input that is new to the mapping, or whose columns just became known
+        (a source connected to a new port) while all its cells are still empty, is filled by name: each output
+        column takes the input's column of the same name (case-insensitively), otherwise stays empty (NULL).
+        columns_before: each slug's columns before this change (None: unknown, nothing is refilled)."""
         slugs = list(props.slugs or [])
         stack = props.stackOrder
         if _setting(props.setStackOrder, "setStackOrder"):
@@ -503,10 +506,27 @@ class Union(MacroSpec):
                 stack = [by_slug.get(s) or StackOrderEntry(port=s) for s in wanted]
         mapping = props.columnMapping
         if mapping and _setting(props.columnMatch, "columnMatch") == MATCH_MANUAL:
+            columns = Union._columns_by_slug(props)
+            fill = {}  # slug -> {lower-case column name: column}
+            for s in slugs:
+                cols = columns.get(s) or []
+                if not cols:
+                    continue
+                new_input = all(s not in _row_sources(r) for r in mapping)
+                just_known = (columns_before is not None and not columns_before.get(s)
+                              and not any(_row_sources(r).get(s) for r in mapping))
+                if new_input or just_known:
+                    by_lower = {}
+                    for c in cols:
+                        by_lower.setdefault(c.lower(), c)
+                    fill[s] = by_lower
             synced = []
             for r in mapping:
                 sources = _row_sources(r)
-                new_sources = {s: sources.get(s, "") for s in slugs}
+                out = (_row_output(r) or "").strip().lower()
+                new_sources = {}
+                for s in slugs:
+                    new_sources[s] = fill[s].get(out, "") if s in fill else sources.get(s, "")
                 synced.append(r if new_sources == sources else dataclasses.replace(r, sources=new_sources))
             mapping = synced
         return dataclasses.replace(props, stackOrder=stack, columnMapping=mapping)
@@ -528,6 +548,11 @@ class Union(MacroSpec):
         old_slugs = {p.id: p.slug for p in (oldState.ports.inputs if oldState is not None else [])}
         renames = {old_slugs[p.id]: p.slug for p in newState.ports.inputs if p.id in old_slugs}
         props = self._rename_slugs(props, renames)
+        # each input's columns before this edit (the ports of oldState), to see a newly connected input
+        columns_before = None
+        if oldState is not None:
+            columns_before = {renames.get(p.slug, p.slug): _column_names(_schema_json(p.schema))
+                              for p in oldState.ports.inputs}
         props = self._derived(props, newState, context)
 
         # "Set the stacking order" just turned on: every input, in port order
@@ -540,16 +565,17 @@ class Union(MacroSpec):
         if new_match == MATCH_MANUAL and old_match != MATCH_MANUAL and not props.columnMapping:
             props = dataclasses.replace(props, columnMapping=self._seed_mapping(props, old_match == MATCH_POSITION))
 
-        props = self._sync_ports(props)
+        props = self._sync_ports(props, columns_before)
         return self._with_port_hints(newState.bindProperties(props))
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
         props = component.properties
         old = list(props.slugs or [])
         new = [p.slug for p in component.ports.inputs]
-        if len(old) == len(new):
-            props = self._rename_slugs(props, dict(zip(old, new)))
-        props = self._sync_ports(self._derived(props, component, context))
+        renames = dict(zip(old, new)) if len(old) == len(new) else {}
+        props = self._rename_slugs(props, renames)
+        columns_before = {renames.get(s, s): c for s, c in self._columns_by_slug(props).items()}
+        props = self._sync_ports(self._derived(props, component, context), columns_before)
         return self._with_port_hints(component.bindProperties(props))
 
     def _with_port_hints(self, component: Component) -> Component:
@@ -651,6 +677,15 @@ class Union(MacroSpec):
                     elif column and columns.get(slug) and column not in columns[slug]:
                         error(f"properties.columnMapping[{i}].sources",
                               f"The input {labels.get(slug, slug)} has no column {column}.")
+            # an input with columns but nothing mapped: every row of it comes out NULL in every column
+            unmapped = [s for s in order if columns.get(s) and rows and not any(_row_sources(r).get(s) for r in rows)]
+            if unmapped:
+                names = ", ".join(labels.get(s, s) for s in unmapped)
+                many = len(unmapped) > 1
+                subject = f"The inputs {names} have" if many else f"The input {names} has"
+                its = "their" if many else "its"
+                warning("properties.columnMapping", f"{subject} no columns mapped, so {its} rows are all NULL. "
+                                                    f"Pick {its} columns in the mapping, or use Reset by name.")
             return diagnostics
 
         # By name / By position: the columns each input misses
