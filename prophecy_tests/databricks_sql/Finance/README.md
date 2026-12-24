@@ -1,25 +1,24 @@
 # Finance Macro Tests (Databricks SQL)
 
 dbt tests for the `Finance` macro (`macros/Finance.sql`), covering the 12
-closed-form finance functions on Databricks SQL.
+closed-form finance functions and the 3 iterative ones on Databricks SQL.
 
-Runs on a real Databricks cluster; the default__ adapter emits unix_date() arithmetic and SELECT * EXCEPT.
+Runs on a real Databricks cluster; the default__ adapter emits unix_date() arithmetic, and aggregate() for IRR, XIRR and Rate.
 
 ## Test Files
 
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
+4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate
 
-IRR, XIRR and Rate are not covered here. They are solved by bisection, which emits
-one CTE per iteration, and Databricks inlines every one of those CTEs because each
-is referenced exactly once. The resulting expression grows about 12.5x per
-iteration, so the planner never finishes and the query hangs before it executes.
-Those three functions are covered by the Spark tests in
-`prophecy_tests/python_gems/Finance/`. The gem's `applyPython` runs the same bisection
-through Spark's `aggregate()` higher-order function, which builds the step once and
-applies it per round at runtime, so its plan stays one size however many rounds are
-asked for. Bringing that shape back to the macro is what would let these tests return.
+IRR, XIRR and Rate are solved by bisection. The Databricks adapter emits it as a single
+`aggregate(sequence(1, N), ...)` projection, so the plan stays the same size however many
+rounds are asked for. (It used to emit one CTE per round, which Databricks inlined into
+an expression that grew about 12.5x per round, so the query never finished planning.)
+Snowflake still emits the per-round CTEs and hangs, so there is no Snowflake test for
+these three functions yet. The gem's `applyPython` is also covered by the Spark tests in
+`prophecy_tests/python_gems/Finance/`.
 
 ## How These Tests Work
 
@@ -59,4 +58,4 @@ See parent README (`../README.md`) for full setup instructions.
 
 ## Status
 
-✅ All 3 tests passing
+✅ The 3 closed-form tests pass. `test_iterative_solvers.sql` is new and has not yet run on a Databricks cluster (it was checked on local OSS Spark 3.5).

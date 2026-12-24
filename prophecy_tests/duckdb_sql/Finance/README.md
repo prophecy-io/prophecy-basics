@@ -1,7 +1,7 @@
 # Finance Macro Tests (DuckDB)
 
 dbt tests for the `Finance` macro (`macros/Finance.sql`), covering the 12
-closed-form finance functions on DuckDB.
+closed-form finance functions and the 3 iterative ones on DuckDB.
 
 Runs on DuckDB; the duckdb__ adapter emits date_diff('day', ...) and SELECT * EXCLUDE.
 
@@ -10,15 +10,14 @@ Runs on DuckDB; the duckdb__ adapter emits date_diff('day', ...) and SELECT * EX
 1. **`test_time_value_of_money.sql`** - FV, PV, PMT, NPER
 2. **`test_rate_conversions.sql`** - CAGR, EffectiveRate, NominalRate, FVSchedule
 3. **`test_cashflow_discounting.sql`** - NPV, XNPV, MIRR, MXIRR
+4. **`test_iterative_solvers.sql`** - IRR, XIRR, Rate
 
-IRR, XIRR and Rate are not covered here. DuckDB itself runs them in milliseconds
-because it keeps the per-iteration CTEs as separate operators, but Databricks and
-Snowflake inline them and hang, so a green DuckDB result here would be misleading
-rather than reassuring. Those three functions are covered by the Spark tests in
-`prophecy_tests/python_gems/Finance/`. The gem's `applyPython` runs the same bisection
-through Spark's `aggregate()` higher-order function, which builds the step once and
-applies it per round at runtime, so its plan stays one size however many rounds are
-asked for. Bringing that shape back to the macro is what would let these tests return.
+IRR, XIRR and Rate are solved by bisection. DuckDB runs the unrolled one-CTE-per-round
+form in milliseconds. The Databricks adapter now emits a single `aggregate()` instead,
+so its plan stays small, and `prophecy_tests/databricks_sql/Finance/` runs the same
+three cases against a real cluster. Snowflake still inlines the per-round CTEs and
+hangs, so IRR, XIRR and Rate remain uncovered there. The gem's `applyPython` is also
+covered by the Spark tests in `prophecy_tests/python_gems/Finance/`.
 
 ## How These Tests Work
 
@@ -58,4 +57,4 @@ See parent README (`../README.md`) for full setup instructions.
 
 ## Status
 
-✅ All 3 tests passing
+✅ All 4 tests passing
