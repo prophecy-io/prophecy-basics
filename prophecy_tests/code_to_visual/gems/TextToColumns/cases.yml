@@ -20,3 +20,15 @@ cases:
     properties: { columnNames: full_name, delimiter: "[,;]", split_strategy: splitRows, splitRowsColumnName: part }
   - name: regex_delimiter_escaped_parens
     properties: { columnNames: full_name, delimiter: "\\(\\d+\\)", split_strategy: splitColumns, noOfColumns: 2 }
+  - name: word_boundary_regex
+    properties: { columnNames: full_name, delimiter: "\\b", split_strategy: splitRows, splitRowsColumnName: part }
+  - name: double_quote_delimiter
+    properties: { columnNames: full_name, delimiter: "\"", split_strategy: splitColumns, noOfColumns: 2 }
+  - name: single_backslash_delimiter
+    properties: { columnNames: full_name, delimiter: "\\", split_strategy: splitColumns, noOfColumns: 2 }
+  - name: prefix_with_apostrophe
+    properties: { columnNames: full_name, delimiter: ",", split_strategy: splitColumns, noOfColumns: 2, splitColumnPrefix: "it's" }
+  - name: prefix_ending_in_apostrophe
+    properties: { columnNames: full_name, delimiter: ",", split_strategy: splitColumns, noOfColumns: 2, splitColumnPrefix: "x'" }
+  - name: rows_column_name_with_apostrophe
+    properties: { columnNames: full_name, delimiter: ",", split_strategy: splitRows, splitRowsColumnName: "owner's part" }
