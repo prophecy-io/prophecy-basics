@@ -11,11 +11,11 @@
     - keyColumns (list): Identifier columns repeated in each union branch.
     - dataColumns (list): Columns to unpivot; each becomes a row with literal name + CAST value AS STRING.
     - nameColumn, valueColumn: Output column names for the unpivoted pair.
-    - schema: Input column names, filled in by the gem; unused in default__.
-    - customNames: true when nameColumn/valueColumn are not 'Name'/'Value'; the gem's form reads it, default__ ignores it.
+    - schema: Input column names, filled in by the gem; no adapter reads it.
+    - customNames: UI-only flag set by the gem's form; no adapter reads it.
 
   Adapter Support:
-    - default__ (backticks, CAST AS STRING), snowflake__, duckdb__ (CAST AS VARCHAR)
+    - default__ (backticks, CAST AS STRING; also used by BigQuery), snowflake__, duckdb__ (CAST AS VARCHAR)
 
   Depends on schema parameter:
     No
