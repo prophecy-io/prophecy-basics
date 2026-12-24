@@ -57,7 +57,7 @@ class XMLParse(MacroSpec):
             .addOption(
                 "Parse from schema",
                 "parseFromSchema",
-                description="Provide sample schema in SQL struct format to parse the data with",
+                description="Provide the schema of the root element's children in SQL struct format. The outermost element is the row and is not part of the schema",
             )
             .setOptionType("button")
             .setVariant("medium")
@@ -103,7 +103,7 @@ class XMLParse(MacroSpec):
                                 .addElement(
                                     StackLayout(height="100%")
                                     .addElement(
-                                        SchemaColumnsDropdown("Select columns to parse",
+                                        SchemaColumnsDropdown("Select column to parse",
                                                                 appearance="minimal")
                                         .bindSchema("component.ports.inputs[0].schema")
                                         .bindProperty("columnName")
@@ -162,19 +162,10 @@ class XMLParse(MacroSpec):
                             .bindProperty("sampleSchema")
                             .bindPlaceholder(
                                 """STRUCT<
-  root: STRUCT<
-    person: STRUCT<
-      id: INT,
-      name: STRUCT<
-        first: STRING,
-        last: STRING
-      >,
-      address: STRUCT<
-        street: STRING,
-        city: STRING,
-        zip: INT
-      >
-    >
+  person: STRUCT<
+    id: INT,
+    name: STRUCT<first: STRING, last: STRING>,
+    address: STRUCT<street: STRING, city: STRING, zip: INT>
   >
 >"""
                             )

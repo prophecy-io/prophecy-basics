@@ -10,26 +10,37 @@
     - relation_name (list): Source relation(s).
     - columnName: Column to parse; empty → SELECT *.
     - parsingMethod: 'parseFromSchema' | 'parseFromSampleRecord' | 'none' / empty.
-    - sampleRecord, sampleSchema: XML sample or schema string for Spark from_xml.
+    - sampleRecord: XML sample document; the schema is inferred from it (parseFromSampleRecord).
+    - sampleSchema: SQL struct schema string, e.g. 'STRUCT<a: INT, b: STRING>' (parseFromSchema).
 
   Adapter Support:
     - default__ (from_xml), snowflake__ (PARSE_XML), duckdb__ (pass-through SELECT *)
+
+  Adapter Differences:
+    - The outermost XML element is the row; it is not part of the schema. For
+      <root><a>1</a></root> the schema is 'STRUCT<a: INT>', not 'STRUCT<root: ...>'.
+    - default__ (Databricks) returns a struct. With the default (PERMISSIVE) parsing mode a malformed
+      row does not fail the query: its fields are NULL, or its raw text lands in a _corrupt_record
+      field if the schema has one.
+    - snowflake__ ignores parsingMethod, sampleRecord and sampleSchema, returns PARSE_XML's
+      OBJECT, and fails the whole query if any XML value is malformed.
 
   Depends on schema parameter:
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'parseFromSchema', '', '<root>...</root>') }}
+    {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'parseFromSchema', '', 'STRUCT<a: INT, b: STRING>') }}
+    {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'parseFromSampleRecord', '<root><a>1</a><b>x</b></root>', '') }}
     {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'none', '', '') }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'parseFromSchema', '', '<root>...</root>') }}
+      {{ prophecy_basics.XMLParse(['t'], 'xml_col', 'parseFromSchema', '', 'STRUCT<a: INT, b: STRING>') }}
 
     Resolved query (default__):
       select
           *,
-          from_xml(`xml_col`, '<root>...</root>') as `xml_col_parsed`
+          from_xml(`xml_col`, 'STRUCT<a: INT, b: STRING>') as `xml_col_parsed`
       from t
 #}
 {% macro XMLParse(relation_name,
@@ -53,7 +64,6 @@
     sampleSchema
 ) %}
 
-    {{ log("Parsing XML using method: " ~ parsingMethod, info=True) }}
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
 
     {%- if not columnName or columnName | trim == '' -%}
