@@ -427,8 +427,35 @@
 
 {# ------------------------------------------------------------------------------------------- cells #}
 
-{# Whole-word uses of a custom calculation's column (also qualified, in0.amount) wrapped in CASE WHEN. #}
+{# Whole-word uses of a custom calculation's column (also qualified, in0.amount) wrapped in CASE WHEN, outside string
+   literals and comments: the code between them is substituted piece by piece, so 'amount:' stays as written. #}
 {% macro pivot_substitute(d, expression, column, condition) -%}
+    {%- if d in ['databricks', 'bigquery'] -%}
+        {%- set literal = "'(?:[^'\\\\]|\\\\[\\s\\S])*'|\"(?:[^\"\\\\]|\\\\[\\s\\S])*\"" -%}
+        {%- set quoted = '`[^`]*`' -%}
+    {%- elif d == 'snowflake' -%}
+        {%- set literal = "'(?:[^'\\\\]|\\\\[\\s\\S])*'|\\$\\$[\\s\\S]*?\\$\\$" -%}
+        {%- set quoted = '"[^"]*"' -%}
+    {%- else -%}
+        {%- set literal = "'[^']*'" -%}
+        {%- set quoted = '"[^"]*"' -%}
+    {%- endif -%}
+    {%- set comment = '--[^\\n]*|/\\*[\\s\\S]*?\\*/' -%}
+    {%- set pieces = modules.re.split('(' ~ comment ~ '|' ~ literal ~ '|' ~ quoted ~ ')', expression) -%}
+    {%- set out = namespace(text='', code='') -%}
+    {%- for piece in pieces -%}
+        {%- if loop.index0 % 2 == 1 and not modules.re.fullmatch(quoted, piece) -%}
+            {%- set out.text = out.text ~ prophecy_basics.pivot_substitute_code(d, out.code, column, condition) ~ piece -%}
+            {%- set out.code = '' -%}
+        {%- else -%}
+            {%- set out.code = out.code ~ piece -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {{ return(out.text ~ prophecy_basics.pivot_substitute_code(d, out.code, column, condition)) }}
+{%- endmacro %}
+
+{# pivot_substitute on SQL code with no string literal or comment in it. #}
+{% macro pivot_substitute_code(d, expression, column, condition) -%}
     {%- set written = column | trim -%}
     {%- set ident = '[A-Za-z_][A-Za-z0-9_$]*' -%}
     {%- set plain = prophecy_basics.pivot_is_plain_column(written) -%}
