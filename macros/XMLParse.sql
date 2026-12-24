@@ -45,6 +45,11 @@
 {% endmacro %}
 
 
+{%- macro _XMLParse_spark_string(value) -%}
+    {{ return("'" ~ (value | replace("\\", "\\\\") | replace("'", "\\'")) ~ "'") }}
+{%- endmacro -%}
+
+
 {% macro default__XMLParse(
     relation_name,
     columnName,
@@ -72,13 +77,13 @@
         {%- if parsingMethod == 'parseFromSchema' -%}
             select
                 *,
-                from_xml({{ quoted_col }}, '{{ sampleSchema | replace("\n", " ") }}') as {{ alias_col }}
+                from_xml({{ quoted_col }}, {{ prophecy_basics._XMLParse_spark_string(sampleSchema | replace("\n", " ")) }}) as {{ alias_col }}
             from {{ relation_list | join(', ') }}
 
         {%- elif parsingMethod == 'parseFromSampleRecord' -%}
             select
                 *,
-                from_xml({{ quoted_col }}, schema_of_xml('{{ sampleRecord | replace("\n", " ") }}')) as {{ alias_col }}
+                from_xml({{ quoted_col }}, schema_of_xml({{ prophecy_basics._XMLParse_spark_string(sampleRecord | replace("\n", " ")) }})) as {{ alias_col }}
             from {{ relation_list | join(', ') }}
 
         {%- elif parsingMethod == 'none' or not parsingMethod -%}
