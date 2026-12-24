@@ -347,8 +347,9 @@ class Union(MacroSpec):
                        ("By position", MATCH_POSITION,
                         "The 1st columns go together, then the 2nd, and so on. Names come from the first input."),
                        ("Manually", MATCH_MANUAL, "Choose which column of each input fills each output column.")])))
+                   # The mapping table's 8px bottom padding adds to the row's 16px gap: 24px below the table.
                    .addElement(Condition().ifEqual(column_match, StringExpr(MATCH_MANUAL))
-                               .then(StackLayout(gap="0", width="100%")
+                               .then(StackLayout(gap="0", width="100%", style={"paddingBottom": space(8)})
                                      .addElement(mapping))
                                .otherwise(fluid(toggle_group("Columns to keep", "keepColumns", [
                                    ("All columns", KEEP_ALL,

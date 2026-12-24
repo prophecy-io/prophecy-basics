@@ -168,7 +168,10 @@
                                         "kind": "Layouts.Stack",
                                         "properties": {
                                           "gap": "0",
-                                          "width": "100%"
+                                          "width": "100%",
+                                          "style": {
+                                            "paddingBottom": "var(--var-spaces-x8)"
+                                          }
                                         },
                                         "contains": [
                                           {

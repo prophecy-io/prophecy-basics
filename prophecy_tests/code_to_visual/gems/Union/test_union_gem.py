@@ -162,8 +162,9 @@ def test_dialog_layout_follows_the_spacing_review(gem):
     # a Union-only component: no Atoms. prefix
     mapping = next(n["properties"] for n in nodes if n["kind"] == "PortColumnMapping")
     assert mapping["labels"] == "${component.properties.labels}"
-    # the mapping table sits 16px above the next choice, like the other choices: no extra padding
-    assert not any("paddingBottom" in (p.get("style") or {}) for p in stacks)
+    # the mapping table sits 24px above the next choice: its wrapper's 8px bottom padding plus the row's 16px gap
+    assert [p for p in stacks if "paddingBottom" in (p.get("style") or {})] == [
+        {"gap": "0", "width": "100%", "style": {"paddingBottom": "var(--var-spaces-x8)"}}]
     table = next(n["properties"] for n in nodes if n["kind"] == "Atoms.CodeTable")
     assert _without_ids(table["columns"][0]["component"]) == {"kind": "Atoms.PortDatasetLabel", "properties": {
         "ports": "${component.ports.inputs}", "portSlug": "${record.port}"}}
