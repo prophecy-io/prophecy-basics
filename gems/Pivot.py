@@ -296,6 +296,10 @@ class Pivot(MacroSpec):
         for i, t in enumerate(row_texts):
             if not t:
                 error(f"properties.rows[{i}]", "Choose a column or remove the row.")
+            elif t != ALL_COLUMNS and not _PLAIN_COLUMN.match(t) and self._alias(rows[i]) is None:
+                # the macro names a plain column after itself but leaves an expression unaliased, so the warehouse
+                # would name it (year(signup_date) on Databricks, YEAR(SIGNUP_DATE) on Snowflake, f0_ on BigQuery)
+                error(f"properties.rows[{i}].alias", "Give this expression an output name.")
             # the macro receives expressions as strings and writes them as they are: dbt doesn't render Jinja in them
             no_jinja(f"properties.rows[{i}]", t, "A Rows expression")
             no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
