@@ -352,7 +352,7 @@ class DataMasking(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.column_names",
-                    f"Select atleast one column to apply masking on",
+                    f"Select at least one column to apply masking on",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -398,7 +398,7 @@ class DataMasking(MacroSpec):
             if component.properties.prefix_suffix_added == "":
                 diagnostics.append(
                     Diagnostic(
-                        "component.properties.prefix_suffix_option",
+                        "component.properties.prefix_suffix_added",
                         f"Enter the prefix/suffix value to be added to new column",
                         SeverityLevelEnum.Error,
                     )
@@ -418,8 +418,8 @@ class DataMasking(MacroSpec):
         ):
             diagnostics.append(
                 Diagnostic(
-                    "component.properties.masking_method",
-                    f"bit length for sha2 masking cannot be empty.",
+                    "component.properties.sha2_bit_length",
+                    f"Enter the bit length for sha2 masking.",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -430,7 +430,7 @@ class DataMasking(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.upper_char_substitute",
-                    f"length for upperChar substitute key cannot be greater than 1",
+                    f"Uppercase replacement must be a single character (or NULL to keep the original)",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -441,7 +441,7 @@ class DataMasking(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.lower_char_substitute",
-                    f"length for lowerChar substitute key cannot be greater than 1",
+                    f"Lowercase replacement must be a single character (or NULL to keep the original)",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -452,7 +452,7 @@ class DataMasking(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.digit_char_substitute",
-                    f"length for digitChar substitute key cannot be greater than 1",
+                    f"Digit replacement must be a single character (or NULL to keep the original)",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -463,7 +463,7 @@ class DataMasking(MacroSpec):
             diagnostics.append(
                 Diagnostic(
                     "component.properties.other_char_substitute",
-                    f"length for otherChar substitute key cannot be greater than 1",
+                    f"Other-character replacement must be a single character (or NULL to keep the original)",
                     SeverityLevelEnum.Error,
                 )
             )
@@ -474,21 +474,24 @@ class DataMasking(MacroSpec):
         self, context: SqlContext, oldState: Component, newState: Component
     ) -> Component:
         # Handle changes in the component's state and return the new state
-        if self._is_empty_schema(newState.ports.inputs[0].schema):
+        return self._with_input_schema(context, newState)
+
+    def _with_input_schema(self, context: SqlContext, component: Component) -> Component:
+        if self._is_empty_schema(component.ports.inputs[0].schema):
             raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(newState.ports.inputs[0].schema) if isinstance(newState.ports.inputs[0].schema, str) else (newState.ports.inputs[0].schema or {}))
+        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
         fields_array = [
             {"name": field["name"], "dataType": field["dataType"]["type"]}
             for field in schema["fields"]
         ]
-        relation_name = self.get_relation_names(newState, context)
+        relation_name = self.get_relation_names(component, context)
 
         newProperties = dataclasses.replace(
-            newState.properties,
+            component.properties,
             schema=json.dumps(fields_array),
             relation_name=relation_name,
         )
-        return self._with_port_hints(newState.bindProperties(newProperties))
+        return self._with_port_hints(component.bindProperties(newProperties))
 
     def _with_port_hints(self, component: Component) -> Component:
         # Tell the UI what the output port holds, its icon and the inputs it comes from
@@ -655,21 +658,7 @@ class DataMasking(MacroSpec):
         )
 
     def updateInputPortSlug(self, component: Component, context: SqlContext):
-        if self._is_empty_schema(component.ports.inputs[0].schema):
-            raise ValueError(f"{self.name}: input schema is empty")
-        schema = (json.loads(component.ports.inputs[0].schema) if isinstance(component.ports.inputs[0].schema, str) else (component.ports.inputs[0].schema or {}))
-        fields_array = [
-            {"name": field["name"], "dataType": field["dataType"]["type"]}
-            for field in schema["fields"]
-        ]
-        relation_name = self.get_relation_names(component, context)
-
-        newProperties = dataclasses.replace(
-            component.properties,
-            schema=json.dumps(fields_array),
-            relation_name=relation_name,
-        )
-        return self._with_port_hints(component.bindProperties(newProperties))
+        return self._with_input_schema(context, component)
 
     def applyPython(self, spark: SparkSession, in0: DataFrame) -> DataFrame:
         column_names = self.props.column_names

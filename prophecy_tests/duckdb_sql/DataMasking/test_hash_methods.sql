@@ -59,6 +59,26 @@ SELECT * FROM ({{ prophecy_basics.DataMasking(
 {% endset %}
 {% do cases.append({"name": "sha2 256", "expect": {"full_name_masked": ["2e20fe7a0aada5cfec1cdfaa3de15ff005cd74d39e217d14f459199811ca7abf", none]}, "sql": macro_query}) %}
 
+-- sha2 with the bit length passed as an unquoted integer
+{% set macro_query %}
+SELECT * FROM ({{ prophecy_basics.DataMasking(
+    relation_name=['data_masking_hash_src'],
+    column_names=['full_name'],
+    remaining_columns='',
+    masking_method='sha2',
+    upper_char_substitute='',
+    lower_char_substitute='',
+    digit_char_substitute='',
+    other_char_substitute='',
+    sha2_bit_length=256,
+    masked_column_add_method='prefix_suffix_substitute',
+    prefix_suffix_opt='Suffix',
+    prefix_suffix_val='_masked',
+    combined_hash_column_name=''
+) }}) AS masked ORDER BY id
+{% endset %}
+{% do cases.append({"name": "sha2 with an integer bit length", "expect": {"full_name_masked": ["2e20fe7a0aada5cfec1cdfaa3de15ff005cd74d39e217d14f459199811ca7abf", none]}, "sql": macro_query}) %}
+
 -- md5
 {% set macro_query %}
 SELECT * FROM ({{ prophecy_basics.DataMasking(
