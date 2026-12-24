@@ -6,6 +6,9 @@
 --   subscriptions: weekly billing dates from start_date through end_date (inclusive)
 --   loans:         repayment schedule; the generated balance replaces the source balance
 --                  column, while payload.balance still reads the source value
+--   spaced name:   the generated column "my col" replaces the source column "my col"
+--   _iter column:  a source column named _iter does not clash with the step counter and
+--                  stays in the output
 
 {% if execute %}
 {% set cases = [] %}
@@ -73,6 +76,48 @@ generated AS (
 SELECT * FROM generated ORDER BY loan_id, balance DESC
 {% endset %}
 {% do cases.append({"name": "repayment schedule replaces the source balance column", "columns": ["loan_id", "monthly_payment", "balance"], "expect": {"loan_id": ["1", "1", "1", "1", "2"], "balance": ["1000", "700", "400", "100", "500"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH items AS (
+    SELECT 1 AS id, 10 AS "my col"
+    UNION ALL SELECT 2, 20
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(
+        ['items'],
+        '[{"name": "id", "dataType": "integer"}, {"name": "my col", "dataType": "integer"}]',
+        'payload."my col"',
+        '"my col" < 40',
+        '"my col" + 10',
+        'my col',
+        '100',
+        'recursive'
+    ) }}
+)
+SELECT * FROM generated ORDER BY id, "my col"
+{% endset %}
+{% do cases.append({"name": "generated column with a space replaces the source column", "columns": ["id", "my col"], "expect": {"id": ["1", "1", "1", "2", "2"], "my col": ["10", "20", "30", "20", "30"]}, "sql": macro_query}) %}
+
+{% set macro_query %}
+WITH events AS (
+    SELECT 1 AS id, 7 AS _iter
+    UNION ALL SELECT 2, 8
+),
+generated AS (
+    {{ prophecy_basics.GenerateRows(
+        ['events'],
+        '[{"name": "id", "dataType": "integer"}, {"name": "_iter", "dataType": "integer"}]',
+        '1',
+        'step <= 2',
+        'step + 1',
+        'step',
+        '100',
+        'recursive'
+    ) }}
+)
+SELECT * FROM generated ORDER BY id, step
+{% endset %}
+{% do cases.append({"name": "source column named _iter is kept", "columns": ["id", "_iter", "step"], "expect": {"id": ["1", "1", "2", "2"], "_iter": ["7", "7", "8", "8"], "step": ["1", "2", "1", "2"]}, "sql": macro_query}) %}
 
 {% for case in cases %}
     {% set results = run_query(case.sql) %}
