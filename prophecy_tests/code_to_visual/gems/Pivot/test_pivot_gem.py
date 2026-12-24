@@ -110,6 +110,65 @@ def test_validate_refuses_jinja_in_expressions(gem, gem_module, monkeypatch):
     assert gem.validate(None, types.SimpleNamespace(properties=clean)) == []
 
 
+def _ticket_component(gem, gem_module, port_fields, pivot_column="region", **form):
+    """The QA case's gem: Rows channel, Columns region (All values), Sum of order_amount, fed by a
+    SQLStatement whose output port schema is port_fields, as Prophecy sends it ({"fields": [...]})."""
+    import json
+    import types
+    props = gem._properties_from({"rows": [pc.x("channel")], "columns": [pc.all_values(pivot_column)],
+                                  "values": [pc.calc("sum", "order_amount")], "filters": [], **form})
+    port = types.SimpleNamespace(schema=json.dumps({"fields": [
+        {"name": n, "dataType": {"type": t}} for n, t in port_fields]}))
+    return types.SimpleNamespace(properties=props, ports=types.SimpleNamespace(inputs=[port]))
+
+
+TICKET_COLUMNS = [("id", "integer"), ("region", "string"), ("channel", "string"), ("order_amount", "integer"),
+                  ("units", "integer"), ("order_date", "date"), ("note", "string")]
+RENAMED = [("area", "string") if n == "region" else (n, t) for n, t in TICKET_COLUMNS]
+
+
+def test_validate_marks_a_column_renamed_upstream(gem, gem_module, monkeypatch):
+    """After `region AS area` upstream the gem kept region with no problem until the warehouse refused it
+    (UNRESOLVED_COLUMN). The Columns field is now marked before the run; Rows, Values and filters likewise."""
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    assert gem.validate(None, _ticket_component(gem, gem_module, TICKET_COLUMNS)) == []
+
+    diagnostics = gem.validate(None, _ticket_component(gem, gem_module, RENAMED))
+    assert [(d.path, d.message) for d in diagnostics] == [
+        ("properties.columns[0].column", "The Columns field region isn't in the input. Was it renamed or removed upstream?")]
+
+    gone = [(n, t) for n, t in TICKET_COLUMNS if n not in ("channel", "region", "order_amount", "note")]
+    component = _ticket_component(gem, gem_module, gone,
+                                  filters=[{"column": pc.x("note"), "values": ["a"]}])
+    assert [d.path for d in gem.validate(None, component)] == [
+        "properties.rows[0]", "properties.columns[0].column", "properties.values[0].column",
+        "properties.filters[0].column"]
+
+
+@pytest.mark.parametrize("written", ["REGION", "`region`", '"region"', "in0.region", "region.code", "upper(region)",
+                                     "{{ var('pc') }}"])
+def test_validate_accepts_what_it_cannot_or_need_not_resolve(gem, gem_module, monkeypatch, written):
+    """Case-insensitive names, quoted names, a relation-qualified column and a struct field match the input; an
+    expression is left to the warehouse (Jinja has its own refusal)."""
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    component = _ticket_component(gem, gem_module, TICKET_COLUMNS, pivot_column=written)
+    paths = [d.path for d in gem.validate(None, component)]
+    assert paths == (["properties.columns[0].column"] if "{{" in written else []), paths
+
+
+def test_validate_reports_nothing_missing_before_the_input_columns_load(gem, gem_module, monkeypatch):
+    """No input schema yet (a new gem, an upstream not built): nothing is called missing. The schema onChange
+    stored is used when the port has none."""
+    import dataclasses
+    import json
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    component = _ticket_component(gem, gem_module, [])
+    assert gem.validate(None, component) == []
+    component.properties = dataclasses.replace(
+        component.properties, schema=json.dumps([{"name": n, "dataType": t} for n, t in RENAMED]))
+    assert [d.path for d in gem.validate(None, component)] == ["properties.columns[0].column"]
+
+
 ORDERS_SQL = ("SELECT * FROM (VALUES (1, 'completed', 10.5), (2, 'completed', 4.5), (3, 'pending', 7.0), "
               "(4, 'cancelled', 1.0)) AS t(order_id, status, order_amount)")
 ORDERS_PORT_SCHEMA = __import__("json").dumps({"fields": [

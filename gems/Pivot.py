@@ -263,6 +263,43 @@ class Pivot(MacroSpec):
         flags = 0 if ('"' in written or '`' in written) else re.IGNORECASE
         return re.search(pattern, expression, flags) is not None
 
+    @staticmethod
+    def _input_column_names(component) -> set:
+        """The input's column names in lower case: the port's schema, else the one onChange stored. Empty while the
+        input's columns aren't known, so nothing is reported as missing before they load."""
+        ports = getattr(component, "ports", None)
+        inputs = getattr(ports, "inputs", None) or []
+        fields = []
+        try:
+            if inputs:
+                fields = Pivot._schema_fields(inputs[0].schema)
+            if not fields:
+                fields = Pivot._schema_fields(getattr(component.properties, "schema", None))
+        except (ValueError, SyntaxError, TypeError, AttributeError):
+            return set()
+        return {str(f["name"]).lower() for f in fields}
+
+    @staticmethod
+    def _missing_column(text: str, known: set) -> Optional[str]:
+        """The column a plain reference names when the input has no such column, else None. Expressions, Jinja and
+        All columns (*) are not checked. A dotted name passes when its first part (a struct column) or second part
+        (a column after a relation, in0.region) is an input column."""
+        if not known or not text or text == ALL_COLUMNS or Pivot._has_jinja(text):
+            return None
+        match = _PLAIN_COLUMN.match(text)
+        if not match:
+            return None
+        parts = []
+        for part in re.findall(_PART, match.group(1)):
+            if part.startswith('"'):
+                part = part[1:-1].replace('""', '"')
+            elif part.startswith('`'):
+                part = part[1:-1]
+            parts.append(part)
+        if any(p.lower() in known for p in parts[:2]):
+            return None
+        return parts[-1] if len(parts) > 1 and parts[0].lower() not in known else parts[0]
+
     # ------------------------------------------------------------------------------------------ dialog
 
     def dialog(self) -> Dialog:
@@ -291,6 +328,14 @@ class Pivot(MacroSpec):
             if self._has_jinja(text):
                 error(path, f"{what} can't use Jinja ({{{{, {{% or {{#}}).")
 
+        known = self._input_column_names(component)
+
+        def check_column(path, text, what):
+            # an upstream rename or removal: the gem keeps the old name and the warehouse would reject it at run time
+            missing = self._missing_column(text, known)
+            if missing is not None:
+                error(path, f"{what} {missing} isn't in the input. Was it renamed or removed upstream?")
+
         rows = list(props.rows or [])
         row_texts = [self._text(r).strip() for r in rows]
         for i, t in enumerate(row_texts):
@@ -298,6 +343,7 @@ class Pivot(MacroSpec):
                 error(f"properties.rows[{i}]", "Choose a column or remove the row.")
             # the macro receives expressions as strings and writes them as they are: dbt doesn't render Jinja in them
             no_jinja(f"properties.rows[{i}]", t, "A Rows expression")
+            check_column(f"properties.rows[{i}]", t, "The Rows column")
             no_jinja(f"properties.rows[{i}].alias", self._alias(rows[i]), "A Rows name")
         if ALL_COLUMNS in row_texts and len(row_texts) > 1:
             error("properties.rows", "All columns (*) can't be combined with other Rows.")
@@ -311,6 +357,7 @@ class Pivot(MacroSpec):
             if not column:
                 error(f"{path}.column", "Choose the column to pivot.")
             no_jinja(f"{path}.column", column, "A Columns field")
+            check_column(f"{path}.column", column, "The Columns field")
             mode = c.valuesMode or VALUES_ALL
             if mode not in (VALUES_ALL, VALUES_FIXED):
                 error(f"{path}.valuesMode", f"Values mode must be '{VALUES_ALL}' or '{VALUES_FIXED}'.")
@@ -350,6 +397,7 @@ class Pivot(MacroSpec):
             elif not column:
                 error(f"{path}.column", "Choose the column to calculate.")
             no_jinja(f"{path}.column", column, "A calculation's column")
+            check_column(f"{path}.column", column, "The calculation's column")
             no_jinja(f"{path}.expression", self._text(v.expression), "A custom calculation")
             no_jinja(f"{path}.alias", v.alias, "A calculation's name")
 
@@ -358,6 +406,7 @@ class Pivot(MacroSpec):
             if not self._text(f.column).strip():
                 error(f"{path}.column", "Choose the column to filter on.")
             no_jinja(f"{path}.column", self._text(f.column), "A filter column")
+            check_column(f"{path}.column", self._text(f.column).strip(), "The filter column")
             if not list(f.values or []):
                 error(f"{path}.values", "Add at least one value to keep.")
             for j, raw in enumerate(f.values or []):
