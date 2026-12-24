@@ -162,10 +162,13 @@ class UnionByName(MacroSpec):
             except (ValueError, SyntaxError):
                 return default
 
+        # apply() writes the mode quoted, unloadProperties saves it bare
+        mode = (pm.get("missingColumnOps") or "").strip()
+
         return UnionByName.UnionByNameProperties(
             relation_name=_parse_py_literal(pm.get("relation_name", "[]"), []),
             schemas=_parse_py_literal(pm.get("schemas", "[]"), []),
-            missingColumnOps=pm.get("missingColumnOps", "nameBasedUnionOperation").lstrip("'").rstrip("'"),
+            missingColumnOps=_parse_py_literal(mode, mode) or UnionByName.UnionByNameProperties.missingColumnOps,
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
