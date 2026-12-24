@@ -406,11 +406,11 @@
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
             {%- if change_col_name == "inplace_substitute" -%}
-                {%- do withColumn_clause.append("base64(CAST(" ~ quoted_column ~ " AS BLOB)) AS " ~ prophecy_basics.quote_identifier(column)) -%}
+                {%- do withColumn_clause.append("base64(encode(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column)) -%}
             {%- elif prefix_suffix_opt == "Prefix" -%}
-                {%- do withColumn_clause.append("base64(CAST(" ~ quoted_column ~ " AS BLOB)) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
+                {%- do withColumn_clause.append("base64(encode(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
             {%- else -%}
-                {%- do withColumn_clause.append("base64(CAST(" ~ quoted_column ~ " AS BLOB)) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
+                {%- do withColumn_clause.append("base64(encode(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
             {%- endif -%}
         {% endfor %}
     {%- endif -%}
@@ -419,11 +419,11 @@
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
             {%- if change_col_name == "inplace_substitute" -%}
-                {%- do withColumn_clause.append("CAST(from_base64(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(column)) -%}
+                {%- do withColumn_clause.append("decode(from_base64(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column)) -%}
             {%- elif prefix_suffix_opt == "Prefix" -%}
-                {%- do withColumn_clause.append("CAST(from_base64(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
+                {%- do withColumn_clause.append("decode(from_base64(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
             {%- else -%}
-                {%- do withColumn_clause.append("CAST(from_base64(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
+                {%- do withColumn_clause.append("decode(from_base64(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
             {%- endif -%}
         {% endfor %}
     {%- endif -%}
@@ -445,11 +445,11 @@
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
             {%- if change_col_name == "inplace_substitute" -%}
-                {%- do withColumn_clause.append("CAST(unhex(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(column)) -%}
+                {%- do withColumn_clause.append("decode(unhex(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column)) -%}
             {%- elif prefix_suffix_opt == "Prefix" -%}
-                {%- do withColumn_clause.append("CAST(unhex(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
+                {%- do withColumn_clause.append("decode(unhex(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
             {%- else -%}
-                {%- do withColumn_clause.append("CAST(unhex(" ~ quoted_column ~ ") AS VARCHAR) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
+                {%- do withColumn_clause.append("decode(unhex(" ~ quoted_column ~ ")) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
             {%- endif -%}
         {% endfor %}
     {%- endif -%}
