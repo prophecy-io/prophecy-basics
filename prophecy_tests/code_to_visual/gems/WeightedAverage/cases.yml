@@ -6,3 +6,7 @@ cases:
     properties: { valueFieldColumn: price, weightFieldColumn: qty }
   - name: per_group_custom_name
     properties: { valueFieldColumn: price, weightFieldColumn: qty, outputFieldName: avg_price, groupByColumnNames: [city, category] }
+  - name: apostrophe_and_backslash_in_names
+    properties: { valueFieldColumn: "Feb' 24", weightFieldColumn: "w\\x", outputFieldName: "it's" }
+  - name: trailing_apostrophe_in_value_column
+    properties: { valueFieldColumn: "end'", weightFieldColumn: qty }
