@@ -288,8 +288,57 @@ def test_time_value_accepts_both_stored_forms(gem, mod, value, ok):
     context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
                          dependencyProjectMacros={})
     diagnostics = gem.validate(context, comp)
-    time_errors = [d for d in diagnostics if "replaceNullTimeFields" in str(getattr(d, "property", d))]
+    time_errors = [d for d in diagnostics if "replaceNullTimeWith" in str(getattr(d, "property", d))]
     assert (not time_errors) == ok
+
+
+def _diagnostics(gem, p):
+    from prophecy.cb.sql.Component import Component as C
+    comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"), properties=p,
+             ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
+    context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
+                         dependencyProjectMacros={})
+    return gem.validate(context, comp)
+
+
+# A wrong "Replace NULL with" date or timestamp is reported on the value box (so the dialog marks it) and
+# the message names the value
+@pytest.mark.parametrize("settings", [dict(dateEmptyMode="nullToCustom"), dict(replaceNullDateFields=True)])
+def test_wrong_date_is_reported_on_the_value_box_and_named(gem, mod, settings):
+    diagnostics = _diagnostics(gem, props(mod, columnNames=["d"], replaceNullDateWith="abc", **settings))
+    date_errors = [d for d in diagnostics if d.path == "component.properties.replaceNullDateWith"]
+    assert [d.message for d in date_errors] == ["'abc' is not a valid date. Enter it as YYYY-MM-DD, e.g. 1970-01-01."]
+    assert not [d for d in diagnostics if d.path == "component.properties.replaceNullDateFields"]
+
+
+@pytest.mark.parametrize("value", ["", None, "   "])
+def test_empty_date_asks_for_one(gem, mod, value):
+    diagnostics = _diagnostics(gem, props(mod, columnNames=["d"], dateEmptyMode="nullToCustom",
+                                          replaceNullDateWith=value))
+    assert [d.message for d in diagnostics if d.path == "component.properties.replaceNullDateWith"] == \
+        ["Enter the date that replaces NULL, as YYYY-MM-DD (e.g. 1970-01-01)."]
+
+
+@pytest.mark.parametrize("value, ok", [("1970-01-01", True), ("2024-02-29", True), ("2023-02-29", False),
+                                       ("01/01/1970", False)])
+def test_date_value(gem, mod, value, ok):
+    diagnostics = _diagnostics(gem, props(mod, columnNames=["d"], dateEmptyMode="nullToCustom",
+                                          replaceNullDateWith=value))
+    assert (not [d for d in diagnostics if d.path == "component.properties.replaceNullDateWith"]) == ok
+
+
+def test_wrong_timestamp_is_reported_on_the_value_box_and_named(gem, mod):
+    diagnostics = _diagnostics(gem, props(mod, columnNames=["ts"], timeEmptyMode="nullToCustom",
+                                          replaceNullTimeWith="noon"))
+    assert [d.message for d in diagnostics if d.path == "component.properties.replaceNullTimeWith"] == \
+        ["'noon' is not a valid timestamp. Enter it as YYYY-MM-DD HH:MM:SS, e.g. 1970-01-01 00:00:00."]
+
+
+def test_a_long_wrong_value_is_shortened(gem, mod):
+    diagnostics = _diagnostics(gem, props(mod, columnNames=["d"], dateEmptyMode="nullToCustom",
+                                          replaceNullDateWith="x" * 100))
+    message = [d.message for d in diagnostics if d.path == "component.properties.replaceNullDateWith"][0]
+    assert message.startswith("'" + "x" * 40 + "…'") and "x" * 41 not in message
 
 
 @pytest.mark.parametrize("value, ok", [(-1, True), (0, True), (2.5, True), (None, False), ("abc", False)])
