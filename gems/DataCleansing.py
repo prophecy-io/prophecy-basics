@@ -702,7 +702,8 @@ class DataCleansing(MacroSpec):
 
         arguments = [
             str(props.relation_name),
-            props.schema,
+            # an empty list until the gem has an input: an empty argument (',,') is a Jinja syntax error that fails dbt
+            props.schema or "[]",
             safe_str(props.modifyCase),
             str(props.columnNames if props.columnNames is not None else []),
             str(props.replaceNullTextFields).lower(),
