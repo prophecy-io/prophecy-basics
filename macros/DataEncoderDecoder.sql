@@ -10,7 +10,7 @@
   Parameters:
     - relation_name (list): Source relation(s).
     - column_names (list): Columns to encode/decode.
-    - remaining_columns: Quoted column list for SELECT when keeping other columns;
+    - remaining_columns: Comma-separated column names (unquoted) to keep in the SELECT;
         "" selects only transformed columns (unless prefix_suffix_substitute adds *).
     - enc_dec_method (string, default__): "aes_encrypt" (Databricks secret-based),
         "base64", "unbase64", "hex", "unhex", "encode", "decode".
@@ -20,19 +20,20 @@
     - prefix_suffix_opt: "Prefix" | other (suffix); prefix_suffix_val: string to prepend/append to alias.
 
   Adapter Support:
-    - default__: AES + base64/hex/encode/decode as in Spark SQL
-    - snowflake__, duckdb__: subset (no AES on duckdb in implementation)
+    - default__ (Databricks): aes_encrypt, encode, decode, base64, unbase64, hex, unhex
+    - snowflake__, duckdb__: base64, unbase64, hex, unhex only
+        (aes_encrypt, encode and decode are Databricks-only)
 
   Depends on schema parameter:
     No
 
   Macro Call Examples (default__):
-    {{ prophecy_basics.DataEncoderDecoder(['t'], ['col'], '"a","b"', 'base64', 'UTF-8', '', '', '', '', '', '', '', '', 'Prefix', 'inplace_substitute', 'enc_') }}
-    {{ prophecy_basics.DataEncoderDecoder(['t'], ['c'], '', 'hex', 'UTF-8', '', '', '', '', '', '', '', '', 'Prefix', 'inplace_substitute', '') }}
+    {{ prophecy_basics.DataEncoderDecoder(['t'], ['col'], 'a,b', 'base64', 'UTF-8', '', '', '', '', '', '', '', 'Prefix', 'inplace_substitute', '') }}
+    {{ prophecy_basics.DataEncoderDecoder(['t'], ['c'], '', 'hex', 'UTF-8', '', '', '', '', '', '', '', 'Prefix', 'prefix_suffix_substitute', 'enc_') }}
 
   CTE Usage Example:
     Macro call (first example above):
-      {{ prophecy_basics.DataEncoderDecoder(['t'], ['col'], '"a","b"', 'base64', 'UTF-8', '', '', '', '', '', '', '', '', 'Prefix', 'inplace_substitute', 'enc_') }}
+      {{ prophecy_basics.DataEncoderDecoder(['t'], ['col'], 'a,b', 'base64', 'UTF-8', '', '', '', '', '', '', '', 'Prefix', 'inplace_substitute', '') }}
 
     Resolved query (default__ — base64, inplace_substitute):
       WITH final_cte AS (
@@ -123,53 +124,6 @@
             {%- endif -%}
         {% endfor %}
     {%- endif -%}
-    {#  ──────────────────────────────────── AES DECRYPT DISABLED BLOCK  ──────────────────────────────────────────────────── #}
-    {#
-    {%- if enc_dec_method == "aes_decrypt" -%}
-        {% for column in column_names %}
-            {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-            {%- set args = [
-                "unbase64(" ~ quoted_column ~ ")",
-                "secret('" ~ aes_enc_dec_secretScope_key ~ "','" ~ aes_enc_dec_secretKey_key ~ "')",
-                "'" ~ aes_enc_dec_mode ~ "'",
-                "'DEFAULT'"
-            ] -%}
-            {%- if aes_enc_dec_secretScope_aad != "" and aes_enc_dec_secretKey_aad != "" -%}
-                {%- do args.append("secret('" ~ aes_enc_dec_secretScope_aad ~ "','" ~ aes_enc_dec_secretKey_aad ~ "')") -%}
-            {%- endif -%}
-            {%- set arg_string = args | join(', ') -%}
-            {%- if change_col_name == "inplace_substitute" -%}
-                {%- do withColumn_clause.append("CAST(" ~ "aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(column)) -%}
-            {%- elif prefix_suffix_opt == "Prefix" -%}
-                {%- do withColumn_clause.append("CAST(" ~ "aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
-            {%- else -%}
-                {%- do withColumn_clause.append("CAST(" ~ "aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
-            {%- endif -%}
-        {% endfor %}
-    {%- endif -%}
-    {%- if enc_dec_method == "try_aes_decrypt" -%}
-        {% for column in column_names %}
-            {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
-            {%- set args = [
-                "unbase64(" ~ quoted_column ~ ")",
-                "secret('" ~ aes_enc_dec_secretScope_key ~ "','" ~ aes_enc_dec_secretKey_key ~ "')",
-                "'" ~ aes_enc_dec_mode ~ "'",
-                "'DEFAULT'"
-            ] -%}
-            {%- if aes_enc_dec_secretScope_aad != "" and aes_enc_dec_secretKey_aad != "" -%}
-                {%- do args.append("secret('" ~ aes_enc_dec_secretScope_aad ~ "','" ~ aes_enc_dec_secretKey_aad ~ "')") -%}
-            {%- endif -%}
-            {%- set arg_string = args | join(', ') -%}
-            {%- if change_col_name == "inplace_substitute" -%}
-                {%- do withColumn_clause.append("CAST(" ~ "try_aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(column)) -%}
-            {%- elif prefix_suffix_opt == "Prefix" -%}
-                {%- do withColumn_clause.append("CAST(" ~ "try_aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(prefix_suffix_val ~ column)) -%}
-            {%- else -%}
-                {%- do withColumn_clause.append("CAST(" ~ "try_aes_decrypt(" ~ arg_string ~ ") AS STRING) AS " ~ prophecy_basics.quote_identifier(column ~ prefix_suffix_val)) -%}
-            {%- endif -%}
-        {% endfor %}
-    {%- endif -%}
-    #}
     {%- if enc_dec_method == "base64" -%}
         {% for column in column_names %}
             {%- set quoted_column = prophecy_basics.quote_identifier(column) -%}
