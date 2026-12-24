@@ -445,6 +445,27 @@
     {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(),
                                          prophecy_basics.dc_number_names() + ['int64', 'float64', 'bignumeric', 'bigdecimal', 'byteint'])) }}
 {%- endmacro %}
+{#- The type a BigQuery CAST can name for a schema type: BigQuery refuses a parameterized type in a CAST
+    ("Parameterized types are not allowed in CAST expressions"), so NUMERIC(38, 9), BIGNUMERIC(38, 18) or STRING(10)
+    lose their parameters. A NUMERIC / DECIMAL whose scale is over 9 or with more than 29 integer digits is a
+    BIGNUMERIC in BigQuery, so it is cast to BIGNUMERIC and keeps its digits. -#}
+{% macro bigquery__dc_cast_type(dtype) -%}
+    {%- set t = (dtype or '') | trim -%}
+    {%- set base = t.split('(')[0] | trim | lower -%}
+    {%- if base == 'float' -%}
+        {{ return('FLOAT64') }}
+    {%- endif -%}
+    {%- if '(' not in t or base not in ['numeric', 'decimal', 'bignumeric', 'bigdecimal', 'string', 'bytes'] -%}
+        {{ return(dtype) }}
+    {%- endif -%}
+    {%- if base in ['numeric', 'decimal'] -%}
+        {%- set params = t.split('(', 1)[1].split(')')[0].split(',') -%}
+        {%- set precision = (params[0] | trim | int) if params | length > 0 else 0 -%}
+        {%- set scale = (params[1] | trim | int) if params | length > 1 else 0 -%}
+        {{ return('BIGNUMERIC' if (scale > 9 or precision - scale > 29) else 'NUMERIC') }}
+    {%- endif -%}
+    {{ return({'bignumeric': 'BIGNUMERIC', 'bigdecimal': 'BIGNUMERIC', 'string': 'STRING', 'bytes': 'BYTES'}[base]) }}
+{%- endmacro %}
 {% macro duckdb__dc_kind(dtype) -%}
     {#- DuckDB: unsigned and wide integers; dbt reports a VARCHAR as character varying(256) -#}
     {{ return(prophecy_basics.dc_kind_of(dtype, prophecy_basics.dc_text_names(),
@@ -1305,8 +1326,8 @@
             {% set col_expr = "COALESCE(" ~ col_expr ~ ", " ~ prophecy_basics.dc_time_fill(replaceNullTimeWith, dtype, typedSchema) ~ ")" %}
         {% endif %}
 
-        {# BigQuery requires FLOAT64, not FLOAT #}
-        {% set cast_type = "FLOAT64" if base_type == "float" else dtype %}
+        {# BigQuery: FLOAT64, not FLOAT; no parameterized type (NUMERIC(38, 9), STRING(10)) in a CAST #}
+        {% set cast_type = prophecy_basics.bigquery__dc_cast_type(dtype) %}
         {# final cast back to original dtype; store override #}
         {% set final_expr = "CAST(" ~ col_expr ~ " AS " ~ cast_type ~ ")" %}
         {# a time column already has its own type (dc_time_fill) #}
