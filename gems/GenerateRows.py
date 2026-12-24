@@ -112,6 +112,23 @@ class GenerateRows(MacroSpec):
         diagnostics = super().validate(context, component)
         props = component.properties
 
+        if len(component.ports.inputs) > 1:
+            diagnostics.append(
+                Diagnostic(
+                    "component.ports.inputs",
+                    "Generate Rows takes at most one input. Remove the extra inputs.",
+                    SeverityLevelEnum.Error
+                )
+            )
+        elif component.ports.inputs and any(not name or not name.strip() for name in props.relation_name or [""]):
+            diagnostics.append(
+                Diagnostic(
+                    "component.properties.relation_name",
+                    "The input's name could not be found. Reconnect the input or give the upstream step a name.",
+                    SeverityLevelEnum.Error
+                )
+            )
+
         # Validate init_expr
         if props.init_expr is None or props.init_expr.strip() == "":
             diagnostics.append(
