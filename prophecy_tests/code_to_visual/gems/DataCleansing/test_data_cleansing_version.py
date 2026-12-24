@@ -383,13 +383,77 @@ def test_named_call_with_only_the_original_settings(gem, mod):
     assert "escapeTextValue" not in gem.apply(loaded, gemVersion=1)
 
 
-def test_unload_has_no_version_and_follows_the_settings(gem, mod):
-    """unloadProperties (the _oldMacroProperties the backend keeps as the fallback macro call) gets no version: a
-    version 2 gem with no redesign setting set unloads as the original parameter list."""
+def test_unload_without_version_follows_the_settings(gem, mod):
+    """unloadProperties (the _oldMacroProperties the backend keeps as the fallback macro call) called without a
+    version (an older Prophecy) is the version 1 rule: no redesign setting set unloads as the original list."""
     plain = props(mod, columnNames=["name"])
     assert [p.name for p in gem.unloadProperties(plain).parameters] == ORIGINAL_PARAMETERS
     redesigned = props(mod, columnNames=["name"], removeHtmlTags=True)
     assert "escapeTextValue" in [p.name for p in gem.unloadProperties(redesigned).parameters]
+
+
+@pytest.mark.parametrize("method", ["validate", "unloadProperties"])
+def test_validate_and_unload_take_the_saved_version(gem, method):
+    # like apply: the backend passes gemVersion to a method that declares it; missing means 1
+    import inspect
+    assert inspect.signature(getattr(gem, method)).parameters["gemVersion"].default == 1
+
+
+def as_parameters(unloaded):
+    return [(p.name, p.value) for p in unloaded.parameters]
+
+
+@pytest.mark.parametrize("case", sorted(golden()))
+def test_unload_at_version_1_is_unchanged(gem, mod, case):
+    saved = props(mod, **golden()[case]["properties"])
+    today = as_parameters(gem.unloadProperties(saved))
+    assert [n for n, _ in today] == ORIGINAL_PARAMETERS
+    assert as_parameters(gem.unloadProperties(saved, gemVersion=1)) == today
+    assert as_parameters(gem.unloadProperties(saved, gemVersion=None)) == today
+
+
+@pytest.mark.parametrize("case", sorted(golden()))
+def test_unload_of_an_old_gem_migrated_to_version_2_is_the_named_call(gem, mod, case):
+    saved = props(mod, **golden()[case]["properties"])
+    unloaded = as_parameters(gem.unloadProperties(saved, gemVersion=2))
+    # the same arguments apply writes at version 2, so the fallback call agrees with the code
+    assert unloaded == named_params(gem.apply(saved, gemVersion=2))
+    assert dict(unloaded)["escapeTextValue"] == "true"
+    assert as_parameters(gem.unloadProperties(saved, gemVersion=3)) == unloaded
+
+
+def validation_messages(gem, p, **kw):
+    from prophecy.cb.sql.Component import Component as C
+    comp = C(id="g", component="DataCleansing", metadata=SqlNodeMetadata(label="clean"), properties=p,
+             ports=NodePorts(inputs=[NodePort(id="i", slug="in0")], outputs=[NodePort(id="o", slug="out")]))
+    context = SqlContext(graph=SqlGraph(connections=[], nodes={}), projectName="p", projectMacros=[],
+                         dependencyProjectMacros={})
+    return [(str(getattr(d, "path", "")), d.message) for d in gem.validate(context, comp, **kw)]
+
+
+# old gems, no redesign setting: what validate says about them today (before validate read the version)
+OLD_GEMS_NOT_CHECKED_TODAY = [
+    # nothing picked: no column check on a version 1 gem
+    dict(columnNames=[], replaceNullTextFields=True),
+    # "nullToCustom" with an empty text value: no text value check on a version 1 gem
+    dict(columnNames=["name"], replaceNullTextFields=True, replaceNullTextWith=""),
+]
+
+
+@pytest.mark.parametrize("kw", OLD_GEMS_NOT_CHECKED_TODAY)
+def test_validate_at_version_1_is_unchanged(gem, mod, kw):
+    today = validation_messages(gem, props(mod, **kw))
+    assert not [m for _, m in today if "Select at least one column" in m]
+    assert validation_messages(gem, props(mod, **kw), gemVersion=1) == today
+    assert validation_messages(gem, props(mod, **kw), gemVersion=None) == today
+
+
+def test_old_gem_migrated_to_version_2_gets_the_named_form_checks(gem, mod):
+    nothing_picked = props(mod, columnNames=[], replaceNullTextFields=True)
+    assert "Select at least one column to clean." in [m for _, m in
+                                                      validation_messages(gem, nothing_picked, gemVersion=2)]
+    picked = props(mod, columnNames=["name"], replaceNullTextFields=True)
+    assert validation_messages(gem, picked, gemVersion=2) == validation_messages(gem, picked)
 
 
 # ------------------------------------------------------------------------------------------ a newly dropped gem
