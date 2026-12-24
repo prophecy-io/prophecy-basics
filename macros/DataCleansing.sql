@@ -32,9 +32,16 @@
     - excludedColumns (list or none): a list, even [], cleans every input column except those (columns added upstream
       later too) and columnNames is ignored; none cleans exactly columnNames.
     - removeColumnNullAllRows (bool): leave out the columns that hold no value in any row (all input columns).
+    - removeRowNullAllCols and removeColumnNullAllRows look at the input, before any cleaning. With Blank to NULL
+      (textEmptyMode='blankToNull') or 0 to NULL (numberEmptyMode='zeroToNull') they also look at the cleaned values,
+      so a row or a column that cleaning made entirely NULL goes too. Both checks cover every input column; one that is
+      not cleaned counts with its input value. When every column would go, no column is removed.
     - input_relations (list): set by Prophecy's planner when excludedColumns is a list or removeColumnNullAllRows is on: the
-      split input, read when the model runs (its columns; one COUNT query for the NULL columns). Before execute, or
-      without it, the schema argument is used and no column is removed.
+      split input, read when the model runs (its columns; one COUNT query for the NULL columns, before and after
+      cleaning). Before execute, or without it, the schema argument is used and no column is removed.
+    Order of steps: rows and columns entirely NULL in the input are removed; NULL replacement; HTML tags, invisible
+    characters, whitespace, Letters / Punctuation / Numbers; trim; case; Blank to NULL / 0 to NULL; then, with one of
+    those two on, rows and columns entirely NULL in the result are removed.
     Spaces at the start and end are trimmed after Letters / Numbers / Punctuation (the original call trims before them).
     Blank to NULL / 0 to NULL run last, so a value of only spaces becomes NULL when trimming is on.
     A set <type>EmptyMode always wins over the original replaceNull<Type> flag (an old gem switched to Leave as is stops
@@ -220,20 +227,64 @@
         {%- endfor -%}
         {%- set columnNames = picked -%}
     {%- endif -%}
+    {#- Each column's kind (text, number, date, time, other) decides which options apply; its type is kept for casts. -#}
+    {%- set column_kinds = {} -%}
+    {%- for c in schema -%}
+        {%- do column_kinds.update({(c.name | lower): prophecy_basics.dc_kind(c.dataType)}) -%}
+    {%- endfor -%}
+
+    {#- The cleaning options, passed as they are to the adapter for the SELECT and for the cleaned columns' check. -#}
+    {%- set cleaning = {
+        'modifyCase': modifyCase,
+        'replaceNullTextFields': replaceNullTextFields,
+        'replaceNullTextWith': replaceNullTextWith,
+        'replaceNullForNumericFields': replaceNullForNumericFields,
+        'replaceNullNumericWith': replaceNullNumericWith,
+        'trimWhiteSpace': trimWhiteSpace,
+        'removeTabsLineBreaksAndDuplicateWhitespace': removeTabsLineBreaksAndDuplicateWhitespace,
+        'allWhiteSpace': allWhiteSpace,
+        'cleanLetters': cleanLetters,
+        'cleanPunctuations': cleanPunctuations,
+        'cleanNumbers': cleanNumbers,
+        'replaceNullDateFields': replaceNullDateFields,
+        'replaceNullDateWith': replaceNullDateWith,
+        'replaceNullTimeFields': replaceNullTimeFields,
+        'replaceNullTimeWith': replaceNullTimeWith,
+        'textBlankToNull': textBlankToNull,
+        'numberZeroToNull': numberZeroToNull,
+        'removeInvisibleCharacters': removeInvisibleCharacters,
+        'removeHtmlTags': removeHtmlTags,
+        'lettersToKeep': lettersToKeep or '',
+        'numbersToKeep': numbersToKeep or '',
+        'punctuationToKeep': punctuationToKeep or '',
+        'columnKinds': column_kinds,
+        'typedSchema': typed_schema
+    } -%}
+    {#- Only Blank to NULL and 0 to NULL turn a value into NULL, so only they need the check on the cleaned values. -#}
+    {%- set makes_nulls = (textBlankToNull or numberZeroToNull) and columnNames | length > 0 -%}
+
+    {%- set made_null = [] -%}
     {%- if removeColumnNullAllRows and execute and input_relation is not none -%}
-        {%- set null_columns = prophecy_basics.dc_null_columns(input_relation, schema) -%}
+        {%- set cleaned = {} -%}
+        {%- if makes_nulls -%}
+            {%- set cleaned = adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name, schema,
+                columnNames=columnNames, expressionsOnly=true, **cleaning) -%}
+        {%- endif -%}
+        {%- set null_columns = prophecy_basics.dc_null_columns(input_relation, schema, cleaned) -%}
         {#- every column entirely NULL (or no schema yet): nothing is removed, since a SELECT needs a column -#}
-        {%- if null_columns | length > 0 and null_columns | length < schema | length -%}
+        {%- if null_columns.input | length + null_columns.cleaned | length < schema | length -%}
+            {#- NULL only once cleaned: left out after the cleaning, since the row check on the input needs its values -#}
+            {%- set made_null = null_columns.cleaned -%}
             {%- set kept = [] -%}
             {%- for c in schema -%}
-                {%- if (c.name | lower) not in null_columns -%}
+                {%- if (c.name | lower) not in null_columns.input -%}
                     {%- do kept.append(c) -%}
                 {%- endif -%}
             {%- endfor -%}
             {%- set schema = kept -%}
             {%- set kept_names = [] -%}
             {%- for n in columnNames -%}
-                {%- if (n | lower) not in null_columns -%}
+                {%- if (n | lower) not in null_columns.input -%}
                     {%- do kept_names.append(n) -%}
                 {%- endif -%}
             {%- endfor -%}
@@ -241,41 +292,14 @@
         {%- endif -%}
     {%- endif -%}
 
-    {#- Each column's kind (text, number, date, time, other) decides which options apply; its type is kept for casts. -#}
-    {%- set column_kinds = {} -%}
-    {%- for c in schema -%}
-        {%- do column_kinds.update({(c.name | lower): prophecy_basics.dc_kind(c.dataType)}) -%}
-    {%- endfor -%}
-
-    {{ return(adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name,
-        schema,
-        modifyCase,
-        columnNames,
-        replaceNullTextFields,
-        replaceNullTextWith,
-        replaceNullForNumericFields,
-        replaceNullNumericWith,
-        trimWhiteSpace,
-        removeTabsLineBreaksAndDuplicateWhitespace,
-        allWhiteSpace,
-        cleanLetters,
-        cleanPunctuations,
-        cleanNumbers,
-        removeRowNullAllCols,
-        replaceNullDateFields,
-        replaceNullDateWith,
-        replaceNullTimeFields,
-        replaceNullTimeWith,
-        textBlankToNull=textBlankToNull,
-        numberZeroToNull=numberZeroToNull,
-        removeInvisibleCharacters=removeInvisibleCharacters,
-        removeHtmlTags=removeHtmlTags,
-        lettersToKeep=lettersToKeep or '',
-        numbersToKeep=numbersToKeep or '',
-        punctuationToKeep=punctuationToKeep or '',
-        selectFromSchema=removeColumnNullAllRows and schema | length > 0,
-        columnKinds=column_kinds,
-        typedSchema=typed_schema)) }}
+    {%- set cleansed_sql = adapter.dispatch('DataCleansing', 'prophecy_basics')(relation_name, schema,
+        columnNames=columnNames, removeRowNullAllCols=removeRowNullAllCols,
+        selectFromSchema=removeColumnNullAllRows and schema | length > 0, **cleaning) -%}
+    {%- set check_rows = removeRowNullAllCols and makes_nulls and schema | length > 0 -%}
+    {%- if check_rows or made_null | length > 0 -%}
+        {{ return(prophecy_basics.dc_after_cleaning(cleansed_sql, schema, made_null, check_rows)) }}
+    {%- endif -%}
+    {{ return(cleansed_sql) }}
 {% endmacro %}
 
 
@@ -501,27 +525,52 @@
     {{ return("CAST('" ~ value ~ "' AS " ~ (dtype or 'TIMESTAMP') ~ ")") }}
 {%- endmacro %}
 
-{# The (lower-cased) names of the columns of `relation` that hold no value in any row; none when it has no rows. #}
-{% macro dc_null_columns(relation, schema) -%}
+{# The (lower-cased) names of the columns of `relation` that hold no value in any row: `input`, in the input itself, and
+   `cleaned`, only once cleaned. Both are empty when it has no rows. The `cleaned` argument is the SQL of each cleaned
+   column by upper-cased name (an adapter's expressionsOnly); empty checks the input alone. One query counts both. #}
+{% macro dc_null_columns(relation, schema, cleaned={}) -%}
+    {%- set out = {'input': [], 'cleaned': []} -%}
     {%- if schema | length == 0 -%}
-        {{ return([]) }}
+        {{ return(out) }}
     {%- endif -%}
     {%- set counts = ['COUNT(*) AS dc_rows'] -%}
     {%- for c in schema -%}
         {%- do counts.append('COUNT(' ~ prophecy_basics.dc_quote(c.name) ~ ') AS dc_n' ~ loop.index0) -%}
     {%- endfor -%}
+    {%- set cleaned_names = [] -%}
+    {%- for c in schema if (c.name | upper) in cleaned -%}
+        {%- do counts.append('COUNT(' ~ cleaned[c.name | upper] ~ ') AS dc_c' ~ loop.index0) -%}
+        {%- do cleaned_names.append(c.name | lower) -%}
+    {%- endfor -%}
     {%- set result = run_query('SELECT ' ~ counts | join(', ') ~ ' FROM ' ~ relation) -%}
     {%- set row = result.rows[0] -%}
     {%- if (row[0] | int) == 0 -%}
-        {{ return([]) }}
+        {{ return(out) }}
     {%- endif -%}
-    {%- set out = [] -%}
     {%- for c in schema -%}
         {%- if (row[loop.index] | int) == 0 -%}
-            {%- do out.append(c.name | lower) -%}
+            {%- do out.input.append(c.name | lower) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- for name in cleaned_names -%}
+        {%- if (row[schema | length + loop.index] | int) == 0 and name not in out.input -%}
+            {%- do out.cleaned.append(name) -%}
         {%- endif -%}
     {%- endfor -%}
     {{ return(out) }}
+{%- endmacro %}
+
+{# The check on the cleaned values. `sql` is a complete SELECT with the columns of `schema`; the result leaves out the
+   columns named in `made_null` and, with `check_rows`, the rows where every column is NULL. #}
+{% macro dc_after_cleaning(sql, schema, made_null, check_rows) -%}
+    {%- set kept = [] -%}
+    {%- set conds = [] -%}
+    {%- for c in schema if (c.name | lower) not in made_null -%}
+        {%- do kept.append(prophecy_basics.dc_quote(c.name)) -%}
+        {%- do conds.append(prophecy_basics.dc_quote(c.name) ~ ' IS NOT NULL') -%}
+    {%- endfor -%}
+    {{ return('WITH cleansed_rows AS (\n' ~ sql ~ '\n)\nSELECT ' ~ (kept | join(', ') if made_null | length > 0 else '*')
+        ~ ' FROM cleansed_rows' ~ (' WHERE ' ~ conds | join(' OR ') if check_rows else '')) }}
 {%- endmacro %}
 
 {% macro dc_quote(name) -%}
@@ -566,7 +615,8 @@
         punctuationToKeep='',
         selectFromSchema=False,
         columnKinds=none,
-        typedSchema=False
+        typedSchema=False,
+        expressionsOnly=False
 ) %}
 
     {% set bt = "`" %}
@@ -713,6 +763,11 @@
         {% endif %}
     {% endfor %}
 
+    {# the cleaned columns' SQL alone, by upper-cased name (dc_null_columns counts them) #}
+    {% if expressionsOnly %}
+        {{ return(override_map) }}
+    {% endif %}
+
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
     {% set output_columns = [] %}
     {% for c in schema %}
@@ -761,7 +816,8 @@
         punctuationToKeep='',
         selectFromSchema=False,
         columnKinds=none,
-        typedSchema=False
+        typedSchema=False,
+        expressionsOnly=False
 ) %}
 
     {{ log("Applying dataset-specific cleansing operations", info=True) }}
@@ -799,6 +855,7 @@
     {# Check if columnNames is not empty #}
     {%- if columnNames | length > 0 or selectFromSchema -%}
         {%- set columns_to_select = [] -%}
+        {%- set override_map = {} -%}
         {%- set col_type_map = {} -%}
         {%- set col_name_map = {} -%}
         {%- for col in schema -%}
@@ -918,8 +975,13 @@
                     {%- set col_expr = col_expr ~ "::" ~ dtype -%}
                 {%- endif -%}
                 {%- do columns_to_select.append(col_expr ~ ' AS ' ~ '"' ~ actual_name ~ '"') -%}
+                {%- do override_map.update({(col_name | upper): col_expr}) -%}
             {%- endif -%}
         {%- endfor -%}
+        {#- the cleaned columns' SQL alone, by upper-cased name (dc_null_columns counts them) -#}
+        {%- if expressionsOnly -%}
+            {{ return(override_map) }}
+        {%- endif -%}
 
         {# Get the schema of cleansed data #}
         {%- set output_columns = [] -%}
@@ -995,7 +1057,8 @@
         punctuationToKeep='',
         selectFromSchema=False,
         columnKinds=none,
-        typedSchema=False
+        typedSchema=False,
+        expressionsOnly=False
 ) %}
 
     {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
@@ -1141,6 +1204,11 @@
         {% endif %}
     {% endfor %}
 
+    {# the cleaned columns' SQL alone, by upper-cased name (dc_null_columns counts them) #}
+    {% if expressionsOnly %}
+        {{ return(override_map) }}
+    {% endif %}
+
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
     {% set output_columns = [] %}
     {% for c in schema %}
@@ -1189,7 +1257,8 @@
         punctuationToKeep='',
         selectFromSchema=False,
         columnKinds=none,
-        typedSchema=False
+        typedSchema=False,
+        expressionsOnly=False
 ) %}
 
     {% set bt = "`" %}
@@ -1338,6 +1407,11 @@
             {% do override_map.update({ (col_name | upper): final_expr }) %}
         {% endif %}
     {% endfor %}
+
+    {# the cleaned columns' SQL alone, by upper-cased name (dc_null_columns counts them) #}
+    {% if expressionsOnly %}
+        {{ return(override_map) }}
+    {% endif %}
 
     {# ───────────── 4) Keep original order, apply overrides ───────────── #}
     {% set output_columns = [] %}
