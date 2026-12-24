@@ -1,7 +1,7 @@
-"""Pivot with grand totals: the Grand total row is last and the groups come in ascending order of the Rows fields
-(as grouped, so numbers sort as numbers). The ORDER BY qualifies plain Rows columns with the input, so they can't
-resolve to the output column of the same name. Runs on DuckDB; the same SQL was run by hand on Databricks,
-Snowflake and BigQuery."""
+"""Pivot with grand totals: the Grand total row is last and the groups come in ascending order of the Rows values
+(as grouped, so numbers sort as numbers), NULL groups after the others. The grouped query also selects hidden sort
+columns, and an outer query orders by them and drops them, so the output columns stay as they were. Runs on DuckDB;
+the same cases were run by hand on Databricks, Snowflake and BigQuery."""
 import os
 import sys
 
@@ -17,63 +17,96 @@ SCHEMA = [{"name": "k", "dataType": "Integer"}, {"name": "quarter", "dataType": 
           {"name": "amount", "dataType": "Integer"}]
 
 
-def _sql(dialect, rows, output, relation="in0", schema=SCHEMA):
-    return render(dialect, ([relation], schema, rows, [pc.fixed("quarter", "Q1", "Q2")], [pc.calc("sum", "amount")],
-                            [], ", ", output))
+def _sql(dialect, rows, output, schema=SCHEMA, values=None):
+    return render(dialect, (["in0"], schema, rows, [pc.fixed("quarter", "Q1", "Q2")],
+                            values or [pc.calc("sum", "amount")], [], ", ", output))
 
 
-def _run(rows, output):
+def _run(rows, output, values=None):
     duckdb = pytest.importorskip("duckdb")
     con = duckdb.connect()
     con.execute("CREATE TABLE in0 (k INTEGER, quarter VARCHAR, amount INTEGER)")
     con.executemany("INSERT INTO in0 VALUES (?, ?, ?)", ROWS)
-    sql = _sql("duckdb", rows, output)
+    sql = _sql("duckdb", rows, output, values=values)
     cur = con.execute(sql)
-    return sql, [c[0] for c in cur.description], cur.fetchall()
+    return sql, [(c[0], str(c[1])) for c in cur.description], cur.fetchall()
 
 
 def test_grand_total_is_last_and_groups_ascend():
     sql, cols, got = _run([pc.x("k")], {"grandTotals": True})
-    assert cols == ["k", "Q1", "Q2"], sql
+    assert [c[0] for c in cols] == ["k", "Q1", "Q2"], sql
     assert [r[0] for r in got] == ["9", "10", "100", None, "Grand total"], sql
     assert got[-1][1:] == (13, 8)
 
 
 def test_every_rows_field_orders_the_groups():
     sql, cols, got = _run([pc.x("quarter", "q"), pc.x("k")], {"grandTotals": True})
-    assert cols == ["q", "k", "Q1", "Q2"], sql
+    assert [c[0] for c in cols] == ["q", "k", "Q1", "Q2"], sql
     assert [(r[0], r[1]) for r in got] == [("Q1", 9), ("Q1", 10), ("Q1", 100), ("Q1", None), ("Q2", 9),
                                            ("Q2", 10), ("Grand total", None)], sql
 
 
-def test_a_rows_expression_is_ordered_on_duckdb():
-    sql, cols, got = _run([pc.x("k * 2", "k")], {"grandTotals": True})
-    assert [r[0] for r in got] == ["18", "20", "200", None, "Grand total"], sql
+@pytest.mark.parametrize("rows, expected", [
+    ([pc.x("k * 2", "k")], ["18", "20", "200", None, "Grand total"]),  # reuses the input name
+    ([pc.x("k * -1", "neg")], ["-100", "-10", "-9", None, "Grand total"]),
+])
+def test_a_rows_expression_is_ordered_by_its_value(rows, expected):
+    sql, _, got = _run(rows, {"grandTotals": True})
+    assert [r[0] for r in got] == expected, sql
 
 
-@pytest.mark.parametrize("dialect", ["databricks", "bigquery", "snowflake", "duckdb"])
-def test_the_order_by_qualifies_plain_rows_with_the_input(dialect):
-    rows = [pc.x("region"), pc.x("year")]
-    sql = render(dialect, (["in0"], pc.schema(dialect), rows, [pc.fixed("quarter", "Q1")],
-                           [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
-    assert sql.endswith(" FROM in0 GROUP BY GROUPING SETS ((" + ("in0.region, in0.year" if dialect == "bigquery"
-                        else "region, year") + "), ()) ORDER BY GROUPING(in0.region), in0.region ASC NULLS LAST,"
-                        " in0.year ASC NULLS LAST"), sql
+@pytest.mark.parametrize("output, values", [
+    ({"grandTotals": True}, None),
+    ({"grandTotals": True, "emptyCells": "zero"}, None),
+    ({"grandTotals": True}, [pc.calc("pctCol", "amount"), pc.calc("count", "amount")]),
+])
+def test_the_output_columns_are_those_of_the_grouped_query(output, values):
+    """Names, order and types as the grouped query alone gives them (what the macro wrote before the ordering)."""
+    duckdb = pytest.importorskip("duckdb")
+    sql, cols, _ = _run([pc.x("k")], output, values)
+    grouped = sql[sql.index("FROM (") + 6:sql.rindex(") AS pivot_grouped")]
+    con = duckdb.connect()
+    con.execute("CREATE TABLE in0 (k INTEGER, quarter VARCHAR, amount INTEGER)")
+    inner = [(c[0], str(c[1])) for c in con.execute(grouped).description]
+    assert cols == [c for c in inner if not c[0].startswith("prophecy_pivot_")], sql
 
 
-def test_a_relation_that_cant_qualify_a_column_gets_an_alias():
-    sql = _sql("databricks", [pc.x("k")], {"grandTotals": True}, relation="cat.sch.orders")
-    assert " FROM cat.sch.orders AS pivot_input GROUP BY GROUPING SETS ((k), ())" in sql, sql
-    assert sql.endswith(" ORDER BY GROUPING(pivot_input.k), pivot_input.k ASC NULLS LAST"), sql
+@pytest.mark.parametrize("dialect, drop", [("databricks", "EXCEPT"), ("bigquery", "EXCEPT"),
+                                           ("snowflake", "EXCLUDE"), ("duckdb", "EXCLUDE")])
+def test_the_sort_columns_are_dropped_in_each_dialect(dialect, drop):
+    sql = render(dialect, (["in0"], pc.schema(dialect), [pc.x("region"), pc.x("upper(product)", "product")],
+                           [pc.fixed("quarter", "Q1")], [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+    hidden = "prophecy_pivot_total, prophecy_pivot_row_1, prophecy_pivot_row_2"
+    assert sql.startswith(f"SELECT * {drop} ({hidden}) FROM (SELECT "), sql
+    assert sql.endswith(") AS pivot_grouped ORDER BY prophecy_pivot_total ASC NULLS LAST, prophecy_pivot_row_1 ASC"
+                        " NULLS LAST, prophecy_pivot_row_2 ASC NULLS LAST"), sql
 
 
-def test_databricks_leaves_the_order_to_the_engine_with_a_rows_expression():
-    """Databricks resolves the names in an ORDER BY expression to the output columns and refuses them qualified
-    (GROUPING_COLUMN_MISMATCH / UNRESOLVED_COLUMN), so no ORDER BY there, as before."""
-    sql = _sql("databricks", [pc.x("upper(quarter)", "quarter")], {"grandTotals": True})
-    assert "ORDER BY" not in sql and sql.endswith("GROUP BY GROUPING SETS ((upper(quarter)), ())"), sql
+def test_the_sort_column_names_dont_clash_with_an_input_or_output_name():
+    schema = SCHEMA + [{"name": "prophecy_pivot_total", "dataType": "Integer"}]
+    sql = _sql("databricks", [pc.x("k")], {"grandTotals": True}, schema=schema)
+    assert "SELECT * EXCEPT (prophecy_pivot_x_total, prophecy_pivot_x_row_1) FROM (" in sql, sql
+    sql = _sql("databricks", [pc.x("k", "prophecy_pivot_row_1")], {"grandTotals": True})
+    assert "EXCEPT (prophecy_pivot_x_total, prophecy_pivot_x_row_1)" in sql, sql
 
 
 def test_without_grand_totals_the_query_is_unchanged():
     sql = _sql("duckdb", [pc.x("k")], {"grandTotals": False, "emptyCells": "zero"})
-    assert "ORDER BY" not in sql and "pivot_input" not in sql and sql.endswith(" FROM in0 GROUP BY k"), sql
+    assert "ORDER BY" not in sql and "prophecy_pivot_" not in sql and sql.endswith(" FROM in0 GROUP BY k"), sql
+
+
+def test_bigquery_reads_a_first_rows_expression_with_any_value():
+    """BigQuery matches a grouped expression only as a whole SELECT item: inside the Grand total CASE it failed with
+    "neither grouped nor aggregated". The SQL was run on BigQuery."""
+    sql = render("bigquery", (["in0"], pc.schema("bigquery"), [pc.x("upper(region)", "region")],
+                              [pc.fixed("quarter", "Q1")], [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+    assert ("SELECT CASE WHEN GROUPING(upper(region)) = 1 THEN 'Grand total' ELSE CAST(ANY_VALUE(upper(region)) AS"
+            " STRING) END AS region, ") in sql, sql
+    assert ", upper(region) AS prophecy_pivot_row_1 FROM in0 " in sql, sql
+
+
+@pytest.mark.parametrize("dialect", ["databricks", "snowflake", "duckdb"])
+def test_other_engines_dont_wrap_a_rows_expression_in_any_value(dialect):
+    sql = render(dialect, (["in0"], pc.schema(dialect), [pc.x("upper(region)", "region")],
+                           [pc.fixed("quarter", "Q1")], [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+    assert "ANY_VALUE" not in sql, sql

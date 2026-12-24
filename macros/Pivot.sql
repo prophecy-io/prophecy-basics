@@ -906,8 +906,12 @@
             {%- set name = r.name if r.name is not none else prophecy_basics.pivot_safe_name(r.code) -%}
             {%- set last = modules.re.search('(?:`[^`]+`|"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)$', r.code) -%}
             {%- set written = last.group(0) if (prophecy_basics.pivot_is_plain_column(r.code) and last and prophecy_basics.pivot_unquote(last.group(0)) == name) else prophecy_basics.pivot_name(d, name) -%}
+            {#- BigQuery matches a grouped expression only as a whole SELECT item, not inside the CASE ("neither
+                grouped nor aggregated"): read a Rows expression's group value with ANY_VALUE, the same for every
+                input row of the group -#}
+            {%- set value = ('ANY_VALUE(' ~ r.code ~ ')') if (d == 'bigquery' and not prophecy_basics.pivot_is_plain_column(r.code)) else r.code -%}
             {%- do projection.append('CASE WHEN GROUPING(' ~ r.code ~ ') = 1 THEN ' ~ prophecy_basics.pivot_string(d, 'Grand total')
-                ~ ' ELSE CAST(' ~ r.code ~ ' AS ' ~ prophecy_basics.pivot_text_type(d) ~ ') END AS ' ~ written) -%}
+                ~ ' ELSE CAST(' ~ value ~ ' AS ' ~ prophecy_basics.pivot_text_type(d) ~ ') END AS ' ~ written) -%}
         {%- elif r.name is not none and prophecy_basics.pivot_unquote(r.code.split('.')[-1]) != r.name -%}
             {%- do projection.append(r.code ~ ' AS ' ~ prophecy_basics.pivot_name(d, r.name)) -%}
         {%- else -%}
@@ -916,43 +920,41 @@
     {%- endfor -%}
     {%- set row_codes = [] -%}
     {%- for r in row_items -%}{%- do row_codes.append(r.code) -%}{%- endfor -%}
-    {#- the input as the ORDER BY of grand totals qualifies Rows columns with: its name, or an alias when the name
-        can't qualify a column (a dotted or several relations) -#}
-    {%- set qualifier = none -%}
-    {%- set from_clause = from_sql -%}
-    {%- if row_codes | length > 0 and totals -%}
-        {%- if relation_list | length == 1 and prophecy_basics.pivot_is_plain_column(from_sql) and '.' not in from_sql -%}
-            {%- set qualifier = from_sql -%}
-        {%- elif relation_list | length == 1 -%}
-            {%- set qualifier = 'pivot_input' -%}
-            {%- set from_clause = from_sql ~ ' AS pivot_input' -%}
-        {%- endif -%}
-    {%- endif -%}
-    {%- set sql = 'SELECT ' ~ (projection + cells) | join(', ') ~ ' FROM ' ~ from_clause -%}
+    {%- set sql = 'SELECT ' ~ (projection + cells) | join(', ') ~ ' FROM ' ~ from_sql -%}
     {%- if filters_sql | length > 0 -%}
         {%- set sql = sql ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
     {%- endif -%}
     {%- if row_codes | length > 0 and totals -%}
-        {%- set sql = sql ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
-        {#- Grand total last, the groups ascending by the Rows fields. A plain Rows column is qualified with the input
-            here, so it can't resolve to the output column of the same name (the first one holds the 'Grand total'
-            text: Databricks refuses GROUPING of it with GROUPING_COLUMN_MISMATCH). -#}
-        {%- set order_by = [] -%}
-        {%- for c in row_codes -%}
-            {%- set q = (qualifier ~ '.' ~ c) if (qualifier is not none and prophecy_basics.pivot_is_plain_column(c) and '.' not in c) else c -%}
-            {#- BigQuery's plain Rows columns are already qualified with the input (above) -#}
-            {%- if loop.first -%}{%- do order_by.append('GROUPING(' ~ q ~ ')') -%}{%- endif -%}
-            {%- do order_by.append(q ~ ' ASC NULLS LAST') -%}
+        {#- Grand total last, the groups ascending by the Rows values (as grouped, so numbers sort as numbers): the
+            grouped query also selects hidden sort columns (the GROUPING flag, then each Rows value), and an outer
+            query orders by them and drops them, so the output columns, their names, order and types don't change.
+            Sorting in the grouped query itself can't work for every Rows field: there a name resolves to the
+            output column of the same name (the first one holds the 'Grand total' text), and Databricks and
+            BigQuery can't take a Rows expression in its ORDER BY. -#}
+        {%- set taken = [] -%}
+        {%- for n in seen -%}{%- do taken.append(n | lower) -%}{%- endfor -%}
+        {%- for f in schema -%}{%- do taken.append((f.get('name') ~ '') | lower) -%}{%- endfor -%}
+        {%- set prefix = namespace(value='prophecy_pivot_') -%}
+        {%- for _ in range(100) -%}
+            {%- set clash = namespace(any=false) -%}
+            {%- for t in taken -%}{%- if t.startswith(prefix.value) -%}{%- set clash.any = true -%}{%- endif -%}{%- endfor -%}
+            {%- if clash.any -%}{%- set prefix.value = prefix.value ~ 'x_' -%}{%- endif -%}
         {%- endfor -%}
-        {#- Databricks resolves names in an expression of the ORDER BY to the output columns, and can't take them
-            qualified there: with a Rows expression the order is left to the engine, as before -#}
-        {%- set expressions = namespace(any=false) -%}
+        {%- set hidden = [prefix.value ~ 'total'] -%}
+        {%- set keys = ['GROUPING(' ~ row_codes[0] ~ ') AS ' ~ prefix.value ~ 'total'] -%}
         {%- for c in row_codes -%}
-            {%- if not prophecy_basics.pivot_is_plain_column(c) -%}{%- set expressions.any = true -%}{%- endif -%}
+            {%- do hidden.append(prefix.value ~ 'row_' ~ loop.index) -%}
+            {%- do keys.append(c ~ ' AS ' ~ prefix.value ~ 'row_' ~ loop.index) -%}
         {%- endfor -%}
-        {%- if not (d == 'databricks' and expressions.any) -%}
-            {%- set sql = sql ~ ' ORDER BY ' ~ order_by | join(', ') -%}
+        {%- set sql = 'SELECT ' ~ (projection + cells + keys) | join(', ') ~ ' FROM ' ~ from_sql -%}
+        {%- if filters_sql | length > 0 -%}
+            {%- set sql = sql ~ ' WHERE ' ~ filters_sql | join(' AND ') -%}
         {%- endif -%}
+        {%- set sql = sql ~ ' GROUP BY GROUPING SETS ((' ~ row_codes | join(', ') ~ '), ())' -%}
+        {%- set order_by = [] -%}
+        {%- for h in hidden -%}{%- do order_by.append(h ~ ' ASC NULLS LAST') -%}{%- endfor -%}
+        {%- set sql = 'SELECT *' ~ (' EXCLUDE (' if d in ['snowflake', 'duckdb'] else ' EXCEPT (') ~ hidden | join(', ')
+            ~ ') FROM (' ~ sql ~ ') AS pivot_grouped ORDER BY ' ~ order_by | join(', ') -%}
     {%- elif row_codes | length > 0 -%}
         {%- set sql = sql ~ ' GROUP BY ' ~ row_codes | join(', ') -%}
     {%- endif -%}
