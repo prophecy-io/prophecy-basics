@@ -310,3 +310,55 @@ def test_column_types_classify_as_the_macro_classifies_them(gem_module, data_typ
 
 def test_a_pivot_column_the_input_doesnt_have_is_unknown(gem_module):
     assert gem_module._pivot_kind([("a", "Integer")], "b") == "unknown"
+
+
+def test_validate_warns_when_a_setting_changes_the_output_type(gem, gem_module, monkeypatch):
+    """A text value on a number pivot column never matches (an all-NULL column), and a text or blank empty-cell value
+    turns number results into text: both run, so they are warnings, not errors."""
+    import dataclasses
+    import json
+    import types
+    monkeypatch.setattr(gem_module.MacroSpec, "validate", lambda self, context, component: [])
+    schema = json.dumps([{"name": "channel", "dataType": "String"}, {"name": "region", "dataType": "String"},
+                         {"name": "units", "dataType": "Integer"}, {"name": "is_vip", "dataType": "Boolean"},
+                         {"name": "order_amount", "dataType": "Integer"}, {"name": "note", "dataType": "String"}])
+
+    def check(columns, values, output=None):
+        props = gem._properties_from({"rows": [pc.x("channel")], "columns": columns, "values": values,
+                                      "filters": [], "separator": ", ", "output": output or {}})
+        diags = gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(props, schema=schema)))
+        assert all(d.severity == gem_module.SeverityLevelEnum.Warning for d in diags), [(d.path, d.message) for d in diags]
+        return {d.path: d.message for d in diags}
+
+    total = [pc.calc("sum", "order_amount")]
+    # abc on an Integer column: warned on that value only; numbers (also with spaces) and text columns are fine
+    warned = check([pc.fixed("units", "1", " 2 ", "abc", "-1.5e3")], total)
+    assert list(warned) == ["properties.columns[0].values[2]"], warned
+    assert "units holds numbers" in warned["properties.columns[0].values[2]"]
+    assert check([pc.fixed("is_vip", "true", "yes")], total).keys() == {"properties.columns[0].values[1]"}
+    assert check([pc.fixed("region", "abc", "2024")], total) == {}
+    assert check([pc.all_values("units")], total) == {}
+
+    # Show a value: N/A or blank on a Sum turns the columns into String; a number keeps them numeric
+    by_region = [pc.all_values("region")]
+    na = check(by_region, total, {"emptyCells": "value", "emptyValue": "N/A"})
+    assert "'N/A' isn't a number" in na["properties.output.emptyValue"] and "Sum of order_amount" in \
+        na["properties.output.emptyValue"]
+    blank = check(by_region, total, {"emptyCells": "value", "emptyValue": ""})
+    assert "Write the value for empty cells" in blank["properties.output.emptyValue"]
+    assert check(by_region, total, {"emptyCells": "value", "emptyValue": "-1"}) == {}
+    assert check(by_region, total, {"emptyCells": "zero"}) == {}
+    # text results (Max of a text column, Concatenation) take a text empty-cell value as they are
+    text_calcs = [pc.calc("max", "note"), pc.calc("concat", "note")]
+    assert check(by_region, text_calcs, {"emptyCells": "value", "emptyValue": "N/A"}) == {}
+    assert "properties.output.emptyValue" in check(by_region, [pc.calc("max", "units")],
+                                                   {"emptyCells": "value", "emptyValue": "N/A"})
+
+    # an unreadable schema gives no type warnings, and a Jinja value gets only its Jinja error
+    props = gem._properties_from({"rows": [pc.x("channel")], "columns": [pc.fixed("units", "abc")], "values": total,
+                                  "filters": [], "separator": ", ", "output": {}})
+    assert gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(props, schema="not a schema {"))) == []
+    jinja = gem._properties_from({"rows": [pc.x("channel")], "columns": [pc.fixed("units", "{{ var('u') }}")],
+                                  "values": total, "filters": [], "separator": ", ", "output": {}})
+    diags = gem.validate(None, types.SimpleNamespace(properties=dataclasses.replace(jinja, schema=schema)))
+    assert [d.severity for d in diags] == [gem_module.SeverityLevelEnum.Error], [(d.path, d.message) for d in diags]

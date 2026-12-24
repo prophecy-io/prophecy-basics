@@ -287,10 +287,17 @@ class Pivot(MacroSpec):
         def error(path, message):
             diagnostics.append(Diagnostic(path, message, SeverityLevelEnum.Error))
 
+        def warning(path, message):
+            diagnostics.append(Diagnostic(path, message, SeverityLevelEnum.Warning))
+
         def no_jinja(path, text, what):
             if self._has_jinja(text):
                 error(path, f"{what} can't use Jinja ({{{{, {{% or {{#}}).")
 
+        try:
+            fields = [(f["name"], f["dataType"]) for f in self._schema_fields(props.schema)]
+        except (ValueError, SyntaxError, TypeError):
+            fields = []  # an unreadable schema: no type warnings rather than a failed validate
         rows = list(props.rows or [])
         row_texts = [self._text(r).strip() for r in rows]
         for i, t in enumerate(row_texts):
@@ -319,6 +326,7 @@ class Pivot(MacroSpec):
             values = list(c.values or [])
             if not values:
                 error(f"{path}.values", "Add at least one value, or use all values.")
+            kind = _pivot_kind(fields, column) if column else "unknown"
             seen = set()
             for j, v in enumerate(values):
                 raw = self._text(v)
@@ -326,6 +334,12 @@ class Pivot(MacroSpec):
                     error(f"{path}.values[{j}]", "Write a value or remove it.")
                 elif raw in seen:
                     error(f"{path}.values[{j}]", f"The value {raw} is listed twice.")
+                elif not self._has_jinja(raw) and not _value_fits(kind, raw):
+                    # the macro writes it as text: Databricks then matches no row (a NULL column), Snowflake and
+                    # BigQuery reject the comparison when the model runs
+                    warning(f"{path}.values[{j}]",
+                            f"{column} holds {'numbers' if kind == 'number' else 'true/false'}, so '{raw.strip()}' "
+                            f"won't match any row: its columns will be empty (NULL), or the run fails on some warehouses.")
                 seen.add(raw)
                 no_jinja(f"{path}.values[{j}]", raw, "A value")
                 no_jinja(f"{path}.values[{j}].alias", self._alias(v), "A value's name")
@@ -368,6 +382,19 @@ class Pivot(MacroSpec):
             error("properties.output.columnNames", "Column names must be value_calc, calc_value or Automatic.")
         if output.emptyCells not in (None, "") + EMPTY_CELLS:
             error("properties.output.emptyCells", "Empty cells must be zero or value.")
+        if output.emptyCells == "value":
+            empty = (output.emptyValue or "").strip()
+            numeric = [_calculation_label(v, self._text(v.column)) for v in values if _gives_number(fields, v, self._text(v.column))]
+            if numeric and not _NUMBER.fullmatch(empty) and not self._has_jinja(empty):
+                shown = ", ".join(numeric[:3]) + (", ..." if len(numeric) > 3 else "")
+                if not empty:
+                    warning("properties.output.emptyValue",
+                            f"Write the value for empty cells, or choose Leave empty: left blank, empty cells get an "
+                            f"empty text and the columns of {shown} become text (String) instead of numbers.")
+                else:
+                    warning("properties.output.emptyValue",
+                            f"'{empty}' isn't a number, so the columns of {shown} become text (String) instead of "
+                            f"numbers. Use a number such as 0 to keep them numeric.")
         no_jinja("properties.separator", props.separator, "The separator")
         no_jinja("properties.output.nameSeparator", output.nameSeparator, "The name separator")
         no_jinja("properties.output.emptyValue", output.emptyValue, "The empty-cell value")
@@ -704,6 +731,38 @@ def _pivot_kind(fields: list, column: str) -> str:
     if t.startswith("timestamp"):
         return "timestamp"
     return "unknown"
+
+
+def _value_fits(kind: str, raw: str) -> bool:
+    """Whether a fixed Columns value can match a number or boolean pivot column (pivot_literal writes anything else
+    as text, which Databricks compares as NULL and other warehouses reject or never match)."""
+    t = (raw or "").strip()
+    if kind == "number":
+        return _NUMBER.fullmatch(t) is not None
+    if kind == "boolean":
+        return t.lower() in ("true", "false")
+    return True
+
+
+# Calculations whose result is a number whatever the column's type; min/max/first/last follow their column.
+_NUMBER_CALCULATIONS = ("sum", "avg", "count", "countAll", "distinct", "distinctAll", "pctCol", "pctRow", "stddev",
+                        "variance")
+
+
+def _calculation_label(v, column: str) -> str:
+    """How the builder names a Values entry ("Sum of order_amount")."""
+    labels = [c["label"] for c in PIVOT_CALCULATIONS if c["value"] == v.calculation]
+    label = labels[0] if labels else v.calculation
+    return (v.alias or f"{label} {column.strip()}").strip()
+
+
+def _gives_number(fields: list, v, column: str) -> bool:
+    """Whether a Values entry's cells are numbers (a text empty-cell value turns them into text)."""
+    if v.calculation in _NUMBER_CALCULATIONS:
+        return True
+    if v.calculation in ("min", "max", "first", "last"):
+        return _pivot_kind(fields, column) == "number"
+    return False
 
 
 def _macro_writes_string(kind: str, raw: str) -> bool:
