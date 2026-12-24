@@ -12,6 +12,7 @@ from union_render import CompilerError, render, render_code  # noqa: E402
 
 A = ["id", "Name", "amt"]
 B = ["NAME", "id", "extra"]
+B_SAME_CASE = ["Name", "id", "extra"]  # B with A's spelling of Name: Snowflake's BY NAME lines it up
 
 
 def schema(cols):
@@ -33,7 +34,7 @@ def kwargs(input_relations=None, **_):
 # ---------------------------------------------------------------------------------------------- SQL per warehouse
 
 @pytest.mark.parametrize("dialect,kw,sql", [
-    ("snowflake", {}, "SELECT * FROM a\nUNION ALL BY NAME SELECT * FROM b"),
+    ("snowflake", {"cols": (A, B_SAME_CASE)}, "SELECT * FROM a\nUNION ALL BY NAME SELECT * FROM b"),
     ("duckdb", {"preserve": False}, "SELECT * FROM a\nUNION BY NAME SELECT * FROM b"),
     ("bigquery", {}, "SELECT * FROM a\nFULL UNION ALL BY NAME SELECT * FROM b"),
     ("bigquery", {"preserve": False, "on": "error"}, "SELECT * FROM a\nUNION DISTINCT BY NAME SELECT * FROM b"),
@@ -51,7 +52,7 @@ def kwargs(input_relations=None, **_):
      'SELECT "id" AS "id", "Name" AS "Name" FROM a\nUNION ALL SELECT "x" AS "id", "y" AS "Name" FROM b'),
     ("duckdb", {"match": "position", "on": "ignore", "cols": (["x"], A)},
      'SELECT "x" AS "x", NULL AS "Name", NULL AS "amt" FROM a\nUNION ALL SELECT "id" AS "x", "Name" AS "Name", "amt" AS "amt" FROM b'),
-    ("snowflake", {"source": "src"},
+    ("snowflake", {"source": "src", "cols": (A, B_SAME_CASE)},
      "SELECT *, 'A' AS \"src\" FROM a\nUNION ALL BY NAME SELECT *, 'B''s' AS \"src\" FROM b"),
     ("bigquery", {"source": "src"},
      "SELECT *, 'A' AS `src` FROM a\nFULL UNION ALL BY NAME SELECT *, 'B\\'s' AS `src` FROM b"),
@@ -79,7 +80,40 @@ def test_by_name_stop_the_run(dialect):
     with pytest.raises(CompilerError, match=r"Union: input 'A' is missing extra; input 'B's' is missing amt"):
         render(dialect, args(on="error"))
     same = render(dialect, args(on="error", cols=(A, ["AMT", "name", "ID"])))
-    assert "BY NAME" in same if dialect != "databricks" else "`AMT` AS `amt`" in same
+    expected = {"databricks": "`AMT` AS `amt`", "snowflake": '"AMT" AS "amt"', "duckdb": "BY NAME"}[dialect]
+    assert expected in same
+
+
+# Snowflake's UNION BY NAME keeps ID and "id" apart (two columns, each half NULL), so when the inputs spell a column
+# differently in case the macro writes the projections, which match names case-insensitively like the gem.
+CASE_A = ["ID", "NAME", "QTY"]
+CASE_B = ["qty", "name", "id"]
+CASE_SQL = ('SELECT "ID" AS "ID", "NAME" AS "NAME", "QTY" AS "QTY" FROM a\n'
+            'UNION ALL SELECT "id" AS "ID", "name" AS "NAME", "qty" AS "QTY" FROM b')
+
+
+@pytest.mark.parametrize("on", ["warn", "ignore", "error"])
+def test_snowflake_names_differing_in_case_line_up(on):
+    logs = []
+    assert render("snowflake", args(on=on, cols=(CASE_A, CASE_B)), logs=logs) == CASE_SQL
+    assert logs == []
+
+
+def test_snowflake_names_differing_in_case_stop_the_run_on_a_real_mismatch():
+    with pytest.raises(CompilerError, match=r"Union: input 'A' is missing extra"):
+        render("snowflake", args(on="error", cols=(CASE_A, CASE_B + ["extra"])))
+
+
+def test_snowflake_names_differing_in_case_read_at_run_time():
+    kw = {"dynamic": True, "input_relations": ["m__a", "m__b"], "on": "ignore", "cols": ([], [])}
+    columns_of = {"m__a": CASE_A, "m__b": CASE_B}
+    assert render("snowflake", args(**kw), columns_of=lambda r: columns_of[r], kwargs=kwargs(**kw)) == CASE_SQL
+
+
+def test_snowflake_keeps_by_name_when_case_cannot_be_settled():
+    # same spelling everywhere, columns unknown, or one input holding both ID and id: the warehouse's BY NAME
+    for cols in ((CASE_A, ["QTY", "NAME", "ID"]), ([], []), (["ID", "id"], ["id"])):
+        assert render("snowflake", args(on="ignore", cols=cols)) == "SELECT * FROM a\nUNION ALL BY NAME SELECT * FROM b"
 
 
 def test_warn_logs_the_missing_columns():

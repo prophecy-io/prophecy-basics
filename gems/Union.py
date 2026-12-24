@@ -684,7 +684,7 @@ class Union(MacroSpec):
                 warning("ports.inputs", f"The inputs have different columns ({'; '.join(missing)}). "
                                         f"Missing columns {then}.")
 
-        # names that differ only in case: Snowflake keeps quoted names apart when it unions by name
+        # names that differ only in case: matched as one column on every warehouse (the Snowflake macro projects them)
         if match == MATCH_NAME and len(known) >= 2:
             spellings = {}
             for s in known:
@@ -695,7 +695,7 @@ class Union(MacroSpec):
             clashes = [" / ".join(v) for v in spellings.values() if len(v) > 1]
             if clashes:
                 warning("ports.inputs", f"Some columns differ only in case ({', '.join(clashes)}). They are matched "
-                                        f"as one column; on Snowflake, quoted names that differ in case stay apart.")
+                                        f"as one column, named as the first input spells it.")
         return diagnostics
 
     # ------------------------------------------------------------------------------------------ code
