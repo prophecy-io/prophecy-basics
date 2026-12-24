@@ -77,3 +77,42 @@ def test_databricks_leaves_the_order_to_the_engine_with_a_rows_expression():
 def test_without_grand_totals_the_query_is_unchanged():
     sql = _sql("duckdb", [pc.x("k")], {"grandTotals": False, "emptyCells": "zero"})
     assert "ORDER BY" not in sql and "pivot_input" not in sql and sql.endswith(" FROM in0 GROUP BY k"), sql
+
+
+def _bigquery(rows):
+    return render("bigquery", (["in0"], pc.schema("bigquery"), rows, [pc.fixed("quarter", "Q1", "Q2")],
+                               [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+
+
+def test_bigquery_reads_a_first_rows_expression_with_any_value():
+    """BigQuery matches a grouped expression only as a whole SELECT item: inside the Grand total CASE it failed with
+    "neither grouped nor aggregated". The SQL below was run on BigQuery."""
+    sql = _bigquery([pc.x("upper(region)", "region_up")])
+    assert sql.startswith("SELECT CASE WHEN GROUPING(upper(region)) = 1 THEN 'Grand total' ELSE"
+                          " CAST(ANY_VALUE(upper(region)) AS STRING) END AS region_up, "), sql
+    assert sql.endswith(" GROUP BY GROUPING SETS ((upper(region)), ())"
+                        " ORDER BY GROUPING(upper(region)), upper(region) ASC NULLS LAST"), sql
+
+
+@pytest.mark.parametrize("rows", [
+    [pc.x("upper(region)", "region")],  # the output column `region` is the aggregated Grand total CASE
+    [pc.x("region"), pc.x("amount * -1", "amount")],  # would order by the output, amount * -1 * -1
+    [pc.x("upper(product)", "region"), pc.x("upper(`region`)", "reg")],
+])
+def test_bigquery_leaves_the_order_to_the_engine_when_a_rows_expression_names_an_output_column(rows):
+    """BigQuery resolves a bare name in an ORDER BY expression to the output column of that name first: an error
+    (an aggregate of an aggregate) or a silently wrong order, so no ORDER BY there."""
+    sql = _bigquery(rows)
+    assert "ORDER BY" not in sql and sql.endswith("), ())"), sql
+
+
+def test_bigquery_keeps_the_order_when_a_name_is_only_in_a_string_or_a_function():
+    sql = _bigquery([pc.x("concat(product, 'region')", "label")])
+    assert sql.endswith(" ORDER BY GROUPING(concat(product, 'region')), concat(product, 'region') ASC NULLS LAST"), sql
+
+
+@pytest.mark.parametrize("dialect", ["databricks", "snowflake", "duckdb"])
+def test_other_engines_dont_wrap_a_rows_expression_in_any_value(dialect):
+    sql = render(dialect, (["in0"], pc.schema(dialect), [pc.x("upper(region)", "region")],
+                           [pc.fixed("quarter", "Q1")], [pc.calc("sum", "amount")], [], ", ", {"grandTotals": True}))
+    assert "ANY_VALUE" not in sql, sql

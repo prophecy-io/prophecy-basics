@@ -906,8 +906,12 @@
             {%- set name = r.name if r.name is not none else prophecy_basics.pivot_safe_name(r.code) -%}
             {%- set last = modules.re.search('(?:`[^`]+`|"[^"]+"|[A-Za-z_][A-Za-z0-9_$]*)$', r.code) -%}
             {%- set written = last.group(0) if (prophecy_basics.pivot_is_plain_column(r.code) and last and prophecy_basics.pivot_unquote(last.group(0)) == name) else prophecy_basics.pivot_name(d, name) -%}
+            {#- BigQuery matches a grouped expression only as a whole SELECT item, not inside the CASE ("neither
+                grouped nor aggregated"): read a Rows expression's group value with ANY_VALUE, the same for every
+                input row of the group -#}
+            {%- set value = ('ANY_VALUE(' ~ r.code ~ ')') if (d == 'bigquery' and not prophecy_basics.pivot_is_plain_column(r.code)) else r.code -%}
             {%- do projection.append('CASE WHEN GROUPING(' ~ r.code ~ ') = 1 THEN ' ~ prophecy_basics.pivot_string(d, 'Grand total')
-                ~ ' ELSE CAST(' ~ r.code ~ ' AS ' ~ prophecy_basics.pivot_text_type(d) ~ ') END AS ' ~ written) -%}
+                ~ ' ELSE CAST(' ~ value ~ ' AS ' ~ prophecy_basics.pivot_text_type(d) ~ ') END AS ' ~ written) -%}
         {%- elif r.name is not none and prophecy_basics.pivot_unquote(r.code.split('.')[-1]) != r.name -%}
             {%- do projection.append(r.code ~ ' AS ' ~ prophecy_basics.pivot_name(d, r.name)) -%}
         {%- else -%}
@@ -946,11 +950,20 @@
         {%- endfor -%}
         {#- Databricks resolves names in an expression of the ORDER BY to the output columns, and can't take them
             qualified there: with a Rows expression the order is left to the engine, as before -#}
-        {%- set expressions = namespace(any=false) -%}
+        {#- BigQuery resolves a bare name in an expression of the ORDER BY to the output column of that name first
+            (`upper(region) AS region` would order by an aggregate of the output): when a Rows expression names an
+            output column, the order is left to the engine there too -#}
+        {%- set expressions = namespace(any=false, shadowed=false) -%}
         {%- for c in row_codes -%}
-            {%- if not prophecy_basics.pivot_is_plain_column(c) -%}{%- set expressions.any = true -%}{%- endif -%}
+            {%- if not prophecy_basics.pivot_is_plain_column(c) -%}
+                {%- set expressions.any = true -%}
+                {%- set bare = modules.re.sub("'(?:[^'\\\\]|\\\\.)*'|\"(?:[^\"\\\\]|\\\\.)*\"", "''", c) -%}
+                {%- for ident in modules.re.findall('(?<![.\\w`])`?([A-Za-z_][A-Za-z0-9_]*)`?(?![\\w(])(?!\\s*\\()', bare) -%}
+                    {%- if ident | lower in seen -%}{%- set expressions.shadowed = true -%}{%- endif -%}
+                {%- endfor -%}
+            {%- endif -%}
         {%- endfor -%}
-        {%- if not (d == 'databricks' and expressions.any) -%}
+        {%- if not (d == 'databricks' and expressions.any) and not (d == 'bigquery' and expressions.shadowed) -%}
             {%- set sql = sql ~ ' ORDER BY ' ~ order_by | join(', ') -%}
         {%- endif -%}
     {%- elif row_codes | length > 0 -%}
