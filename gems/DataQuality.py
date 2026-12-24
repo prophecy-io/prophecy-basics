@@ -26,6 +26,7 @@ class SortColumn:
 
 
 NUMBER_RE = re.compile(r"^-?[0-9]+([.][0-9]+)?$")
+WHOLE_NUMBER_RE = re.compile(r"[0-9]+")
 TEXT_TYPES = {"string", "varchar", "char", "text"}
 NUMBER_TYPES = {"integer", "int", "int64", "bigint", "smallint", "tinyint", "byte", "short", "long",
                 "double", "float", "float64", "real", "decimal", "numeric", "bignumeric", "number"}
@@ -241,7 +242,7 @@ class DataQuality(MacroSpec):
                 height="200px",
                 columns=[
                     Column(
-                        "Column or expression",
+                        "Column",
                         "expression.expression",
                         ExpressionBox(ignoreTitle=True, language="sql")
                         .bindPlaceholders()
@@ -545,6 +546,17 @@ class DataQuality(MacroSpec):
             schema_columns = []
             column_types = {}
 
+        internal_names = ["_dq_passed", "_dq_failed_checks"]
+        internal_names += [f"_dq_check_{n}" for n in range(1, len(props.rules) + 1)]
+        if props.add_failed_codes:
+            internal_names.append("_dq_failed_codes")
+        if props.on_failure == "fail":
+            internal_names.append("_dq_present")
+        for name in internal_names:
+            if name in schema_columns:
+                error("component.properties.rules",
+                      f"The input has a column named {name}, which DataQuality uses internally. Rename it before this gem.")
+
         for i, rule in enumerate(props.rules):
             path = f"component.properties.rules[{i}]"
             label = f"Check {i + 1}"
@@ -563,7 +575,8 @@ class DataQuality(MacroSpec):
                 elif schema_columns and check_type != "required_columns":
                     missing = [c for c in columns if c.lower() not in schema_columns]
                     if missing:
-                        error(path, f"{label}: column(s) {missing} are not in the input")
+                        missing_names = ", ".join(missing)
+                        error(path, f"{label}: column(s) {missing_names} are not in the input")
             if check_type == "required_columns" and not schema_columns:
                 error(path, f"{label}: the input schema is not available yet")
             if "values" in fields and not [v for v in (self._rule_value(rule, "values") or "").split(",") if v.strip()]:
@@ -576,9 +589,9 @@ class DataQuality(MacroSpec):
                 error(path, f"{label}: enter a minimum, a maximum, or both")
             if check_type == "row_count":
                 for bound in (min_value, max_value):
-                    if bound and not bound.isdigit():
+                    if bound and not WHOLE_NUMBER_RE.fullmatch(bound):
                         error(path, f"{label}: minimum and maximum rows must be 0 or a positive whole number (leave one empty for no limit), got '{bound}'")
-                if min_value.isdigit() and max_value.isdigit() and int(min_value) > int(max_value):
+                if WHOLE_NUMBER_RE.fullmatch(min_value) and WHOLE_NUMBER_RE.fullmatch(max_value) and int(min_value) > int(max_value):
                     error(path, f"{label}: the minimum is larger than the maximum")
             if check_type == "value_range":
                 for col in columns:
@@ -589,7 +602,7 @@ class DataQuality(MacroSpec):
                         if col_type in TEXT_TYPES and NUMBER_RE.match(bound):
                             error(path, f"{label}: {col} is a text column and cannot be compared with the number {bound}. Convert the column to a number before this gem, or use text bounds.")
                         elif col_type in NUMBER_TYPES and not NUMBER_RE.match(bound):
-                            error(path, f"{label}: {col} is a number column and cannot be compared with the text '{bound}'. Use a number as the bound.")
+                            error(path, f"{label}: {col} is a number column; write the bound as a plain number such as 0.5 or 1000, got '{bound}'")
             if check_type == "unique" and self._rule_value(rule, "uniqueMode") == "keep_first":
                 sort_columns = list(self._rule_value(rule, "sortColumns", []) or [])
                 if not self._sort_columns_as_dicts(sort_columns):
@@ -605,7 +618,7 @@ class DataQuality(MacroSpec):
         if props.on_failure not in ("continue", "block", "fail"):
             error("component.properties.on_failure", "Choose what happens when a check fails")
         max_failed_rows = (props.max_failed_rows or "").strip()
-        if props.on_failure != "continue" and max_failed_rows and not max_failed_rows.isdigit():
+        if props.on_failure != "continue" and max_failed_rows and not WHOLE_NUMBER_RE.fullmatch(max_failed_rows):
             error("component.properties.max_failed_rows",
                   f"Failing rows allowed must be 0 or a positive whole number (leave it empty to allow none), got '{max_failed_rows}'")
         if len(component.ports.outputs) > len(self.portOutputModes):
