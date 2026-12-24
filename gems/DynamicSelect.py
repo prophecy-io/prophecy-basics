@@ -302,12 +302,16 @@ class DynamicSelect(MacroSpec):
             return len(value) >= 2 and value[0] == value[-1] and value[0] in "'\""
 
         parametersMap = self.convertToParameterMap(properties.parameters)
-        targetTypesList = json.loads(
-            parametersMap.get("targetTypes").replace("'", '"')
-        )  # Parse targetTypes once
+        target_types = parametersMap.get("targetTypes") or "[]"
+        targetTypesList = [
+            str(t).strip().lower() for t in json.loads(target_types.replace("'", '"'))
+        ]
         select_using = parametersMap.get("selectUsing") or ""
         # Code from apply() quotes selectUsing; saved state (unloadProperties) holds every value raw
         from_code = _is_quoted(select_using)
+        mode = select_using[1:-1] if from_code else select_using
+        # The macro selects by type for anything but SELECT_EXPR
+        mode = mode if mode == "SELECT_EXPR" else "SELECT_FIELD_TYPES"
 
         def _expression():
             # Code holds the SQL as a Jinja string literal: read it the way Jinja does, so code written before it
@@ -321,24 +325,24 @@ class DynamicSelect(MacroSpec):
             return raw
 
         return DynamicSelect.DynamicSelectProperties(
-            relation_name=json.loads(parametersMap.get('relation_name').replace("'", '"')),
+            relation_name=json.loads((parametersMap.get('relation_name') or "[]").replace("'", '"')),
             schema=parametersMap.get("schema"),
-            targetTypes=parametersMap.get("targetTypes"),
+            targetTypes=target_types,
             customExpression=_expression(),
-            selectUsing=select_using[1:-1] if from_code else select_using,
-            boolTypeChecked="Boolean" in targetTypesList,
-            strTypeChecked="String" in targetTypesList,
-            intTypeChecked="Integer" in targetTypesList,
-            shortTypeChecked="Short" in targetTypesList,
-            byteTypeChecked="Byte" in targetTypesList,
-            longTypeChecked="Long" in targetTypesList,
-            floatTypeChecked="Float" in targetTypesList,
-            doubleTypeChecked="Double" in targetTypesList,
-            decimalTypeChecked="Decimal" in targetTypesList,
-            binaryTypeChecked="Binary" in targetTypesList,
-            dateTypeChecked="Date" in targetTypesList,
-            timestampTypeChecked="Timestamp" in targetTypesList,
-            structTypeChecked="Struct" in targetTypesList,
+            selectUsing=mode,
+            boolTypeChecked="boolean" in targetTypesList,
+            strTypeChecked="string" in targetTypesList,
+            intTypeChecked="integer" in targetTypesList,
+            shortTypeChecked="short" in targetTypesList,
+            byteTypeChecked="byte" in targetTypesList,
+            longTypeChecked="long" in targetTypesList,
+            floatTypeChecked="float" in targetTypesList,
+            doubleTypeChecked="double" in targetTypesList,
+            decimalTypeChecked="decimal" in targetTypesList,
+            binaryTypeChecked="binary" in targetTypesList,
+            dateTypeChecked="date" in targetTypesList,
+            timestampTypeChecked="timestamp" in targetTypesList,
+            structTypeChecked="struct" in targetTypesList,
         )
 
     def unloadProperties(self, properties: PropertiesType) -> MacroProperties:
