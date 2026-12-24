@@ -471,61 +471,48 @@ class Regex(MacroSpec):
         return diagnostics
 
     def extract_capturing_groups(self, pattern):
-        """Extract individual capturing group patterns from a regex string."""
+        """Return the text of each capturing group, in the order of its opening parenthesis."""
         if not pattern:
             return []
         groups = []
+        open_parens = []
+        in_class = False
         i = 0
         while i < len(pattern):
-            # Check if current character is an opening parenthesis
-            if pattern[i] == '(':
-                # Check if it's escaped
-                if i > 0 and pattern[i-1] == '\\':
+            char = pattern[i]
+            if char == '\\':
+                i += 2
+                continue
+            if in_class:
+                in_class = char != ']'
+            elif char == '[':
+                in_class = True
+                if pattern.startswith('^', i + 1):
                     i += 1
-                    continue
-
-                # Check if it's a non-capturing group (?:...) or other special groups (?=...), (?!...), etc.
-                if i + 1 < len(pattern) and pattern[i+1] == '?':
-                    # Find the end of this non-capturing group and skip it
-                    paren_count = 1
-                    j = i + 2  # Skip the '(' and '?'
-                    while j < len(pattern) and paren_count > 0:
-                        # Handle escaped characters
-                        if pattern[j] == '\\' and j + 1 < len(pattern):
-                            j += 2
-                            continue
-                        elif pattern[j] == '(':
-                            paren_count += 1
-                        elif pattern[j] == ')':
-                            paren_count -= 1
-                        j += 1
-                    i = j
-                    continue
-
-                # This is a capturing group - find its end
-                start = i
-                paren_count = 1
-                j = i + 1
-
-                while j < len(pattern) and paren_count > 0:
-                    # Handle escaped characters (skip both the backslash and the next character)
-                    if pattern[j] == '\\' and j + 1 < len(pattern):
-                        j += 2
-                        continue
-                    elif pattern[j] == '(':
-                        paren_count += 1
-                    elif pattern[j] == ')':
-                        paren_count -= 1
-                    j += 1
-
-                if paren_count == 0:
-                    # Extract the group including the parentheses
-                    group = pattern[start:j]
-                    groups.append(group)
-                i = j
-            else:
-                i += 1
+                if pattern.startswith(']', i + 1):
+                    i += 1
+            elif char == '(':
+                if self._opens_capturing_group(pattern, i):
+                    open_parens.append((i, len(groups)))
+                    groups.append(None)
+                else:
+                    open_parens.append((i, None))
+            elif char == ')' and open_parens:
+                start, group_index = open_parens.pop()
+                if group_index is not None:
+                    groups[group_index] = pattern[start:i + 1]
+            i += 1
+        for start, group_index in open_parens:
+            if group_index is not None:
+                groups[group_index] = pattern[start:]
         return groups
+
+    def _opens_capturing_group(self, pattern, index):
+        if not pattern.startswith('?', index + 1):
+            return True
+        if pattern.startswith('?P<', index + 1):
+            return True
+        return pattern.startswith('?<', index + 1) and not pattern.startswith(('?<=', '?<!'), index + 1)
 
     def onChange(self, context: SqlContext, oldState: Component, newState: Component) -> Component:
         # Handle changes in the component's state and return the new state
@@ -535,57 +522,30 @@ class Regex(MacroSpec):
         fields_array = [{"name": field["name"], "dataType": field["dataType"]["type"]} for field in schema["fields"]]
         relation_name = self.get_relation_names(newState, context)
 
-        # Generate ColumnParse objects based on regex capturing groups
-        parse_columns = []
-        if hasattr(newState.properties, 'regexExpression') and newState.properties.regexExpression:
+        parse_columns = newState.properties.parseColumns
+        if newState.properties.outputMethod == 'parse' and newState.properties.regexExpression:
             try:
-                # Validate regex first
-                compiled_regex = re.compile(newState.properties.regexExpression)
-
-                # Extract individual capturing group patterns
+                re.compile(newState.properties.regexExpression)
+            except re.error:
+                pass
+            else:
+                existing_parse_columns = parse_columns or []
+                parse_columns = []
                 group_patterns = self.extract_capturing_groups(newState.properties.regexExpression)
-                num_groups = len(group_patterns)
-
-                # Get existing parseColumns if they exist
-                existing_parse_columns = []
-                if hasattr(newState.properties, 'parseColumns') and newState.properties.parseColumns:
-                    existing_parse_columns = newState.properties.parseColumns
-
-                # Create or update ColumnParse objects for each capturing group
                 for i, group_pattern in enumerate(group_patterns, 1):
-                    # Check if we already have configuration for this group index
-                    existing_col = None
                     if i <= len(existing_parse_columns):
-                        existing_col = existing_parse_columns[i-1]
-
-                    if existing_col:
-                        # Preserve existing configuration but update regex expression
+                        existing_col = existing_parse_columns[i - 1]
                         parse_columns.append(ColumnParse(
                             columnName=existing_col.columnName,
                             dataType=existing_col.dataType,
                             rgxExpression=group_pattern
                         ))
                     else:
-                        # Create new column with smart defaults
-                        default_name = f"regex_col{i}"
-                        default_type = self.infer_data_type_from_pattern(group_pattern)
-
                         parse_columns.append(ColumnParse(
-                            columnName=default_name,
-                            dataType=default_type,
+                            columnName=f"regex_col{i}",
+                            dataType=self.infer_data_type_from_pattern(group_pattern),
                             rgxExpression=group_pattern
                         ))
-
-                # If there are fewer groups now than before, truncate the list
-                # This handles cases where the regex was modified to have fewer groups
-                parse_columns = parse_columns[:num_groups]
-
-            except re.error:
-                # If regex is invalid, preserve existing parseColumns if any
-                if hasattr(newState.properties, 'parseColumns') and newState.properties.parseColumns:
-                    parse_columns = newState.properties.parseColumns
-                else:
-                    parse_columns = []
 
         newProperties = dataclasses.replace(
             newState.properties,
