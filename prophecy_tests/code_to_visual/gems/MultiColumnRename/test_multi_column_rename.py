@@ -1,7 +1,7 @@
 """Exercise the actual gem serializer and loader against Jinja's string semantics.
 
 Requires the Prophecy component-builder SDK and Jinja2; no Spark session or
-warehouse connection is used. Run: python -m pytest prophecy_tests/codegen
+warehouse connection is used. Run: python -m pytest prophecy_tests/code_to_visual
 """
 import ast
 from dataclasses import replace
@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from jinja2 import Environment
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gems"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "gems"))
 from MultiColumnRename import MultiColumnRename, BasicMacroProperties, MacroParameter
 
 SCHEMA = json.dumps([{"name": "ROWCOUNT"}])
