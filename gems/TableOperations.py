@@ -1,5 +1,6 @@
 import dataclasses
 import re
+import warnings
 from dataclasses import dataclass
 from collections import defaultdict
 from prophecy.cb.sql.Component import *
@@ -519,7 +520,7 @@ class TableOperations(MacroSpec):
         def safe_str_escape(value):
             if value is None:
                 return ""
-            return str(value).replace("'", "\\'")
+            return str(value).replace("\\", "\\\\").replace("'", "\\'")
 
         # Extract column names from optimiseZOrderColumns
         zorder_columns = ",".join([col.colName for col in props.optimiseZOrderColumns]) if props.optimiseZOrderColumns else ""
@@ -535,7 +536,7 @@ class TableOperations(MacroSpec):
             f"{str(props.useOptimiseWhere).lower()}",
             f"'{safe_str_escape(props.optimiseWhere)}'",
             f"{str(props.useOptimiseZOrder).lower()}",
-            f"'{zorder_columns}'",
+            f"'{safe_str_escape(zorder_columns)}'",
             f"'{safe_str_escape(props.restoreVia)}'",
             f"'{safe_str_escape(props.restoreValue)}'",
             f"'{safe_str_escape(props.deleteCondition)}'",
@@ -552,13 +553,17 @@ class TableOperations(MacroSpec):
         parametersMap = self.convertToParameterMap(properties.parameters)
 
         def text(name):
-            # apply() writes '<value>' with only ' escaped (as \'); saved state holds the bare value
+            # A quoted argument becomes the value the macro receives: decoded as jinja's lexer decodes it
             raw = parametersMap.get(name)
             if not raw:
                 return ""
-            inner = raw[1:-1]
-            if len(raw) >= 2 and raw.startswith("'") and raw.endswith("'") and not re.search(r"(?<!\\)'", inner):
-                return inner.replace("\\'", "'")
+            if re.fullmatch(r"'(?:[^\\']|\\.)*'|\"(?:[^\\\"]|\\.)*\"", raw, re.DOTALL):
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", DeprecationWarning)
+                        return raw[1:-1].encode("ascii", "backslashreplace").decode("unicode-escape")
+                except UnicodeDecodeError:
+                    return raw
             return raw
 
         # Convert optimiseZOrderColumns from comma-separated string to List[StringColName]
@@ -611,7 +616,7 @@ class TableOperations(MacroSpec):
                 MacroParameter("useExternalFilePath", str(properties.useExternalFilePath).lower()),
                 MacroParameter("vaccumRetainNumHours", str(properties.vaccumRetainNumHours)),
                 MacroParameter("useOptimiseWhere", str(properties.useOptimiseWhere).lower()),
-                MacroParameter("optimiseWhere", str(properties.optimiseWhere)),
+                MacroParameter("optimiseWhere", properties.optimiseWhere or ""),
                 MacroParameter("useOptimiseZOrder", str(properties.useOptimiseZOrder).lower()),
                 MacroParameter("optimiseZOrderColumns", zorder_columns),
                 MacroParameter("restoreVia", str(properties.restoreVia)),
