@@ -3,7 +3,7 @@
   ================
 
   Reduces a large table to a subset of rows: take the first or last N, skip N,
-  systematic or random picks, or an exact percentage—with optional grouping so
+  random picks, or an exact percentage—with optional grouping so
   sampling happens independently within each group.
 
   Parameters:
@@ -145,13 +145,12 @@
     where (rn - 1) % greatest(1, {{ sample_size }}) = 0
 
 {%- elif currentModeSelection == 'oneInN' -%}
-    -- Take every Nth row (deterministic): rows N, 2N, 3N, etc.
-    -- This replicates Alteryx behavior of systematic sampling
+    -- Keep each row independently with probability 1/N (seeded random draw per row)
     select * except (rn, random_rn, total_rows{%- if dataColumns | length > 0 -%}, group_rows{%- endif -%})
     from (
         {{ innerQuery }}
     ) numbered_data
-    where rn % greatest(1, {{ sample_size }}) = 0
+    where rand({{ seed_value }}) < 1.0 / greatest(1, {{ sample_size }})
 
 {%- elif currentModeSelection == 'randomN' -%}
     -- Get N random rows (seeded for reproducibility)
@@ -352,23 +351,8 @@
     {%- endif -%}
 
 {%- elif currentModeSelection == 'oneInN' -%}
-    {%- if dataColumns | length > 0 -%}
-        select * except (rn)
-        from (
-            select *,
-                row_number() over (partition by {{ quoted_group_cols }} order by {{ quoted_group_cols }}) as rn
-            from {{ relation_sql }}
-        ) numbered_data
-        where MOD(rn, greatest(1, {{ sample_size }})) = 0
-    {%- else -%}
-        select * except (rn)
-        from (
-            select *,
-                row_number() over (order by 1) as rn
-            from {{ relation_sql }}
-        ) numbered_data
-        where MOD(rn, greatest(1, {{ sample_size }})) = 0
-    {%- endif -%}
+    select * from {{ relation_sql }}
+    where rand() < 1.0 / greatest(1, {{ sample_size }})
 
 {%- elif currentModeSelection == 'randomN' -%}
     {%- if dataColumns | length > 0 -%}
@@ -553,7 +537,7 @@
     from (
         {{ innerQuery }}
     ) numbered_data
-    where mod(rn, greatest(1, {{ sample_size }})) = 0
+    where uniform(0::float, 1::float, random({{ seed_value }})) < 1.0 / greatest(1, {{ sample_size }})
 
 {%- elif currentModeSelection == 'randomN' -%}
     {%- if dataColumns | length > 0 -%}
