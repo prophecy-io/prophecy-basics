@@ -123,6 +123,10 @@
 {# For replacement text, escape SQL string literals #}
 {%- set escaped_replacement = prophecy_basics.escape_sql_string(replacementText, escape_backslashes=true) -%}
 {%- set source_table = relation_list | join(', ') -%}
+{#- Spaces typed around an output name are not part of it. -#}
+{%- set outputRootName = (outputRootName or '') | trim -%}
+{%- set matchColumnName = (matchColumnName or '') | trim -%}
+{%- set replaceOutputSuffix = (replaceOutputSuffix or '').rstrip() -%}
 {%- set extra_handling_lower = extraColumnsHandling | lower -%}
 {%- set quoted_selected = prophecy_basics.quote_identifier(selectedColumnName) -%}
 
@@ -146,7 +150,7 @@
             *
             {%- for config in parsed_columns -%}
                 {%- if config and config.columnName -%}
-                    {%- set col_name = config.columnName -%}
+                    {%- set col_name = config.columnName | trim -%}
                     {%- set col_type = config.dataType | default('string') -%}
                     {%- set group_index = loop.index -%}
             ,
@@ -659,6 +663,10 @@
 {# For replacement text, escape SQL string literals (but not backslashes since we use regular string, not raw) #}
 {%- set escaped_replacement = prophecy_basics.escape_sql_string(replacementText, escape_backslashes=false) -%}
 {%- set source_table = relation_list | join(', ') -%}
+{#- Spaces typed around an output name are not part of it. -#}
+{%- set outputRootName = (outputRootName or '') | trim -%}
+{%- set matchColumnName = (matchColumnName or '') | trim -%}
+{%- set replaceOutputSuffix = (replaceOutputSuffix or '').rstrip() -%}
 {%- set extra_handling_lower = extraColumnsHandling | lower -%}
 {%- set quoted_selected = prophecy_basics.quote_identifier(selectedColumnName) -%}
 
@@ -685,7 +693,7 @@
             *
             {%- for config in parsed_columns -%}
                 {%- if config and config.columnName -%}
-                    {%- set col_name = config.columnName -%}
+                    {%- set col_name = config.columnName | trim -%}
                     {%- set col_type = config.dataType | default('string') -%}
                     {%- set group_index = loop.index -%}
                     {# Use the group individual rgxExpression as a single-capturing-group pattern #}

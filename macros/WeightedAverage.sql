@@ -56,6 +56,7 @@
 ) -%}
 
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+{%- set outputFieldName = (outputFieldName or '') | trim -%}
 {%- set has_group = groupByColumnNames | length > 0 -%}
 {%- set quoted_value = prophecy_basics.quote_identifier(valueFieldColumn) -%}
 {%- set quoted_weight = prophecy_basics.quote_identifier(weightFieldColumn) -%}
@@ -94,6 +95,7 @@ from base
 ) -%}
 
 {% set relation_list = relation_name if relation_name is iterable and relation_name is not string else [relation_name] %}
+{%- set outputFieldName = (outputFieldName or '') | trim -%}
 {%- set has_group = groupByColumnNames | length > 0 -%}
 {%- set quoted_value = prophecy_basics.quote_identifier(valueFieldColumn) -%}
 {%- set quoted_weight = prophecy_basics.quote_identifier(weightFieldColumn) -%}
