@@ -17,7 +17,7 @@ class CompilerError(Exception):
     pass
 
 
-def insert_columns(table, model, warehouse="databricks"):
+def run_macro(name, *args, table=(), model=(), warehouse="databricks"):
     returned = []
     quote = QUOTES[warehouse]
 
@@ -33,10 +33,14 @@ def insert_columns(table, model, warehouse="databricks"):
         "exceptions": types.SimpleNamespace(raise_compiler_error=raise_compiler_error),
         "return": lambda value: returned.append(value) or "",
     }
-    macro = SOURCE[SOURCE.index("{% macro truncate_insert_columns("):SOURCE.index("{% macro prophecy_truncate_relation(")]
+    macros = SOURCE[SOURCE.index("{% macro truncate_insert_by("):SOURCE.index("{% macro prophecy_truncate_relation(")]
     env = jinja2.Environment(extensions=["jinja2.ext.do"], undefined=jinja2.StrictUndefined)
-    env.from_string(macro).make_module(context).truncate_insert_columns("db.t", "select 1")
+    getattr(env.from_string(macros).make_module(context), name)(*args)
     return returned[0]
+
+
+def insert_columns(table, model, warehouse="databricks", by="name"):
+    return run_macro("truncate_insert_columns", "db.t", "select 1", by, table=table, model=model, warehouse=warehouse)
 
 
 @pytest.mark.parametrize("warehouse, expected", [
@@ -77,8 +81,39 @@ def test_different_columns_are_refused(table, model, message):
     assert message in str(error.value)
 
 
+def test_by_position_the_names_may_differ():
+    assert insert_columns(["CUST_ID", "area"], ["customer_id", "CUST_ID"], by="position") == ["`CUST_ID`", "`area`"]
+
+
+@pytest.mark.parametrize("model", [["id"], ["id", "area", "flag"]])
+def test_by_position_the_number_of_columns_must_match(model):
+    with pytest.raises(CompilerError) as error:
+        insert_columns(["id", "area"], model, by="position")
+    assert f"the model returns {len(model)} columns and the table has 2. The table was not changed." in str(error.value)
+
+
+def test_the_message_offers_position_only_where_it_can_work():
+    for model, offered in [(["customer_id"], True), (["customer_id", "flag"], False)]:
+        with pytest.raises(CompilerError) as error:
+            insert_columns(["CUST_ID"], model)
+        assert ("set truncate_insert_by='position'" in str(error.value)) is offered
+
+
+@pytest.mark.parametrize("value, insert_by", [("name", "name"), ("position", "position"), (" Position ", "position")])
+def test_the_config_values(value, insert_by):
+    assert run_macro("truncate_insert_by", value) == insert_by
+
+
+@pytest.mark.parametrize("value", ["order", "", None])
+def test_another_config_value_is_refused(value):
+    with pytest.raises(CompilerError) as error:
+        run_macro("truncate_insert_by", value)
+    assert f"truncate_insert_by is '{value}'. Use 'name' (the default) or 'position'." in str(error.value)
+
+
 def test_the_check_runs_before_the_truncate_and_feeds_the_insert():
-    check = SOURCE.index("set insert_columns = prophecy_basics.truncate_insert_columns(existing_relation, sql)")
+    assert "prophecy_basics.truncate_insert_by(config.get('truncate_insert_by', 'name'))" in SOURCE
+    check = SOURCE.index("set insert_columns = prophecy_basics.truncate_insert_columns(existing_relation, sql, insert_by)")
     truncate = SOURCE.index("do prophecy_basics.prophecy_truncate_relation(existing_relation)")
     insert = SOURCE.index("insert into {{ target_relation }} ({{ insert_columns | join(', ') }})")
     assert check < truncate < insert
