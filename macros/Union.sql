@@ -209,7 +209,10 @@
     {%- set preserveDuplicates = preserveDuplicates is none or preserveDuplicates -%}
     {%- set source = (sourceColumnName or '') ~ '' -%}
     {%- set input_relations = input_relations if (input_relations is iterable and input_relations is not string) else [] -%}
-    {%- if relations | length < 2 -%}
+    {#- an input port with nothing connected has an empty relation -#}
+    {%- set connected = [] -%}
+    {%- for r in relations if (r or '') | trim != '' -%}{%- do connected.append(r) -%}{%- endfor -%}
+    {%- if connected | length < 2 -%}
         {{- return(prophecy_basics.gem_config_error('Union: connect at least two inputs.')) -}}
     {%- endif -%}
 

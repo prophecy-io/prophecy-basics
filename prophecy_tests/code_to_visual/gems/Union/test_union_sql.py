@@ -136,6 +136,20 @@ def test_apply_writes_planner_relations_dbt_renders():
         assert render_code("databricks", head + tail) == from_schemas
 
 
+@pytest.mark.parametrize("dialect", ["databricks", "snowflake", "bigquery", "duckdb"])
+@pytest.mark.parametrize("relations", [["orders"], ["orders", ""], ["", "orders"], ["", ""], []])
+@pytest.mark.parametrize("match,on", [("name", "warn"), ("position", "error"), ("manual", "warn")])
+def test_fewer_than_two_connected_inputs(dialect, relations, match, on):
+    """The gem writes '' for an input port with nothing connected: it doesn't count as an input."""
+    call = args(match=match, on=on, relations=relations, labels=[r or "in1" for r in relations],
+                cols=[A if r else [] for r in relations], mapping=[{"output": "k", "sources": {"in0": "id"}}],
+                dynamic=True)
+    with pytest.raises(CompilerError, match=r"^Union: connect at least two inputs\.$"):
+        render(dialect, call, columns_of=lambda r: A)
+    # dbt parse (before execute): any valid query
+    assert render(dialect, call, execute=False) == "SELECT 1 AS prophecy_unconfigured_gem"
+
+
 # ---------------------------------------------------------------------------------------------- DuckDB runs
 
 def _con():
