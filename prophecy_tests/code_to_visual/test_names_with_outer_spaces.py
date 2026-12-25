@@ -97,3 +97,30 @@ def test_encoder_drops_spaces_typed_after_the_suffix():
     sql = render("databricks", "DataEncoderDecoder", ["src"], ["a"], "", "base64", "", "", "", "", "", "", "", "",
                  "Suffix", "prefix_suffix_substitute", "_x ")
     assert "AS `a_x`" in sql
+
+
+warehouses = pytest.mark.parametrize("warehouse, q", [
+    ("databricks", "`"), ("bigquery", "`"), ("snowflake", '"'), ("duckdb", '"')])
+
+
+@warehouses
+@pytest.mark.parametrize("names", [["id", "due "], ["id", " due"], [" id", "a b"], ["  id  ", "  due  "]])
+def test_column_list_of_a_gem_keeps_every_name(warehouse, q, names):
+    expected = ", ".join(f"{q}{name}{q}" for name in names)
+    assert render(warehouse, "quote_column_list", ", ".join(names)) == expected
+
+
+@warehouses
+@pytest.mark.parametrize("typed", ["a,b", "a, b", "a, b,", "a,, b", "a, , b", "\n    a,\n    b\n"])
+def test_column_list_typed_by_hand(warehouse, q, typed):
+    assert render(warehouse, "quote_column_list", typed) == f"{q}a{q}, {q}b{q}"
+
+
+@pytest.mark.parametrize("warehouse, q", [("databricks", "`"), ("bigquery", "`"), ("snowflake", '"')])
+def test_masking_and_encoding_keep_the_other_columns(warehouse, q):
+    others = f"{q}id{q}, {q}due {q}"
+    masked = render(warehouse, "DataMasking", ["src"], ["a"], "id, due ", "hash", "", "", "", "", "",
+                    "inplace_substitute", "", "", "")
+    encoded = render(warehouse, "DataEncoderDecoder", ["src"], ["a"], "id, due ", "base64", "", "", "", "", "", "", "",
+                     "", "", "inplace_substitute", "")
+    assert others in masked and others in encoded

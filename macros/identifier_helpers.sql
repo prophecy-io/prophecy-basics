@@ -201,60 +201,18 @@
     {{ return(adapter.dispatch('quote_column_list', 'prophecy_basics')(column_list)) }}
 {% endmacro %}
 
+{# Every warehouse: quote_identifier writes its own quotes. #}
 {% macro default__quote_column_list(column_list) %}
     {%- if column_list == "" or column_list is none -%}
         {{ return("") }}
     {%- else -%}
+        {#- The gems join the names with ", ". Only that space goes: any other is part of a column's real name.
+            A list written over several lines by hand is indented, so there every name is trimmed. -#}
+        {%- set by_hand = '\n' in column_list -%}
         {%- set quoted_columns = [] -%}
-        {%- set column_list_split = column_list.split(',') | map('trim') | list -%}
-        {%- for col in column_list_split -%}
-            {%- if col != "" -%}
-                {%- do quoted_columns.append(prophecy_basics.quote_identifier(col)) -%}
-            {%- endif -%}
-        {%- endfor -%}
-        {{ return(quoted_columns | join(', ')) }}
-    {%- endif -%}
-{% endmacro %}
-
-{% macro duckdb__quote_column_list(column_list) %}
-    {%- if column_list == "" or column_list is none -%}
-        {{ return("") }}
-    {%- else -%}
-        {%- set quoted_columns = [] -%}
-        {%- set column_list_split = column_list.split(',') | map('trim') | list -%}
-        {%- for col in column_list_split -%}
-            {%- if col != "" -%}
-                {%- do quoted_columns.append(prophecy_basics.quote_identifier(col)) -%}
-            {%- endif -%}
-        {%- endfor -%}
-        {{ return(quoted_columns | join(', ')) }}
-    {%- endif -%}
-{% endmacro %}
-
-{% macro snowflake__quote_column_list(column_list) %}
-    {%- if column_list == "" or column_list is none -%}
-        {{ return("") }}
-    {%- else -%}
-        {%- set quoted_columns = [] -%}
-        {%- set column_list_split = column_list.split(',') | map('trim') | list -%}
-        {%- for col in column_list_split -%}
-            {%- if col != "" -%}
-                {%- do quoted_columns.append(prophecy_basics.quote_identifier(col)) -%}
-            {%- endif -%}
-        {%- endfor -%}
-        {{ return(quoted_columns | join(', ')) }}
-    {%- endif -%}
-{% endmacro %}
-
-{% macro bigquery__quote_column_list(column_list) %}
-    {# BigQuery uses backticks for identifiers, same as default #}
-    {%- if column_list == "" or column_list is none -%}
-        {{ return("") }}
-    {%- else -%}
-        {%- set quoted_columns = [] -%}
-        {%- set column_list_split = column_list.split(',') | map('trim') | list -%}
-        {%- for col in column_list_split -%}
-            {%- if col != "" -%}
+        {%- for part in column_list.split(',') -%}
+            {%- set col = part | trim if by_hand else (part[1:] if not loop.first and part.startswith(' ') else part) -%}
+            {%- if col | trim != "" -%}
                 {%- do quoted_columns.append(prophecy_basics.quote_identifier(col)) -%}
             {%- endif -%}
         {%- endfor -%}
